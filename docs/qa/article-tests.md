@@ -60,3 +60,10 @@ Not checked: how Sidebar maps "Failed to pass pursuant to Senate Joint Resolutio
 - B1 (AB 722), B2 (AB 38, 461, 377, 457, 226), B3 (AB 1027): the numbers and context are from the news page; I did not open each on docs.legis.
 - A5: read only the search snippet of the Hill story, not the full page.
 - C8: did not open the page.
+
+## Added by Tarik, 2026-11-28: bill discussed without its number
+
+| ID | Outlet | URL | Expected now (must-have) | Expected after issue-finding (should-have 1) | Result |
+|---|---|---|---|---|---|
+| E1 | Roll Call | https://rollcall.com/2026/11/06/foster-bill-would-bolster-tech-use-to-monitor-ai-financial-risks | "No bill number found in this story"; nothing sent | Related bills on AI use in financial regulation, each with "Related because …" | |
+| E2 | Roll Call | https://rollcall.com/2026/10/26/warrant-debate-continues-to-hang-over-fisa-renewal | "No bill number found in this story" (check: the page may cite a number we have not seen) | Related bills on FISA reauthorization / warrant requirement | |
