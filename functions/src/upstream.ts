@@ -16,6 +16,18 @@ export const realFetchJson: FetchJson = async (url, init) => {
   return { status: res.status, body };
 };
 
+export type FetchText = (url: string) => Promise<string>;
+
+export const realFetchText: FetchText = async (url) => {
+  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+};
+
+export function wisconsinTextUrl(session: number, type: string, number: number): string {
+  return `https://docs.legis.wisconsin.gov/${session}/related/proposals/${type}${number}`;
+}
+
 // Any failure becomes a fixed message, so nothing from the URL (which holds the key) can leak.
 export async function getJson(fetchJson: FetchJson, url: string, init?: { headers: Record<string, string> }): Promise<unknown> {
   let result: FetchResult;

@@ -62,6 +62,23 @@ export function stripHtml(html: string): string {
     .trim();
 }
 
+// Wisconsin bill text pages (docs.legis.wisconsin.gov/{session}/related/proposals/{type}{number}) open with
+// the Legislative Reference Bureau's official analysis. Open States has no summary for Wisconsin bills.
+// ponytail: depends on two fixed headings in the page; if the layout changes this returns null (no summary).
+const ANALYSIS_START = "Analysis by the Legislative Reference Bureau";
+const ANALYSIS_END = "The people of the state of Wisconsin";
+const ANALYSIS_MAX = 8000;
+
+export function wisconsinAnalysis(html: string): string | null {
+  const start = html.indexOf(ANALYSIS_START);
+  if (start === -1) return null;
+  const end = html.indexOf(ANALYSIS_END, start);
+  // Start after the heading's closing tag so the heading text itself is not included.
+  const body = html.slice(html.indexOf("<", start), end === -1 ? undefined : end);
+  const text = stripHtml(body.slice(0, body.lastIndexOf("<") === -1 ? undefined : body.lastIndexOf("<"))).slice(0, ANALYSIS_MAX).trim();
+  return text.length > 0 ? text : null;
+}
+
 function billId(jurisdiction: Jurisdiction, congressOrSession: number, type: string, number: number): string {
   const id = formatBillId({ jurisdiction, congressOrSession, type: type.toLowerCase() as BillType, number });
   if (!parseBillId(id)) throw new Error(`Record does not form a valid bill ID: ${id}`);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fromCongressGov, fromOpenStates, stripHtml } from "../src/record";
-import { fixture } from "./load";
+import { fromCongressGov, fromOpenStates, stripHtml, wisconsinAnalysis } from "../src/record";
+import { fixture, fixtureText } from "./load";
 
 const NOW = new Date("2026-11-28T12:00:00Z");
 const hr1 = () =>
@@ -98,5 +98,19 @@ describe("fromOpenStates", () => {
   it("keeps the session open before its end date", () => {
     const raw = (fixture("openstates-wi-2025-ab50.json") as { results: unknown[] }).results[0];
     expect(fromOpenStates(raw, "2026-05-25", new Date("2026-02-01T12:00:00Z")).sessionEnded).toBe(false);
+  });
+});
+
+describe("wisconsinAnalysis", () => {
+  it("takes the Legislative Reference Bureau analysis from the bill text page", () => {
+    const a = wisconsinAnalysis(fixtureText("wi-ab840-text.html"))!;
+    expect(a.startsWith("This bill establishes the following requirements related to data centers")).toBe(true);
+    expect(a).not.toContain("The people of the state of Wisconsin");
+    expect(a).not.toMatch(/[<>]/);
+    expect(a.length).toBeLessThanOrEqual(8000);
+  });
+
+  it("returns null when the page has no analysis", () => {
+    expect(wisconsinAnalysis("<html><body>Not found</body></html>")).toBeNull();
   });
 });

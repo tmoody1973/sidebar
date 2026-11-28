@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { lookupBillHandler, type LookupDeps } from "../src/lookupBill";
-import { fixture } from "../../packages/core/test/load";
+import { fixture, fixtureText } from "../../packages/core/test/load";
 
 const KEYS = { congress: "CONGRESS-KEY-123", openStates: "OPENSTATES-KEY-456" };
 const NOW = new Date("2026-11-28T12:00:00Z");
@@ -24,6 +24,7 @@ function deps(over: Partial<LookupDeps> = {}): LookupDeps & { store: Map<string,
       if (url.includes("v3.openstates.org/bills")) return { status: 200, body: fixture("openstates-wi-2025-ab50.json") };
       return { status: 404, body: {} };
     }),
+    fetchText: vi.fn(async () => fixtureText("wi-ab840-text.html")),
     ...over,
   };
 }
@@ -124,5 +125,25 @@ describe("lookupBillHandler", () => {
     const error = (await call(d, "us-119-hr-1").catch((e: unknown) => e)) as Error;
     expect(String(error.message)).not.toContain(KEYS.congress);
     expect(JSON.stringify(error)).not.toContain(KEYS.congress);
+  });
+});
+
+describe("lookupBillHandler: Wisconsin summary", () => {
+  it("uses the Legislative Reference Bureau analysis when Open States has no summary", async () => {
+    const d = deps();
+    const r = await call(d, "wi-2025-ab-50");
+    expect(d.fetchText).toHaveBeenCalledWith("https://docs.legis.wisconsin.gov/2025/related/proposals/ab50");
+    expect(r.summaryText?.startsWith("This bill establishes")).toBe(true);
+  });
+
+  it("still returns the record when the analysis cannot be fetched", async () => {
+    const d = deps({ fetchText: vi.fn(async () => Promise.reject(new TypeError("fetch failed"))) });
+    expect(await call(d, "wi-2025-ab-50")).toMatchObject({ billId: "wi-2025-ab-50", summaryText: null });
+  });
+
+  it("does not fetch the bill text for federal bills", async () => {
+    const d = deps();
+    await call(d, "us-119-hr-1");
+    expect(d.fetchText).not.toHaveBeenCalled();
   });
 });

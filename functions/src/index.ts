@@ -7,7 +7,7 @@ import type { BillRecord } from "@sidebar/core";
 import { lookupBillHandler } from "./lookupBill";
 import { createRateLimiter } from "./rateLimit";
 import { mintSignInPassHandler } from "./mintSignInPass";
-import { realFetchJson } from "./upstream";
+import { realFetchJson, realFetchText } from "./upstream";
 
 initializeApp();
 
@@ -23,6 +23,7 @@ export const lookupBill = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API_KE
   lookupBillHandler(request.data, request.auth?.uid, {
     keys: { congress: CONGRESS_API_KEY.value(), openStates: OPENSTATES_API_KEY.value() },
     fetchJson: realFetchJson,
+    fetchText: realFetchText,
     now: () => new Date(),
     allowFetch: (uid) => perAccount.allow(uid, Date.now()) && perInstance.allow("all", Date.now()),
     cache: {
