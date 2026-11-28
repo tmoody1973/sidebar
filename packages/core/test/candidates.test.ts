@@ -53,20 +53,22 @@ describe("findBillCandidates: no false positives", () => {
 });
 
 describe("findBillCandidates: shape and limits", () => {
-  it("keeps the raw text, index, and a snippet with the next sentence", () => {
-    const text = "Intro sentence. Leaders scheduled H.R. 2 for a vote. It passed 220 to 215. Later news.";
+  it("keeps the raw text, index, and a snippet with the sentences before and after", () => {
+    const text = "Opening line. Intro sentence. Leaders scheduled H.R. 2 for a vote. It passed 220 to 215. Later news.";
     const c = one(text);
     expect(c.raw).toBe("H.R. 2");
     expect(text.slice(c.index, c.index + c.raw.length)).toBe("H.R. 2");
     expect(c.snippet).toContain("Leaders scheduled H.R. 2 for a vote.");
     expect(c.snippet).toContain("It passed 220 to 215.");
-    expect(c.snippet).not.toContain("Intro sentence");
+    expect(c.snippet).toContain("Intro sentence.");
+    expect(c.snippet).not.toContain("Opening line");
+    expect(c.snippet).not.toContain("Later news");
   });
 
-  it("caps the snippet at 400 characters", () => {
-    const text = `${"word ".repeat(200)}H.R. 9 ${"more ".repeat(200)}.`;
+  it("caps the snippet at 600 characters", () => {
+    const text = `${"word ".repeat(300)}H.R. 9 ${"more ".repeat(300)}.`;
     const c = one(text);
-    expect(c.snippet.length).toBeLessThanOrEqual(400);
+    expect(c.snippet.length).toBeLessThanOrEqual(600);
     expect(c.snippet).toContain("H.R. 9");
   });
 
@@ -114,11 +116,20 @@ describe("snippets keep titles and initials inside the sentence", () => {
     const text = "Lawmakers voted Tuesday. AB 840, coauthored by Rep. Shannon Zimmerman (R-River Falls) and Sen. Romaine Quinn (R-Birchwood), establishing regulations of data centers, passed 53-44. Sen. Richard J. Durbin objected.";
     const [c] = findBillCandidates(text);
     expect(c!.snippet).toContain("establishing regulations of data centers");
-    expect(c!.snippet.startsWith("AB 840")).toBe(true);
   });
 
   it("ends a sentence after a closing curly quote", () => {
-    const text = "“It is not one new hoop they have to jump through.” AB 226 would prohibit schools serving meals with certain ingredients. Others disagreed.";
-    expect(findBillCandidates(text)[0]!.snippet.startsWith("AB 226")).toBe(true);
+    const text = "Earlier remarks came first. “It is not one new hoop they have to jump through.” AB 226 would prohibit schools serving meals with certain ingredients. Others disagreed.";
+    expect(findBillCandidates(text)[0]!.snippet.startsWith("“It is not one new hoop")).toBe(true);
+  });
+});
+
+describe("snippets include the sentence before the number", () => {
+  it("keeps the subject when it comes one sentence earlier", () => {
+    const text = "Some unrelated opener here. The bill would require Wisconsin to share FoodShare data. The Assembly passed the bill, AB 1027, in a 54-39 vote. Kaul joined a lawsuit. Later news followed.";
+    const snippet = findBillCandidates(text)[0]!.snippet;
+    expect(snippet.startsWith("The bill would require Wisconsin to share FoodShare data.")).toBe(true);
+    expect(snippet).toContain("Kaul joined a lawsuit.");
+    expect(snippet).not.toContain("Later news");
   });
 });

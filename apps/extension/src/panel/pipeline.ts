@@ -49,7 +49,9 @@ const isNotFound = (e: unknown) => String((e as { code?: unknown })?.code ?? "")
 
 type Attempt = { kind: "fit"; record: BillRecord } | { kind: "no-fit" } | { kind: "error" };
 
-async function attempt(c: Candidate, congressOrSession: number, deps: PipelineDeps): Promise<Attempt> {
+// strict: the older-session retry. The model can call a same-numbered bill a fit with no evidence (B3:
+// a 2023 truancy bill for a 2026 FoodShare story), so that path also needs a shared topic word.
+async function attempt(c: Candidate, congressOrSession: number, deps: PipelineDeps, headline: string, strict: boolean): Promise<Attempt> {
   let record: BillRecord;
   try {
     record = await deps.lookupBill(formatBillId({ jurisdiction: c.jurisdiction, congressOrSession, type: c.type, number: c.number }));
@@ -64,7 +66,10 @@ async function attempt(c: Candidate, congressOrSession: number, deps: PipelineDe
   const alsoKnownAs = (record.otherTitles ?? []).slice(0, 3);
   const officialTitle = alsoKnownAs.length ? `${record.title} (also known as: ${alsoKnownAs.join("; ")})` : record.title;
   const fit = await deps.checkTitleFit({ snippet: c.snippet, officialTitle, officialSummary: record.summaryText?.slice(0, 600) ?? null });
-  return fit === "fits" ? { kind: "fit", record } : { kind: "no-fit" };
+  if (fit !== "fits") return { kind: "no-fit" };
+  const recordText = [...titles, record.summaryText?.slice(0, 600) ?? ""].join(" ");
+  if (strict && !titleSharesKeyword(`${headline} ${c.snippet}`, recordText)) return { kind: "no-fit" };
+  return { kind: "fit", record };
 }
 
 // "Senate Bill 761" is used for Congress and Wisconsin alike; the on-device check decides which.
@@ -110,8 +115,8 @@ export async function runPipeline(page: Page, deps: PipelineDeps): Promise<Pipel
   for (const { c, stated } of confirmed) {
     const assumed = stated === null;
     const first = stated ?? (c.jurisdiction === "us" ? defaults.congress : defaults.wiSession);
-    let result = await attempt(c, first, deps);
-    if (result.kind === "no-fit" && assumed) result = await attempt(c, first - (c.jurisdiction === "us" ? 1 : 2), deps);
+    let result = await attempt(c, first, deps, page.title, false);
+    if (result.kind === "no-fit" && assumed) result = await attempt(c, first - (c.jurisdiction === "us" ? 1 : 2), deps, page.title, true);
 
     if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed });
     else if (result.kind === "error") cards.push({ kind: "lookup-error", billId: formatBillId({ jurisdiction: c.jurisdiction, congressOrSession: first, type: c.type, number: c.number }), label: displayNumber(c) });

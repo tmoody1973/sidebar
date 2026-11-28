@@ -152,3 +152,27 @@ describe("runPipeline: headline", () => {
     expect(vi.mocked(d.checkCandidate).mock.calls[0]![0]).toMatchObject({ headline: "Senate passes border bill" });
   });
 });
+
+describe("runPipeline: older-session fallback needs a shared topic word", () => {
+  // B3 (Wisconsin Examiner, 2026-02-20): 2025 AB 1027 is about FoodShare data; 2023 AB 1027 is a truancy grant.
+  const b3 = {
+    title: "Assembly passes bill to ban soda and candy from SNAP and fund positions to keep error rate low",
+    text: pad("The bill would require Wisconsin to compile and turn over data to the federal government on all Wisconsin FoodShare recipients since 2020. The Assembly passed the bill, AB 1027, in a 54-39 vote with Rep. Jodi Emerson (D-Eau Claire) joining Republicans in favor. On behalf of Wisconsin, Attorney General Josh Kaul joined a lawsuit with 21 other states to block the order."),
+    published: "2026-02-20T10:00:00Z",
+  };
+  const truancy = record({
+    billId: "wi-2023-ab-1027", jurisdiction: "wi", congressOrSession: 2023, displayNumber: "AB 1027",
+    title: "Relating to: funding a truancy reduction grant program and making an appropriation. (FE)", otherTitles: [],
+    summaryText: "This bill gives $2 million to the Department of Public Instruction to help school districts reduce student absences.",
+  });
+
+  it("rejects a previous-session bill the model calls a fit when no topic word is shared", async () => {
+    const d = deps({
+      checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "Wisconsin" as const, congressOrSession: null })),
+      checkTitleFit: vi.fn(async (input: { officialTitle: string }) => (input.officialTitle.includes("truancy") ? ("fits" as const) : ("does not fit" as const))),
+      lookupBill: vi.fn(async (id: string) => (id === "wi-2023-ab-1027" ? truancy : record({ billId: id, title: "Relating to: sharing FoodShare data with the federal government.", otherTitles: [] }))),
+    });
+    const result = await runPipeline(b3, d);
+    expect(result).toMatchObject({ state: "results", cards: [] });
+  });
+});

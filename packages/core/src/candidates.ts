@@ -15,7 +15,7 @@ export interface Candidate {
 }
 
 const MAX_CANDIDATES = 10;
-const MAX_SNIPPET = 400;
+const MAX_SNIPPET = 600;
 
 // Optional dot, optional space between abbreviation parts: "H.R.", "HR", "H. R.".
 const p = (s: string) => s.split(" ").map((part) => `${part}\\.?`).join("\\s?");
@@ -77,8 +77,9 @@ function snippetAround(text: string, starts: number[], index: number, length: nu
     if (starts[mid]! <= index) lo = mid;
     else hi = mid - 1;
   }
-  const from = starts[lo]!;
-  const to = starts[lo + 2] ?? text.length; // this sentence plus the next one
+  // The sentence before, this one and the next: stories often say what a bill does just before its number (B3).
+  const from = starts[Math.max(0, lo - 1)]!;
+  const to = starts[lo + 2] ?? text.length;
   const full = text.slice(from, to).trim();
   if (full.length <= MAX_SNIPPET) return full;
   const offset = index - from;
