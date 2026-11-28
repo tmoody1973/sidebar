@@ -75,6 +75,7 @@ export function startFirebase(): Promise<void> {
 const lookupBillCallable = httpsCallable<{ billId: string }, BillRecord>(functions, "lookupBill");
 
 export async function lookupBill(billId: string): Promise<BillRecord> {
+  await ensureSignedIn(); // the function refuses callers who are not signed in
   const parts = parseBillId(billId);
   if (!parts) throw new Error(`Not a valid bill ID: ${billId}`);
   const label = parts.jurisdiction === "us" ? `${displayNumber(parts)}, ${ordinal(parts.congressOrSession)} Congress` : `${displayNumber(parts)}, Wisconsin ${parts.congressOrSession}`;
