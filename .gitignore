@@ -15,3 +15,7 @@ firebase-debug.log
 
 # Build output
 lib/
+
+# Installed agent skills (recorded in skills-lock.json)
+.agents/
+.claude/skills/
