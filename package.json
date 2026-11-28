@@ -6,12 +6,15 @@
   "scripts": {
     "test": "vitest run",
     "test:ui": "vitest --ui",
-    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/ai --noEmit && tsc -p apps/extension --noEmit && tsc -p apps/web --noEmit && tsc -p functions --noEmit"
+    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/ai --noEmit && tsc -p apps/extension --noEmit && tsc -p apps/web --noEmit && tsc -p functions --noEmit",
+    "test:rules": "npx -y firebase-tools@latest emulators:exec --only firestore --project demo-sidebar \"vitest run --config rules-test/vitest.config.ts\""
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
     "@types/chrome": "0.3.9",
     "@types/node": "^26.6.11",
     "@vitest/ui": "5.1.2",
+    "firebase": "13.4.0",
     "jsdom": "31.0.1",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
