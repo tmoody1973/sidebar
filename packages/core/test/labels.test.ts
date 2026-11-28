@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ordinal, stageLabel, whereLabel } from "../src/labels";
+import { ordinal, stageLabel, whereLabel, agreementLabel } from "../src/labels";
 import type { BillRecord } from "../src/record";
 
 const rec = (over: Partial<BillRecord>): BillRecord => ({
@@ -56,5 +56,18 @@ describe("safeUrl", () => {
   it.each(["javascript:alert(1)", "http://example.com", "data:text/html,x", "", "not a url"])("replaces %j with the fallback", async (u) => {
     const { safeUrl } = await import("../src/labels");
     expect(safeUrl(u, "https://www.congress.gov/")).toBe("https://www.congress.gov/");
+  });
+});
+
+describe("agreementLabel", () => {
+  it("says how many rotated on-device checks agreed, with no percentages or confidence claims", () => {
+    const two = agreementLabel({ agree: 2, asked: 2 });
+    const three = agreementLabel({ agree: 2, asked: 3 });
+    expect(two).toBe("Checked on your device: 2 of 2 checks agreed (answer order rotated).");
+    expect(three).toBe("Checked on your device: 2 of 3 checks agreed (answer order rotated).");
+    for (const s of [two, three]) {
+      expect(s).not.toContain("%");
+      expect(s.toLowerCase()).not.toContain("confiden");
+    }
   });
 });

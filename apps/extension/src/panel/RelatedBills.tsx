@@ -1,6 +1,6 @@
 import { Card } from "@heroui/react";
 import type { RelatedPick } from "./related";
-import { displayNumber, ordinal, parseBillId } from "@sidebar/core";
+import { agreementLabel, displayNumber, ordinal, parseBillId } from "@sidebar/core";
 import { Badge } from "@sidebar/ui";
 
 function where(billId: string): string {
@@ -35,6 +35,7 @@ export function RelatedBills({ picks }: { picks: RelatedPick[] }) {
                   <span className="font-medium">Related because:</span> {pick.reason}
                 </p>
               )}
+              <p className="text-xs text-[#475467]">{agreementLabel(pick.votes)}</p>
               <Badge kind="on-device" />
             </Card.Content>
             <Card.Footer>

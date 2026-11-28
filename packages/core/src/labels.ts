@@ -46,3 +46,8 @@ export interface Votes {
   asked: number;
 }
 
+
+// Counted, not estimated: Chrome's Prompt API gives no probabilities, so the panel reports agreement only.
+export function agreementLabel(v: Votes): string {
+  return `Checked on your device: ${v.agree} of ${v.asked} checks agreed (answer order rotated).`;
+}
