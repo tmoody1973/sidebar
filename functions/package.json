@@ -10,10 +10,6 @@
     "firebase-admin": "14.5.1",
     "firebase-functions": "7.4.0"
   },
-  "devDependencies": {
-    "@sidebar/core": "workspace:*",
-    "esbuild": "0.28.2"
-  },
   "engines": {
     "node": "22"
   }

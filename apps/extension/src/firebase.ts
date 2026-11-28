@@ -1,0 +1,82 @@
+// Firebase setup for the extension. These values identify the project; they are not secrets
+// (access is controlled by Auth, Firestore rules and App Check). Data API keys live only in Functions.
+
+import { DEFAULT_AI_CONFIG, initAi, type AiConfig } from "@sidebar/ai";
+import { chromeStorageStore, createLedger, displayNumber, ordinal, parseBillId, type BillRecord } from "@sidebar/core";
+import { initializeApp } from "firebase/app";
+import { getAuth, signInAnonymously } from "firebase/auth/web-extension";
+import { getFunctions, httpsCallable } from "firebase/functions";
+import { fetchAndActivate, getRemoteConfig, getValue } from "firebase/remote-config";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBVKfko0Aekx8y031MqrkytiiesB9JTLW0",
+  authDomain: "gen-lang-client-0217307669.firebaseapp.com",
+  projectId: "gen-lang-client-0217307669",
+  storageBucket: "gen-lang-client-0217307669.firebasestorage.app",
+  messagingSenderId: "356799590352",
+  appId: "1:356799590352:web:025c69b7efe82b073993d5",
+};
+
+export const app = initializeApp(firebaseConfig);
+export const auth = getAuth(app);
+export const ledger = createLedger(chromeStorageStore());
+const functions = getFunctions(app);
+const remoteConfig = getRemoteConfig(app);
+
+const RC_KEYS = {
+  promptCheckCandidate: "prompt_check_candidate",
+  promptTitleFit: "prompt_title_fit",
+  promptSummaryCard: "prompt_summary_card",
+  promptSummaryPage: "prompt_summary_page",
+  summaryCharCutoff: "summary_char_cutoff",
+  cloudModelName: "cloud_model_name",
+} as const satisfies Record<keyof AiConfig, string>;
+
+async function loadConfig(): Promise<AiConfig> {
+  remoteConfig.settings.minimumFetchIntervalMillis = 3_600_000;
+  remoteConfig.defaultConfig = Object.fromEntries(Object.entries(RC_KEYS).map(([k, rc]) => [rc, DEFAULT_AI_CONFIG[k as keyof AiConfig]]));
+  try {
+    await fetchAndActivate(remoteConfig);
+    await ledger.append({ task: "Load app settings", where: "account", door: "none", sent: "Request for app settings" });
+  } catch {
+    // Defaults keep the app working when settings cannot be fetched.
+  }
+  const s = (k: keyof AiConfig) => getValue(remoteConfig, RC_KEYS[k]).asString();
+  const cutoff = getValue(remoteConfig, RC_KEYS.summaryCharCutoff).asNumber();
+  return {
+    promptCheckCandidate: s("promptCheckCandidate"),
+    promptTitleFit: s("promptTitleFit"),
+    promptSummaryCard: s("promptSummaryCard"),
+    promptSummaryPage: s("promptSummaryPage"),
+    summaryCharCutoff: cutoff > 0 ? cutoff : DEFAULT_AI_CONFIG.summaryCharCutoff,
+    cloudModelName: s("cloudModelName"),
+  };
+}
+
+export async function ensureSignedIn(): Promise<string> {
+  await auth.authStateReady();
+  if (auth.currentUser) return auth.currentUser.uid;
+  const { user } = await signInAnonymously(auth);
+  await ledger.append({ task: "Create your account", where: "account", door: "none", sent: "Account sign-in request" });
+  return user.uid;
+}
+
+let ready: Promise<void> | null = null;
+export function startFirebase(): Promise<void> {
+  ready ??= (async () => {
+    initAi({ app, ledger, config: await loadConfig() });
+    await ensureSignedIn();
+  })();
+  return ready;
+}
+
+const lookupBillCallable = httpsCallable<{ billId: string }, BillRecord>(functions, "lookupBill");
+
+export async function lookupBill(billId: string): Promise<BillRecord> {
+  const parts = parseBillId(billId);
+  if (!parts) throw new Error(`Not a valid bill ID: ${billId}`);
+  const label = parts.jurisdiction === "us" ? `${displayNumber(parts)}, ${ordinal(parts.congressOrSession)} Congress` : `${displayNumber(parts)}, Wisconsin ${parts.congressOrSession}`;
+  const source = parts.jurisdiction === "us" ? "Congress.gov" : "Open States";
+  await ledger.append({ task: "Fetch official record", where: "lookup", door: "none", sent: `Bill number: ${label}. Sidebar's server then asked ${source} for this bill.` });
+  return (await lookupBillCallable({ billId })).data;
+}

@@ -11,9 +11,11 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",
+    "@sidebar/core": "workspace:*",
     "@types/chrome": "0.3.9",
     "@types/node": "^26.6.11",
     "@vitest/ui": "5.1.2",
+    "esbuild": "0.28.2",
     "firebase": "13.4.0",
     "jsdom": "31.0.1",
     "typescript": "7.0.2",
