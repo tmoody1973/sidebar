@@ -127,7 +127,10 @@ export function App() {
 
         {view.kind === "done" && (
           <p className="mt-auto border-t border-[#E4E7EC] pt-3 text-xs leading-relaxed text-[#475467]">
-            {view.sent.length === 0 ? "Nothing was sent from this page." : `Sent from this page: ${view.sent.join(" ")}`} Article text sent: none.
+            {view.sent.length === 0 ? "Nothing was sent from this page." : `Sent from this page: ${view.sent.join(" ")}`} Article text sent: none.{" "}
+            <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("ledger.html") })} className="text-[#1F4FD8] underline">
+              View privacy ledger
+            </button>
           </p>
         )}
       </main>

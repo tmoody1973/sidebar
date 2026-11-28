@@ -67,9 +67,14 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
       <Card.Footer className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <Badge kind="lookup" />
-          <a href={record.officialUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-[#1F4FD8] underline">
-            Official record
-          </a>
+          <span className="flex gap-4">
+            <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL(`bill.html?id=${encodeURIComponent(record.billId)}`) })} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">
+              Details
+            </button>
+            <a href={record.officialUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-[#1F4FD8] underline">
+              Official record
+            </a>
+          </span>
         </div>
         <Button className="min-h-11 w-full" isDisabled={save.state === "saved"} onPress={() => void save.save()}>
           {save.state === "saved" ? "Saved" : "Save to docket"}

@@ -5,3 +5,4 @@ export { listDocket, markSeen, removeBill, saveBill, type DocketEntry } from "./
 export { useOptimisticSave } from "./docket/useOptimisticSave";
 export { BillPage, type BillPageProps } from "./bill/BillPage";
 export { SummaryBlock } from "./bill/SummaryBlock";
+export { LedgerPage } from "./ledger/LedgerPage";
