@@ -10,12 +10,15 @@ function where(billId: string): string {
 }
 
 // "Related bills", never "the bill": the story cites no number, so these are matches by topic.
-export function RelatedBills({ picks }: { picks: RelatedPick[] }) {
+export function RelatedBills({ picks, judged }: { picks: RelatedPick[]; judged: number }) {
   return (
     <section className="flex flex-col gap-3" aria-labelledby="related-heading">
       <div className="flex flex-col gap-1">
         <h2 id="related-heading" className="text-[15px] font-semibold">Related bills</h2>
-        <p className="text-xs leading-relaxed text-[#475467]">This story does not cite a bill number. These bills share its subject. Check the official text before relying on them.</p>
+        <p className="text-xs leading-relaxed text-[#475467]">
+          This story does not cite a bill number. Sidebar checked {judged} official {judged === 1 ? "bill" : "bills"} on your device. Showing {picks.length} that{" "}
+          {picks.length === 1 ? "shares" : "share"} this story's subject. Check the official text before relying on them.
+        </p>
       </div>
       {picks.map((pick) => {
         const parts = parseBillId(pick.billId);

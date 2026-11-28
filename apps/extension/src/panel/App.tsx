@@ -188,8 +188,15 @@ export function App() {
 }
 
 function Results({ result, related, saved, onRetry }: { result: PipelineResult; related: RelatedResult | null; saved: Set<string>; onRetry: () => void }) {
-  if (related?.state === "related") return <RelatedBills picks={related.picks} />;
-  if (related?.state === "none") return <Message title="No pending legislation found for this story" body="Sidebar read this story on your device. It does not cite a bill number, and no bill in the official records clearly matches its subject." />;
+  if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} />;
+  if (related?.state === "none") {
+    const body = {
+      "not-searched": "Sidebar could not tell which legislature this story is about, so it searched nothing.",
+      "nothing-found": "The official records returned no bill on this story's subject.",
+      "none-matched": `Sidebar checked ${related.judged} official ${related.judged === 1 ? "bill" : "bills"} on your device. None clearly matched this story's subject.`,
+    }[related.reason];
+    return <Message title="No pending legislation found for this story" body={body} />;
+  }
   if (related?.state === "error")
     return (
       <Message title="Could not search the official records" body="This story does not cite a bill number, and the search for related bills did not finish. Your article was not sent anywhere.">

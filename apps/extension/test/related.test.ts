@@ -41,7 +41,7 @@ describe("findRelated", () => {
   it("judges only bills that share a topic word or come from a named sponsor, and writes reasons from facts", async () => {
     const d = deps();
     const r = await findRelated(page, d);
-    expect(r).toEqual({ state: "related", picks: [
+    expect(r).toEqual({ state: "related", judged: 3, picks: [
       { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", match: "same policy", reason: "Title and story both mention: financial, risk.", votes: { agree: 2, asked: 2 } },
       { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", match: "same area", reason: "Sponsored by Rep. Bill Foster, who is named in this story. Title and story both mention: financial.", votes: { agree: 2, asked: 2 } },
     ] });
@@ -66,18 +66,37 @@ describe("findRelated", () => {
 
   it.each(["other state", "unclear"] as const)("stops without sending anything when the jurisdiction is %s", async (jurisdiction) => {
     const d = deps({ findIssues: vi.fn(async () => issues({ jurisdiction })) });
-    expect(await findRelated(page, d)).toEqual({ state: "none" });
+    expect(await findRelated(page, d)).toEqual({ state: "none", reason: "not-searched", judged: 0 });
     expect(d.searchRelated).not.toHaveBeenCalled();
   });
 
   it("stops without sending anything when there are no topics", async () => {
     const d = deps({ findIssues: vi.fn(async () => issues({ topics: [] })) });
-    expect(await findRelated(page, d)).toEqual({ state: "none" });
+    expect(await findRelated(page, d)).toEqual({ state: "none", reason: "not-searched", judged: 0 });
     expect(d.searchRelated).not.toHaveBeenCalled();
   });
 
-  it("says none when every bill is judged different", async () => {
-    expect(await findRelated(page, deps({ judgeRelated: vi.fn(async () => ({ judgment: "different" as const, votes: { agree: 2, asked: 2 } })) }))).toEqual({ state: "none" });
+  it("says how many bills it checked when every bill is judged different", async () => {
+    expect(await findRelated(page, deps({ judgeRelated: vi.fn(async () => ({ judgment: "different" as const, votes: { agree: 2, asked: 2 } })) }))).toEqual({ state: "none", reason: "none-matched", judged: 3 });
+  });
+
+  it("says the search found nothing when no bill comes back or none is worth judging", async () => {
+    expect(await findRelated(page, deps({ searchRelated: vi.fn(async () => []) }))).toEqual({ state: "none", reason: "nothing-found", judged: 0 });
+    const offTopic = [{ billId: "us-119-hr-9268", title: "Stop Crypto ATM Scams Act", sponsorId: null }];
+    expect(await findRelated(page, deps({ searchRelated: vi.fn(async () => offTopic) }))).toEqual({ state: "none", reason: "nothing-found", judged: 0 });
+  });
+
+  it("puts stronger agreement first among bills with the same label and score", async () => {
+    const two = [
+      { billId: "us-119-hr-1", title: "Financial Risk Act", sponsorId: null },
+      { billId: "us-119-hr-2", title: "Financial Risk Review Act", sponsorId: null },
+    ];
+    const d = deps({
+      searchRelated: vi.fn(async () => two),
+      judgeRelated: vi.fn(async ({ title }: { title: string }) => ({ judgment: "same broad area only" as const, votes: title === "Financial Risk Act" ? { agree: 2, asked: 3 } : { agree: 2, asked: 2 } })),
+    });
+    const r = await findRelated(page, d);
+    expect(r.state === "related" && r.picks.map((p) => p.billId)).toEqual(["us-119-hr-2", "us-119-hr-1"]);
   });
 
   it("reports an error, not 'none', when the search fails", async () => {

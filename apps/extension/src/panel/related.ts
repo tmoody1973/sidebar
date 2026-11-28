@@ -22,7 +22,11 @@ export interface RelatedPick {
   reason: string;
   votes: Votes;
 }
-export type RelatedResult = { state: "related"; picks: RelatedPick[] } | { state: "none" } | { state: "error" };
+export type RelatedResult =
+  | { state: "related"; picks: RelatedPick[]; judged: number }
+  // not-searched: other state, unclear or no topics (nothing sent); nothing-found: no bill worth judging; none-matched: judged, all different
+  | { state: "none"; reason: "not-searched" | "nothing-found" | "none-matched"; judged: number }
+  | { state: "error" };
 
 const MAX_JUDGED = 4; // each is a vote of 2-3 on-device asks, about 1 s each
 const MAX_SHOWN = 3;
@@ -39,7 +43,7 @@ export async function findRelated(page: Pick<Page, "title" | "text">, deps: Rela
   const issues = await deps.findIssues({ headline: page.title, text: page.text });
   const jurisdiction = issues.jurisdiction === "US" ? "us" : issues.jurisdiction === "Wisconsin" ? "wi" : null;
   // Another state or no clear answer: nothing to search, and nothing is sent.
-  if (!jurisdiction || issues.topics.length === 0) return { state: "none" };
+  if (!jurisdiction || issues.topics.length === 0) return { state: "none", reason: "not-searched", judged: 0 };
 
   const memberIds =
     jurisdiction === "us"
@@ -71,6 +75,12 @@ export async function findRelated(page: Pick<Page, "title" | "text">, deps: Rela
     if (judgment === "different") continue;
     picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, shared, deps.members), votes, score });
   }
-  picks.sort((a, b) => (a.match === b.match ? b.score - a.score : a.match === "same policy" ? -1 : 1));
-  return picks.length > 0 ? { state: "related", picks: picks.slice(0, MAX_SHOWN).map(({ score: _score, ...p }) => p) } : { state: "none" };
+  // Same policy first; then stronger agreement (2 of 2 before 2 of 3); then the code score.
+  const strength = (p: RelatedPick) => p.votes.agree / p.votes.asked;
+  picks.sort((a, b) => (a.match !== b.match ? (a.match === "same policy" ? -1 : 1) : strength(b) - strength(a) || b.score - a.score));
+  const judged = shortlist.length;
+  if (judged === 0) return { state: "none", reason: "nothing-found", judged };
+  return picks.length > 0
+    ? { state: "related", judged, picks: picks.slice(0, MAX_SHOWN).map(({ score: _score, ...p }) => p) }
+    : { state: "none", reason: "none-matched", judged };
 }
