@@ -16,7 +16,12 @@ export function extractPage(): { title: string; text: string; published?: string
   const selected = getSelection()?.toString().trim() ?? "";
   if (selected.length >= MIN_SELECTION) return { title: document.title, text: selected, published, dateline };
 
-  const root = (document.querySelector("article") ?? document.body).cloneNode(true) as HTMLElement;
+  // The longest <article>: some sites put a player or promo in the first one (NPR's first is its radio player).
+  const longest = [...document.querySelectorAll("article")].reduce<Element | null>(
+    (best, el) => ((el.textContent?.length ?? 0) > (best?.textContent?.length ?? 0) ? el : best),
+    null,
+  );
+  const root = (longest ?? document.body).cloneNode(true) as HTMLElement;
   root.querySelectorAll("script, style, nav, header, footer, aside, form, iframe, noscript").forEach((el) => el.remove());
   // A detached copy has no layout, so innerText behaves like textContent and loses paragraph breaks.
   // Add a line break after every block so "law.</p><p>H.R. 815" stays two sentences.

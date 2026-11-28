@@ -15,6 +15,14 @@ describe("extractPage", () => {
     expect(text).toMatch(/law\.\s*\n\s*H\.R\. 815/);
   });
 
+  it("reads the longest article, not a small widget that comes first (NPR, C5)", () => {
+    const story = "Eleven states cut Medicaid coverage for refugees. ".repeat(20);
+    document.body.innerHTML = `<article class="player-item">WUWM 89.7 FM On Air Now</article><article class="story"><p>${story}</p></article><article class="recommended-story">Another headline</article>`;
+    const { text } = extractPage();
+    expect(text).toContain("Eleven states cut Medicaid coverage");
+    expect(text).not.toContain("On Air Now");
+  });
+
   it("drops navigation, scripts and footers", () => {
     document.body.innerHTML = "<nav>Menu</nav><article><p>Body text here.</p></article><footer>Footer</footer><script>var x=1</script>";
     const { text } = extractPage();
