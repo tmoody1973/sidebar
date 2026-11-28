@@ -12,3 +12,6 @@ dist/
 .remember/
 .claude/settings.local.json
 firebase-debug.log
+
+# Build output
+lib/

@@ -1,0 +1,7 @@
+{
+  "name": "@sidebar/ai",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@sidebar/core": "workspace:*", "firebase": "13.4.0" }
+}

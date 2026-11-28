@@ -1,0 +1,11 @@
+{
+  "name": "functions",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=lib/index.js"
+  },
+  "dependencies": { "firebase-admin": "14.5.1", "firebase-functions": "7.4.0" },
+  "devDependencies": { "@sidebar/core": "workspace:*", "esbuild": "0.28.2" }
+}
