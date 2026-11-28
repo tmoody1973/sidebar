@@ -73,6 +73,17 @@ export function startFirebase(): Promise<void> {
 }
 
 const lookupBillCallable = httpsCallable<{ billId: string }, BillRecord>(functions, "lookupBill");
+const mintSignInPassCallable = httpsCallable<Record<string, never>, { token: string }>(functions, "mintSignInPass");
+
+export const WEB_URL = "https://sidebar-law.web.app";
+
+// Opens the website signed in as this same account, using a one-hour pass carried in the URL fragment.
+export async function openOnTheWeb(): Promise<void> {
+  await ensureSignedIn();
+  await ledger.append({ task: "Open your docket on the web", where: "account", door: "none", sent: "Account sign-in request" });
+  const { token } = (await mintSignInPassCallable({})).data;
+  await chrome.tabs.create({ url: `${WEB_URL}/#pass=${encodeURIComponent(token)}` });
+}
 
 export async function lookupBill(billId: string): Promise<BillRecord> {
   await ensureSignedIn(); // the function refuses callers who are not signed in

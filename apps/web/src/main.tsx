@@ -1,12 +1,91 @@
 import "@sidebar/ui/styles.css";
-import { StrictMode } from "react";
+import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, type User } from "firebase/auth";
+import { summarizeOfficial } from "@sidebar/ai";
+import type { BillRecord } from "@sidebar/core";
+import { BillPage, DocketPage, LedgerPage, listDocket, markSeen } from "@sidebar/ui";
+import { consumePass, linkGoogleMessage } from "./auth";
+import { auth, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
+
+const path = location.pathname;
+const billMatch = /^\/bill\/([a-z0-9-]+)$/.exec(path);
+
+function Nav({ user, message, onGoogle }: { user: User | null; message: string | null; onGoogle: () => void }) {
+  const link = (href: string, label: string) => (
+    <a href={href} aria-current={path === href ? "page" : undefined} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-[#344054] aria-[current=page]:bg-[#E3ECFF] aria-[current=page]:text-[#163BA6]">
+      {label}
+    </a>
+  );
+  return (
+    <header className="border-b border-[#E4E7EC] bg-white">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-2 px-6 py-3">
+        <span className="mr-4 text-xl font-semibold">Sidebar</span>
+        {link("/", "Docket")}
+        {link("/ledger", "Privacy ledger")}
+        <span className="ml-auto flex items-center gap-3 text-sm text-[#475467]">
+          {user && !user.isAnonymous ? `Signed in as ${user.email ?? "your Google account"}` : (
+            <button type="button" onClick={onGoogle} className="min-h-11 rounded-lg bg-[#1F4FD8] px-4 font-semibold text-white">Sign in with Google</button>
+          )}
+        </span>
+      </div>
+      {message && <p role="status" className="mx-auto max-w-5xl px-6 pb-3 text-sm text-[#344054]">{message}</p>}
+      <p className="mx-auto max-w-5xl px-6 pb-3 text-xs text-[#475467]">In Google Chrome with the Sidebar extension, these pages also open inside the extension, where summaries are always written on your device.</p>
+    </header>
+  );
+}
 
 function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [ready, setReady] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => onAuthStateChanged(auth, setUser), []);
+  useEffect(() => {
+    (async () => {
+      const pass = await consumePass(location, (url) => history.replaceState(null, "", url), signInWithPass);
+      if (!pass.ok && pass.message) setMessage(pass.message);
+      await ensureSignedIn();
+      setReady(true);
+    })().catch((error: unknown) => {
+      console.error("Sign-in failed", error);
+      setMessage("Could not sign in. Check your connection and reload.");
+    });
+  }, []);
+
+  const google = async () => {
+    if (!auth.currentUser) return;
+    try {
+      await ledger.append({ task: "Sign in with Google", where: "account", door: "none", sent: "Google sign-in request" });
+      await linkWithPopup(auth.currentUser, new GoogleAuthProvider());
+      setMessage("Signed in with Google. Your docket now follows your Google account.");
+    } catch (error) {
+      setMessage(linkGoogleMessage(error));
+    }
+  };
+
+  const loadEntries = useCallback(async () => listDocket(db, await ensureSignedIn(), ledger), []);
+  const onLoaded = useCallback(async (record: BillRecord) => {
+    try {
+      await markSeen(db, await ensureSignedIn(), record);
+    } catch {
+      // Not in the docket.
+    }
+  }, []);
+
   return (
-    <main className="p-8">
-      <h1 className="text-2xl font-semibold">Sidebar</h1>
-    </main>
+    <div className="min-h-screen bg-[#F6F7F9] text-[#101828]">
+      <Nav user={user} message={message} onGoogle={() => void google()} />
+      {!ready ? (
+        <p className="mx-auto max-w-5xl px-6 py-8 text-sm text-[#344054]">Signing in…</p>
+      ) : billMatch ? (
+        <BillPage billId={billMatch[1]!} lookupBill={lookupBill} summarize={summarizeOfficial} onLoaded={onLoaded} docketHref="/" />
+      ) : path === "/ledger" ? (
+        <LedgerPage ledger={ledger} note="Activity from the Chrome extension is shown inside the extension." />
+      ) : (
+        <DocketPage loadEntries={loadEntries} lookupBill={lookupBill} billHref={(id) => `/bill/${id}`} />
+      )}
+    </div>
   );
 }
 

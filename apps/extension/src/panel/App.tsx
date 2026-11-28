@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, ProgressBar, Skeleton } from "@heroui/react";
 import { checkCandidate, checkTitleFit, getModelStatus, OnDeviceUnavailableError, prepareModel, type ModelStatus } from "@sidebar/ai";
 import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
-import { db, ensureSignedIn, ledger, lookupBill, startFirebase } from "../firebase";
+import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, startFirebase } from "../firebase";
 import { BillCard, LookupErrorCard } from "./BillCard";
 import { runPipeline, type PipelineResult } from "./pipeline";
 import { readActivePage } from "./readPage";
@@ -75,6 +75,9 @@ export function App() {
           <h1 className="font-semibold text-lg">Sidebar</h1>
           <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("docket.html") })} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">
             Open my docket
+          </button>
+          <button type="button" onClick={() => void openOnTheWeb().catch((error: unknown) => console.error("Open on the web failed", error))} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">
+            Open on the web
           </button>
         </div>
         <ModelStatusChip status={status} />
