@@ -38,6 +38,12 @@ describe("private door", () => {
     expect(await ai.checkTitleFit({ snippet: "x", officialTitle: "y" })).toBe("unsure");
   });
 
+  it("checkCandidate shows the model the article headline when there is one", async () => {
+    respond(JSON.stringify({ isBill: true, jurisdiction: "Wisconsin" }));
+    await ai.checkCandidate({ raw: "AB 722", snippet: "That bill, AB 722, would regulate data centers.", headline: "Assembly passes GOP bill to regulate data centers in Wisconsin" });
+    expect(String(generateContent.mock.calls[0]![0])).toContain("HEADLINE: Assembly passes GOP bill to regulate data centers in Wisconsin");
+  });
+
   it("checkTitleFit shows the model the start of the official summary when there is one", async () => {
     respond(JSON.stringify({ fit: "fits" }));
     await ai.checkTitleFit({ snippet: "a bill (S 1837) on deepfakes", officialTitle: "DEFIANCE Act of 2025", officialSummary: "This bill expands civil remedies for deepfakes. ".repeat(40) });

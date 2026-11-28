@@ -26,7 +26,7 @@ export interface Page {
 }
 
 export interface PipelineDeps {
-  checkCandidate(input: { raw: string; snippet: string; dateline?: string }): Promise<CandidateCheck>;
+  checkCandidate(input: { raw: string; snippet: string; dateline?: string; headline?: string }): Promise<CandidateCheck>;
   checkTitleFit(input: { snippet: string; officialTitle: string; officialSummary?: string | null }): Promise<TitleFit>;
   lookupBill(billId: string): Promise<BillRecord>;
   online: boolean;
@@ -95,7 +95,7 @@ export async function runPipeline(page: Page, deps: PipelineDeps): Promise<Pipel
   let dropped = 0;
 
   for (const candidate of candidates) {
-    const check = await deps.checkCandidate({ raw: candidate.raw, snippet: candidate.snippet, dateline: page.dateline });
+    const check = await deps.checkCandidate({ raw: candidate.raw, snippet: candidate.snippet, dateline: page.dateline, headline: page.title });
     const c = check.isBill ? matchJurisdiction(candidate, check.jurisdiction) : null;
     if (!c) {
       dropped += 1;

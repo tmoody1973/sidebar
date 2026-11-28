@@ -108,3 +108,17 @@ describe("findBillCandidates: formats seen in real coverage", () => {
     expect(findBillCandidates("Plan S won approval. Grade S is the top tier.")).toEqual([]);
   });
 });
+
+describe("snippets keep titles and initials inside the sentence", () => {
+  it("does not end a sentence at Rep., Sen. or a middle initial", () => {
+    const text = "Lawmakers voted Tuesday. AB 840, coauthored by Rep. Shannon Zimmerman (R-River Falls) and Sen. Romaine Quinn (R-Birchwood), establishing regulations of data centers, passed 53-44. Sen. Richard J. Durbin objected.";
+    const [c] = findBillCandidates(text);
+    expect(c!.snippet).toContain("establishing regulations of data centers");
+    expect(c!.snippet.startsWith("AB 840")).toBe(true);
+  });
+
+  it("ends a sentence after a closing curly quote", () => {
+    const text = "“It is not one new hoop they have to jump through.” AB 226 would prohibit schools serving meals with certain ingredients. Others disagreed.";
+    expect(findBillCandidates(text)[0]!.snippet.startsWith("AB 226")).toBe(true);
+  });
+});

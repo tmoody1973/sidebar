@@ -144,3 +144,11 @@ describe("runPipeline: popular names", () => {
     expect(input.officialTitle).toContain("One Big Beautiful Bill Act");
   });
 });
+
+describe("runPipeline: headline", () => {
+  it("passes the page title to the candidate check", async () => {
+    const d = deps();
+    await runPipeline({ ...spikeArticle, title: "Senate passes border bill" }, d);
+    expect(vi.mocked(d.checkCandidate).mock.calls[0]![0]).toMatchObject({ headline: "Senate passes border bill" });
+  });
+});

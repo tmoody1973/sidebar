@@ -57,8 +57,10 @@ const PATTERN = new RegExp(
 );
 
 // A sentence ends at . ! or ? followed by whitespace and a capital letter or quote,
-// so "H.R. 2" (dot then digit) is never a sentence end.
-const SENTENCE_END = /[.!?]["')\]]?\s+(?=["'(\[]?[A-Z])/g;
+// so "H.R. 2" (dot then digit) is never a sentence end. Titles and initials ("Rep. Shannon",
+// "Richard J. Durbin") are not sentence ends: splitting there cut bills off from their subject.
+// ponytail: fixed abbreviation list; a sentence that really ends in "Sen." just gets a longer snippet.
+const SENTENCE_END = /(?<!\b(?:Rep|Reps|Sen|Sens|Gov|Lt|Gen|Mr|Mrs|Ms|Dr|St|Jr|Sr|Rev|Sgt|No|Inc|Co|Corp|vs|[A-Z]))[.!?]["'”’)\]]?\s+(?=["'“‘(\[]?[A-Z])/g;
 
 function sentenceStarts(text: string): number[] {
   const starts = [0];

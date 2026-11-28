@@ -51,9 +51,11 @@ function parseJson(text: string): Record<string, unknown> | null {
   }
 }
 
-export async function checkCandidate(input: { raw: string; snippet: string; dateline?: string }): Promise<CandidateCheck> {
+// The headline often names the state when the sentences do not (B1: "AB 722" alone read as "other state").
+export async function checkCandidate(input: { raw: string; snippet: string; dateline?: string; headline?: string }): Promise<CandidateCheck> {
   const { config } = getState();
-  const prompt = `${config.promptCheckCandidate}\n\nSENTENCES:\n${input.snippet}\n\nDATELINE: ${input.dateline ?? "none"}\nREFERENCE: ${input.raw}`;
+  const headline = input.headline ? `HEADLINE: ${input.headline.slice(0, 200)}\n` : "";
+  const prompt = `${config.promptCheckCandidate}\n\n${headline}SENTENCES:\n${input.snippet}\n\nDATELINE: ${input.dateline ?? "none"}\nREFERENCE: ${input.raw}`;
   const text = await runOnDevice(candidateModel!, prompt, `Check ${input.raw} in context`, "private");
   const parsed = parseJson(text);
   const jurisdiction = parsed?.jurisdiction;
