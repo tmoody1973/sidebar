@@ -23,7 +23,7 @@ export interface RelatedPick {
 }
 export type RelatedResult = { state: "related"; picks: RelatedPick[] } | { state: "none" } | { state: "error" };
 
-const MAX_JUDGED = 6; // about 1 s each on the device
+const MAX_JUDGED = 4; // each is a vote of 2-3 on-device asks, about 1 s each
 const MAX_SHOWN = 3;
 
 function reasonFor(c: Candidate, shared: string[], members: readonly Member[]): string {

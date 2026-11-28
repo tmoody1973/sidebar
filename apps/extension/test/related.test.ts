@@ -51,11 +51,11 @@ describe("findRelated", () => {
     expect(judged).not.toContain("Stop Crypto ATM Scams Act");
   });
 
-  it("judges at most six bills", async () => {
+  it("judges at most four bills", async () => {
     const many = Array.from({ length: 15 }, (_, i) => ({ billId: `us-119-hr-${i + 1}`, title: `Financial Risk Act ${i}`, sponsorId: null }));
     const d = deps({ searchRelated: vi.fn(async () => many) });
     await findRelated(page, d);
-    expect(d.judgeRelated).toHaveBeenCalledTimes(6);
+    expect(d.judgeRelated).toHaveBeenCalledTimes(4);
   });
 
   it("does not match members for Wisconsin stories", async () => {

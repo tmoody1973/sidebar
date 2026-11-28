@@ -20,9 +20,8 @@ const CHAMBERS = ["House", "Senate", "Assembly"] as const;
 const JUDGMENTS = ["same policy", "same broad area only", "different"] as const;
 
 let candidateModel: GenerativeModel | null = null;
-let titleFitModel: GenerativeModel | null = null;
 let issuesModel: GenerativeModel | null = null;
-let judgeModel: GenerativeModel | null = null;
+let aiRef: AI | null = null;
 
 function onDeviceModel(ai: AI, responseConstraint: unknown): GenerativeModel {
   return getGenerativeModel(ai, {
@@ -32,6 +31,7 @@ function onDeviceModel(ai: AI, responseConstraint: unknown): GenerativeModel {
 }
 
 export function createPrivateModels(ai: AI): void {
+  aiRef = ai;
   candidateModel = onDeviceModel(
     ai,
     Schema.object({
@@ -43,7 +43,6 @@ export function createPrivateModels(ai: AI): void {
       optionalProperties: ["congressOrSession"],
     }),
   );
-  titleFitModel = onDeviceModel(ai, Schema.object({ properties: { fit: Schema.enumString({ enum: [...FITS] }) } }));
   issuesModel = onDeviceModel(
     ai,
     Schema.object({
@@ -59,7 +58,7 @@ export function createPrivateModels(ai: AI): void {
       },
     }),
   );
-  judgeModel = onDeviceModel(ai, Schema.object({ properties: { answer: Schema.enumString({ enum: [...JUDGMENTS] }) } }));
+
 }
 
 function parseJson(text: string): Record<string, unknown> | null {
@@ -69,6 +68,26 @@ function parseJson(text: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+// Voting, after AnyJev's L0 (Nokia Applied Research): ask with the answer order rotated so no answer is favoured
+// by position. Two agreeing answers settle it; otherwise a third breaks the tie. No majority returns null.
+// Chrome's Prompt API exposes no probabilities, so the vote share is the only confidence we can read.
+function rotate<T>(xs: readonly T[], r: number): T[] {
+  const k = r % xs.length;
+  return [...xs.slice(k), ...xs.slice(0, k)];
+}
+
+async function vote<L extends string>(labels: readonly L[], key: string, prompt: string, task: string): Promise<L | null> {
+  const answers: (L | null)[] = [];
+  for (let r = 0; r < 3; r++) {
+    const order = rotate(labels, r);
+    const model = onDeviceModel(aiRef!, Schema.object({ properties: { [key]: Schema.enumString({ enum: order }) } }));
+    const raw = parseJson(await runOnDevice(model, `${prompt}\n\nAnswer with one of: ${order.join(" / ")}`, task, "private"))?.[key];
+    answers.push(labels.includes(raw as L) ? (raw as L) : null);
+    if (r === 1 && answers[0] != null && answers[0] === answers[1]) return answers[0] ?? null;
+  }
+  return labels.find((l) => answers.filter((a) => a === l).length >= 2) ?? null;
 }
 
 // The headline often names the state when the sentences do not (B1: "AB 722" alone read as "other state").
@@ -98,9 +117,8 @@ export async function checkTitleFit(input: { snippet: string; officialTitle: str
   const { config } = getState();
   const summary = input.officialSummary?.slice(0, SUMMARY_CHARS);
   const prompt = `${config.promptTitleFit}\n\nSENTENCES:\n${input.snippet}\n\nOFFICIAL TITLE: ${input.officialTitle}${summary ? `\nOFFICIAL SUMMARY (start): ${summary}` : ""}`;
-  const text = await runOnDevice(titleFitModel!, prompt, "Check the official title fits", "private");
-  const fit = parseJson(text)?.fit;
-  return FITS.includes(fit as TitleFit) ? (fit as TitleFit) : "unsure";
+  // A card is the last step before a reader sees a bill, so "fits" needs a majority of rotated asks.
+  return (await vote(FITS, "fit", prompt, "Check the official title fits")) ?? "unsure";
 }
 
 // ---- Stories with no bill number (Phase 2.1). Code finds real bills; the model only reads the story and ranks.
@@ -158,7 +176,6 @@ export type RelatedJudgment = (typeof JUDGMENTS)[number];
 export async function judgeRelated(input: { headline: string; text: string; title: string }): Promise<RelatedJudgment> {
   const { config } = getState();
   const prompt = `${config.promptJudgeRelated}\n\nHEADLINE: ${input.headline.slice(0, 200)}\nSTORY: ${input.text.slice(0, RANK_STORY_CHARS)}\n\nBILL TITLE: ${input.title}`;
-  const answer = parseJson(await runOnDevice(judgeModel!, prompt, "Judge a related bill", "private"))?.answer;
-  // Anything unexpected counts as "different": a miss, never a wrong card.
-  return JUDGMENTS.includes(answer as RelatedJudgment) ? (answer as RelatedJudgment) : "different";
+  // No majority counts as "different": a miss, never a wrong card.
+  return (await vote(JUDGMENTS, "answer", prompt, "Judge a related bill")) ?? "different";
 }
