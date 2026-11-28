@@ -16,6 +16,7 @@ import {
   type BillRecord,
   type Candidate,
   type StageResult,
+  type Votes,
 } from "@sidebar/core";
 
 export interface Page {
@@ -27,14 +28,14 @@ export interface Page {
 
 export interface PipelineDeps {
   checkCandidate(input: { raw: string; snippet: string; dateline?: string; headline?: string }): Promise<CandidateCheck>;
-  checkTitleFit(input: { snippet: string; officialTitle: string; officialSummary?: string | null }): Promise<TitleFit>;
+  checkTitleFit(input: { snippet: string; officialTitle: string; officialSummary?: string | null }): Promise<{ fit: TitleFit; votes: Votes }>;
   lookupBill(billId: string): Promise<BillRecord>;
   online: boolean;
   now: Date;
 }
 
 export type CardResult =
-  | { kind: "card"; record: BillRecord; stage: StageResult; assumed: boolean }
+  | { kind: "card"; record: BillRecord; stage: StageResult; assumed: boolean; votes: Votes }
   | { kind: "lookup-error"; billId: string; label: string };
 
 export type PipelineResult =
@@ -47,7 +48,7 @@ const MIN_TEXT = 200;
 const NAMED_ACT = /\b((?:[A-Z][A-Za-z'’-]+\s+){1,8}Act)\b/;
 const isNotFound = (e: unknown) => String((e as { code?: unknown })?.code ?? "").endsWith("not-found");
 
-type Attempt = { kind: "fit"; record: BillRecord } | { kind: "no-fit" } | { kind: "error" };
+type Attempt = { kind: "fit"; record: BillRecord; votes: Votes } | { kind: "no-fit" } | { kind: "error" };
 
 // strict: the older-session retry. The model can call a same-numbered bill a fit with no evidence (B3:
 // a 2023 truancy bill for a 2026 FoodShare story), so that path also needs a shared topic word.
@@ -65,11 +66,11 @@ async function attempt(c: Candidate, congressOrSession: number, deps: PipelineDe
   if (named && hasKeywords(named) && !titles.some((t) => titleSharesKeyword(named, t))) return { kind: "no-fit" };
   const alsoKnownAs = (record.otherTitles ?? []).slice(0, 3);
   const officialTitle = alsoKnownAs.length ? `${record.title} (also known as: ${alsoKnownAs.join("; ")})` : record.title;
-  const fit = await deps.checkTitleFit({ snippet: c.snippet, officialTitle, officialSummary: record.summaryText?.slice(0, 600) ?? null });
+  const { fit, votes } = await deps.checkTitleFit({ snippet: c.snippet, officialTitle, officialSummary: record.summaryText?.slice(0, 600) ?? null });
   if (fit !== "fits") return { kind: "no-fit" };
   const recordText = [...titles, record.summaryText?.slice(0, 600) ?? ""].join(" ");
   if (strict && !titleSharesKeyword(`${headline} ${c.snippet}`, recordText)) return { kind: "no-fit" };
-  return { kind: "fit", record };
+  return { kind: "fit", record, votes };
 }
 
 // "Senate Bill 761" is used for Congress and Wisconsin alike; the on-device check decides which.
@@ -118,7 +119,7 @@ export async function runPipeline(page: Page, deps: PipelineDeps): Promise<Pipel
     let result = await attempt(c, first, deps, page.title, false);
     if (result.kind === "no-fit" && assumed) result = await attempt(c, first - (c.jurisdiction === "us" ? 1 : 2), deps, page.title, true);
 
-    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed });
+    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed, votes: result.votes });
     else if (result.kind === "error") cards.push({ kind: "lookup-error", billId: formatBillId({ jurisdiction: c.jurisdiction, congressOrSession: first, type: c.type, number: c.number }), label: displayNumber(c) });
     else dropped += 1;
   }

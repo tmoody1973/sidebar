@@ -5,6 +5,7 @@ import { getGenerativeModel, InferenceMode, Schema, type AI, type GenerativeMode
 import { TEXT_IO } from "./guard";
 import { runOnDevice } from "./run";
 import { getState } from "./state";
+import type { Votes } from "@sidebar/core";
 
 export type CandidateJurisdiction = "US" | "Wisconsin" | "other state" | "unclear";
 export interface CandidateCheck {
@@ -78,16 +79,17 @@ function rotate<T>(xs: readonly T[], r: number): T[] {
   return [...xs.slice(k), ...xs.slice(0, k)];
 }
 
-async function vote<L extends string>(labels: readonly L[], key: string, prompt: string, task: string): Promise<L | null> {
+async function vote<L extends string>(labels: readonly L[], key: string, prompt: string, task: string): Promise<{ label: L | null } & Votes> {
   const answers: (L | null)[] = [];
   for (let r = 0; r < 3; r++) {
     const order = rotate(labels, r);
     const model = onDeviceModel(aiRef!, Schema.object({ properties: { [key]: Schema.enumString({ enum: order }) } }));
-    const raw = parseJson(await runOnDevice(model, `${prompt}\n\nAnswer with one of: ${order.join(" / ")}`, task, "private"))?.[key];
+    const raw = parseJson(await runOnDevice(model, `${prompt}\n\nAnswer with one of: ${order.join(" / ")}`, `${task} (ask ${r + 1} of up to 3, answers rotated)`, "private"))?.[key];
     answers.push(labels.includes(raw as L) ? (raw as L) : null);
-    if (r === 1 && answers[0] != null && answers[0] === answers[1]) return answers[0] ?? null;
+    if (r === 1 && answers[0] != null && answers[0] === answers[1]) return { label: answers[0], agree: 2, asked: 2 };
   }
-  return labels.find((l) => answers.filter((a) => a === l).length >= 2) ?? null;
+  const winner = labels.find((l) => answers.filter((a) => a === l).length >= 2) ?? null;
+  return { label: winner, agree: winner ? answers.filter((a) => a === winner).length : 1, asked: 3 };
 }
 
 // The headline often names the state when the sentences do not (B1: "AB 722" alone read as "other state").
@@ -113,12 +115,13 @@ export async function checkCandidate(input: { raw: string; snippet: string; date
 // title only -> unsure 3/3; with the summary's start -> fits 3/3, wrong bill -> does not fit 3/3).
 const SUMMARY_CHARS = 600;
 
-export async function checkTitleFit(input: { snippet: string; officialTitle: string; officialSummary?: string | null }): Promise<TitleFit> {
+export async function checkTitleFit(input: { snippet: string; officialTitle: string; officialSummary?: string | null }): Promise<{ fit: TitleFit } & { votes: Votes }> {
   const { config } = getState();
   const summary = input.officialSummary?.slice(0, SUMMARY_CHARS);
   const prompt = `${config.promptTitleFit}\n\nSENTENCES:\n${input.snippet}\n\nOFFICIAL TITLE: ${input.officialTitle}${summary ? `\nOFFICIAL SUMMARY (start): ${summary}` : ""}`;
   // A card is the last step before a reader sees a bill, so "fits" needs a majority of rotated asks.
-  return (await vote(FITS, "fit", prompt, "Check the official title fits")) ?? "unsure";
+  const v = await vote(FITS, "fit", prompt, "Check the official title fits");
+  return { fit: v.label ?? "unsure", votes: { agree: v.agree, asked: v.asked } };
 }
 
 // ---- Stories with no bill number (Phase 2.1). Code finds real bills; the model only reads the story and ranks.
@@ -173,9 +176,10 @@ export async function findIssues(input: { headline: string; text: string }): Pro
 // Tested in Chrome 2026-11-28, 3 runs each (E1): credit-union bill -> broad area 3/3; crypto ATM and naming bills -> different 3/3.
 export type RelatedJudgment = (typeof JUDGMENTS)[number];
 
-export async function judgeRelated(input: { headline: string; text: string; title: string }): Promise<RelatedJudgment> {
+export async function judgeRelated(input: { headline: string; text: string; title: string }): Promise<{ judgment: RelatedJudgment; votes: Votes }> {
   const { config } = getState();
   const prompt = `${config.promptJudgeRelated}\n\nHEADLINE: ${input.headline.slice(0, 200)}\nSTORY: ${input.text.slice(0, RANK_STORY_CHARS)}\n\nBILL TITLE: ${input.title}`;
   // No majority counts as "different": a miss, never a wrong card.
-  return (await vote(JUDGMENTS, "answer", prompt, "Judge a related bill")) ?? "different";
+  const v = await vote(JUDGMENTS, "answer", prompt, "Judge a related bill");
+  return { judgment: v.label ?? "different", votes: { agree: v.agree, asked: v.asked } };
 }

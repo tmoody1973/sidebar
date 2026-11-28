@@ -26,7 +26,7 @@ function deps(over: Partial<RelatedDeps> = {}): RelatedDeps {
     members: MEMBERS,
     findIssues: vi.fn(async () => issues()),
     searchRelated: vi.fn(async () => FOUND),
-    judgeRelated: vi.fn(async ({ title }: { title: string }) => JUDGE[title] ?? "different"),
+    judgeRelated: vi.fn(async ({ title }: { title: string }) => ({ judgment: JUDGE[title] ?? ("different" as const), votes: { agree: 2, asked: 2 } })),
     ...over,
   };
 }
@@ -42,8 +42,8 @@ describe("findRelated", () => {
     const d = deps();
     const r = await findRelated(page, d);
     expect(r).toEqual({ state: "related", picks: [
-      { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", match: "same policy", reason: "Title and story both mention: financial, risk." },
-      { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", match: "same area", reason: "Sponsored by Rep. Bill Foster, who is named in this story. Title and story both mention: financial." },
+      { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", match: "same policy", reason: "Title and story both mention: financial, risk.", votes: { agree: 2, asked: 2 } },
+      { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", match: "same area", reason: "Sponsored by Rep. Bill Foster, who is named in this story. Title and story both mention: financial.", votes: { agree: 2, asked: 2 } },
     ] });
     // The naming bill is from the named sponsor but shares no topic word: judged, then dropped as different.
     // The crypto bill shares no topic word and has no named sponsor: never judged.
@@ -77,7 +77,7 @@ describe("findRelated", () => {
   });
 
   it("says none when every bill is judged different", async () => {
-    expect(await findRelated(page, deps({ judgeRelated: vi.fn(async () => "different" as const) }))).toEqual({ state: "none" });
+    expect(await findRelated(page, deps({ judgeRelated: vi.fn(async () => ({ judgment: "different" as const, votes: { agree: 2, asked: 2 } })) }))).toEqual({ state: "none" });
   });
 
   it("reports an error, not 'none', when the search fails", async () => {

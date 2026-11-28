@@ -28,3 +28,4 @@ export async function prepareModel(onProgress: (fraction: number) => void): Prom
   if (!anyModel) throw new Error("AI module used before initAi()");
   await anyModel.initializeDeviceModel(onProgress);
 }
+export type { Votes } from "@sidebar/core";

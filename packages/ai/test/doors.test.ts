@@ -34,8 +34,12 @@ describe("private door", () => {
   it("checkTitleFit settles in two calls when both agree, showing the answers in rotated order", async () => {
     respond(JSON.stringify({ fit: "fits" }));
     respond(JSON.stringify({ fit: "fits" }));
-    expect(await ai.checkTitleFit({ snippet: "border bill", officialTitle: "Secure the Border Act of 2023" })).toBe("fits");
+    expect(await ai.checkTitleFit({ snippet: "border bill", officialTitle: "Secure the Border Act of 2023" })).toEqual({ fit: "fits", votes: { agree: 2, asked: 2 } });
     expect(generateContent).toHaveBeenCalledTimes(2);
+    expect((await ledger.list()).map((r) => r.task).reverse()).toEqual([
+      "Check the official title fits (ask 1 of up to 3, answers rotated)",
+      "Check the official title fits (ask 2 of up to 3, answers rotated)",
+    ]);
     const [first, second] = generateContent.mock.calls.map((c) => String(c[0]));
     expect(first).toContain("fits / does not fit / unsure");
     expect(second).toContain("does not fit / unsure / fits");
@@ -45,15 +49,27 @@ describe("private door", () => {
     respond(JSON.stringify({ fit: "fits" }));
     respond(JSON.stringify({ fit: "unsure" }));
     respond(JSON.stringify({ fit: "fits" }));
-    expect(await ai.checkTitleFit({ snippet: "x", officialTitle: "y" })).toBe("fits");
+    expect(await ai.checkTitleFit({ snippet: "x", officialTitle: "y" })).toEqual({ fit: "fits", votes: { agree: 2, asked: 3 } });
     expect(generateContent).toHaveBeenCalledTimes(3);
   });
 
   it("checkTitleFit treats no majority, or a malformed answer, as unsure", async () => {
     respond(JSON.stringify({ fit: "fits" }));
     respond(JSON.stringify({ fit: "does not fit" }));
-    respond(JSON.stringify({ fit: "maybe" }));
-    expect(await ai.checkTitleFit({ snippet: "x", officialTitle: "y" })).toBe("unsure");
+    respond("not json");
+    expect(await ai.checkTitleFit({ snippet: "x", officialTitle: "y" })).toEqual({ fit: "unsure", votes: { agree: 1, asked: 3 } });
+  });
+
+  it("stops a vote when the on-device model goes away mid-vote", async () => {
+    respond(JSON.stringify({ fit: "fits" }));
+    generateContent.mockImplementationOnce(async () => {
+      setLanguageModel("downloadable");
+      return { response: { text: () => JSON.stringify({ fit: "fits" }), inferenceSource: "on_device" } };
+    });
+    const first = ai.checkTitleFit({ snippet: "x", officialTitle: "y" });
+    await expect(first).resolves.toBeDefined();
+    respond(JSON.stringify({ fit: "fits" }));
+    await expect(ai.checkTitleFit({ snippet: "x", officialTitle: "y" })).rejects.toBeInstanceOf(ai.OnDeviceUnavailableError);
   });
 
   it("checkCandidate shows the model the article headline when there is one", async () => {
@@ -141,13 +157,13 @@ describe("stories with no bill number (private door)", () => {
   it("judgeRelated votes on device and keeps only a majority answer", async () => {
     respond(JSON.stringify({ answer: "same broad area only" }));
     respond(JSON.stringify({ answer: "same broad area only" }));
-    expect(await ai.judgeRelated({ headline: "Foster bill on AI financial risks", text: "story", title: "Strengthening Oversight for the Financial Sector Act of 2026" })).toBe("same broad area only");
+    expect(await ai.judgeRelated({ headline: "Foster bill on AI financial risks", text: "story", title: "Strengthening Oversight for the Financial Sector Act of 2026" })).toEqual({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } });
     expect(String(generateContent.mock.calls[0]![0])).toContain("BILL TITLE: Strengthening Oversight for the Financial Sector Act of 2026");
     expect((await ledger.list())[0]).toMatchObject({ where: "on-device", door: "private" });
     respond(JSON.stringify({ answer: "same policy" }));
     respond(JSON.stringify({ answer: "different" }));
     respond(JSON.stringify({ answer: "same broad area only" }));
-    expect(await ai.judgeRelated({ headline: "h", text: "t", title: "x" })).toBe("different");
+    expect(await ai.judgeRelated({ headline: "h", text: "t", title: "x" })).toEqual({ judgment: "different", votes: { agree: 1, asked: 3 } });
   });
 });
 

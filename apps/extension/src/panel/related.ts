@@ -3,7 +3,7 @@
 // code decides what is shown and writes every reason from facts (rule 4).
 
 import type { Issues, RelatedJudgment } from "@sidebar/ai";
-import { matchMember, sharedKeywords, type Member } from "@sidebar/core";
+import { matchMember, sharedKeywords, type Member, type Votes } from "@sidebar/core";
 import type { Page } from "./pipeline";
 
 type Candidate = { billId: string; title: string; sponsorId: string | null };
@@ -12,7 +12,7 @@ export interface RelatedDeps {
   members: readonly Member[];
   findIssues(input: { headline: string; text: string }): Promise<Issues>;
   searchRelated(input: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }): Promise<Candidate[]>;
-  judgeRelated(input: { headline: string; text: string; title: string }): Promise<RelatedJudgment>;
+  judgeRelated(input: { headline: string; text: string; title: string }): Promise<{ judgment: RelatedJudgment; votes: Votes }>;
 }
 
 export interface RelatedPick {
@@ -20,6 +20,7 @@ export interface RelatedPick {
   title: string;
   match: "same policy" | "same area";
   reason: string;
+  votes: Votes;
 }
 export type RelatedResult = { state: "related"; picks: RelatedPick[] } | { state: "none" } | { state: "error" };
 
@@ -66,9 +67,9 @@ export async function findRelated(page: Pick<Page, "title" | "text">, deps: Rela
 
   const picks: (RelatedPick & { score: number })[] = [];
   for (const { c, shared, score } of shortlist) {
-    const judgment = await deps.judgeRelated({ headline: page.title, text: page.text, title: c.title });
+    const { judgment, votes } = await deps.judgeRelated({ headline: page.title, text: page.text, title: c.title });
     if (judgment === "different") continue;
-    picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, shared, deps.members), score });
+    picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, shared, deps.members), votes, score });
   }
   picks.sort((a, b) => (a.match === b.match ? b.score - a.score : a.match === "same policy" ? -1 : 1));
   return picks.length > 0 ? { state: "related", picks: picks.slice(0, MAX_SHOWN).map(({ score: _score, ...p }) => p) } : { state: "none" };

@@ -17,7 +17,7 @@ const record = (over: Partial<BillRecord>): BillRecord => ({
 function deps(over: Partial<PipelineDeps> = {}): PipelineDeps {
   return {
     checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: null })),
-    checkTitleFit: vi.fn(async () => "fits" as const),
+    checkTitleFit: vi.fn(async () => ({ fit: "fits" as const, votes: { agree: 2, asked: 2 } })),
     lookupBill: vi.fn(async (id: string) => {
       if (id === "us-119-hr-2") return placeholderHr2;
       if (id === "us-118-hr-2") return record({});
@@ -63,7 +63,7 @@ describe("runPipeline", () => {
   });
 
   it("drops a candidate when the title check is unsure", async () => {
-    const d = deps({ checkTitleFit: vi.fn(async () => "unsure" as const) });
+    const d = deps({ checkTitleFit: vi.fn(async () => ({ fit: "unsure" as const, votes: { agree: 1, asked: 3 } })) });
     const result = await runPipeline(spikeArticle, d);
     expect(result).toMatchObject({ state: "results", cards: [], dropped: 1 });
   });
@@ -169,10 +169,19 @@ describe("runPipeline: older-session fallback needs a shared topic word", () => 
   it("rejects a previous-session bill the model calls a fit when no topic word is shared", async () => {
     const d = deps({
       checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "Wisconsin" as const, congressOrSession: null })),
-      checkTitleFit: vi.fn(async (input: { officialTitle: string }) => (input.officialTitle.includes("truancy") ? ("fits" as const) : ("does not fit" as const))),
+      checkTitleFit: vi.fn(async (input: { officialTitle: string }) => ({ fit: input.officialTitle.includes("truancy") ? ("fits" as const) : ("does not fit" as const), votes: { agree: 2, asked: 2 } })),
       lookupBill: vi.fn(async (id: string) => (id === "wi-2023-ab-1027" ? truancy : record({ billId: id, title: "Relating to: sharing FoodShare data with the federal government.", otherTitles: [] }))),
     });
     const result = await runPipeline(b3, d);
     expect(result).toMatchObject({ state: "results", cards: [] });
   });
 });
+
+describe("runPipeline: agreement", () => {
+  it("carries the title check's votes onto the card", async () => {
+    const d = deps({ checkTitleFit: vi.fn(async () => ({ fit: "fits" as const, votes: { agree: 2, asked: 3 } })) });
+    const result = await runPipeline(spikeArticle, d);
+    expect(result).toMatchObject({ state: "results", cards: [{ kind: "card", votes: { agree: 2, asked: 3 } }] });
+  });
+});
+

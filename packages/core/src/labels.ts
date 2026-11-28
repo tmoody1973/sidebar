@@ -39,3 +39,10 @@ export function safeUrl(url: string, fallback: string): string {
     return fallback;
   }
 }
+
+/** How many rotated on-device asks agreed on a decision, out of how many were asked (2 of 2, 2 of 3). */
+export interface Votes {
+  agree: number;
+  asked: number;
+}
+
