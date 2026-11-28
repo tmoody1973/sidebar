@@ -4,6 +4,8 @@
 import type { CandidateCheck, TitleFit } from "@sidebar/ai";
 import {
   displayNumber,
+  hasKeywords,
+  ordinal,
   findBillCandidates,
   formatBillId,
   isPlaceholder,
@@ -56,14 +58,28 @@ async function attempt(c: Candidate, congressOrSession: number, deps: PipelineDe
   }
   if (isPlaceholder(record)) return { kind: "no-fit" };
   const named = NAMED_ACT.exec(c.snippet)?.[1];
-  if (named && !titleSharesKeyword(named, record.title)) return { kind: "no-fit" };
+  // "The Act" alone has nothing to compare, so this gate only runs on a real name.
+  if (named && hasKeywords(named) && !titleSharesKeyword(named, record.title)) return { kind: "no-fit" };
   const fit = await deps.checkTitleFit({ snippet: c.snippet, officialTitle: record.title });
   return fit === "fits" ? { kind: "fit", record } : { kind: "no-fit" };
 }
 
+// "Senate Bill 761" is used for Congress and Wisconsin alike; the on-device check decides which.
+const FEDERAL_FORM: Partial<Record<Candidate["type"], Candidate["type"]>> = { sb: "s", sjr: "sjres" };
+
+function matchJurisdiction(c: Candidate, said: CandidateCheck["jurisdiction"]): Candidate | null {
+  if (said === "US" && c.jurisdiction === "us") return c;
+  if (said === "Wisconsin" && c.jurisdiction === "wi") return c;
+  const federalType = FEDERAL_FORM[c.type];
+  if (said === "US" && c.ambiguous && federalType) return { ...c, jurisdiction: "us", type: federalType };
+  return null;
+}
+
+// A Congress or session the model names is trusted only if the sentences actually say it.
 function plausible(c: Candidate, n: number | null): n is number {
   if (n === null) return false;
-  return c.jurisdiction === "us" ? n >= 93 && n <= 130 : n >= 1990 && n <= 2100 && n % 2 === 1;
+  if (c.jurisdiction === "us") return n >= 93 && n <= 130 && c.snippet.includes(ordinal(n));
+  return n >= 1990 && n <= 2100 && n % 2 === 1 && c.snippet.includes(String(n));
 }
 
 export async function runPipeline(page: Page, deps: PipelineDeps): Promise<PipelineResult> {
@@ -75,10 +91,10 @@ export async function runPipeline(page: Page, deps: PipelineDeps): Promise<Pipel
   const confirmed: { c: Candidate; stated: number | null }[] = [];
   let dropped = 0;
 
-  for (const c of candidates) {
-    const check = await deps.checkCandidate({ raw: c.raw, snippet: c.snippet, dateline: page.dateline });
-    const expected = c.jurisdiction === "us" ? "US" : "Wisconsin";
-    if (!check.isBill || check.jurisdiction !== expected) {
+  for (const candidate of candidates) {
+    const check = await deps.checkCandidate({ raw: candidate.raw, snippet: candidate.snippet, dateline: page.dateline });
+    const c = check.isBill ? matchJurisdiction(candidate, check.jurisdiction) : null;
+    if (!c) {
       dropped += 1;
       continue;
     }

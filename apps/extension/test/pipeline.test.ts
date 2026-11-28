@@ -103,3 +103,24 @@ describe("runPipeline", () => {
     expect(d.lookupBill).toHaveBeenCalledWith("us-118-hr-2");
   });
 });
+
+describe("runPipeline: review fixes", () => {
+  it("trusts a Congress the model names only if the sentences say it", async () => {
+    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: 117 })) });
+    await runPipeline({ ...spikeArticle, published: "2026-01-01" }, d);
+    expect(vi.mocked(d.lookupBill).mock.calls[0]?.[0]).toBe("us-119-hr-2");
+  });
+
+  it("uses a Congress written in the sentences, without the date fallback", async () => {
+    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: 118 })) });
+    const text = pad("In the 118th Congress, Republicans pushed H.R. 2 through the House.");
+    await runPipeline({ title: "x", text, published: "2026-01-01" }, d);
+    expect(vi.mocked(d.lookupBill).mock.calls.map((c) => c[0])).toEqual(["us-118-hr-2"]);
+  });
+
+  it("does not drop a bill when the sentence only says 'the Act'", async () => {
+    const d = deps();
+    const result = await runPipeline({ ...spikeArticle, text: pad("The Act, known as H.R. 2, passed the House in 2023 after a long fight.") }, d);
+    expect(result).toMatchObject({ state: "results", cards: [{ kind: "card" }] });
+  });
+});

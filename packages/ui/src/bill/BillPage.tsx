@@ -65,7 +65,9 @@ function Ready({ record, summarize }: { record: BillRecord; summarize: Summarize
           <h1 className="text-3xl font-semibold leading-tight">{record.displayNumber} · {record.title}</h1>
           <p className="text-sm text-[#344054]">
             Sponsor: {sponsor ? [sponsor.name, sponsor.party, sponsor.state && `${sponsor.state}${sponsor.district ? `-${sponsor.district}` : ""}`].filter(Boolean).join(", ") : "Not listed in the official record"}
-            {record.cosponsorCount !== null ? ` · ${record.cosponsorCount} cosponsor${record.cosponsorCount === 1 ? "" : "s"}` : ""}
+            {record.cosponsorCount !== null
+              ? ` · ${record.cosponsorCount} ${record.jurisdiction === "us" ? "cosponsor" : "other author"}${record.cosponsorCount === 1 ? "" : "s"}`
+              : ""}
           </p>
         </div>
         <a href={record.officialUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-lg bg-[#1F4FD8] px-4 text-sm font-semibold text-white no-underline">

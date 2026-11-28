@@ -12,6 +12,7 @@ function deps(over: Partial<LookupDeps> = {}): LookupDeps & { store: Map<string,
     store,
     keys: KEYS,
     now: () => NOW,
+    allowFetch: () => true,
     cache: { get: async (id) => (store.get(id) as never) ?? null, set: async (id, r) => void store.set(id, r) },
     fetchJson: vi.fn(async (url: string) => {
       if (url.includes("/actions")) return { status: 200, body: fixture("congress-hr1-actions.json") };
@@ -63,6 +64,18 @@ describe("lookupBillHandler", () => {
     d.store.set("us-119-hr-1", { billId: "us-119-hr-1", fetchedAt: NOW.getTime() - 7 * HOUR });
     await call(d, "us-119-hr-1");
     expect(d.fetchJson).toHaveBeenCalled();
+  });
+
+  it("refuses a fresh lookup over the per-account limit, before any request", async () => {
+    const d = deps({ allowFetch: () => false });
+    await expect(call(d, "us-119-hr-1")).rejects.toMatchObject({ code: "resource-exhausted" });
+    expect(d.fetchJson).not.toHaveBeenCalled();
+  });
+
+  it("still serves a cached bill to an account over the limit", async () => {
+    const d = deps({ allowFetch: () => false });
+    d.store.set("us-119-hr-1", { billId: "us-119-hr-1", fetchedAt: NOW.getTime() - HOUR });
+    expect(await call(d, "us-119-hr-1")).toMatchObject({ billId: "us-119-hr-1" });
   });
 
   it("maps a Congress.gov 404 to not-found", async () => {

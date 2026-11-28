@@ -51,13 +51,19 @@ export function chromeStorageStore(key = "ledger"): LedgerStore {
 }
 
 export function createLedger(store: LedgerStore) {
+  // Appends run one after another so parallel lookups never overwrite each other's rows (rule 5).
+  // ponytail: serialises within one page; two extension pages appending in the same instant can still race.
+  let queue: Promise<unknown> = Promise.resolve();
   return {
-    async append(row: Omit<LedgerRow, "id" | "at">): Promise<LedgerRow> {
+    append(row: Omit<LedgerRow, "id" | "at">): Promise<LedgerRow> {
       const full: LedgerRow = { ...row, id: crypto.randomUUID(), at: Date.now() };
-      const rows = await store.read();
-      // ponytail: read-modify-write; two writers racing in the same tick can drop a row. A queue if that shows up.
-      await store.write([full, ...rows].slice(0, MAX_ROWS));
-      return full;
+      const next = queue.then(async () => {
+        const rows = await store.read();
+        await store.write([full, ...rows].slice(0, MAX_ROWS));
+        return full;
+      });
+      queue = next.catch(() => undefined);
+      return next;
     },
     list: (): Promise<LedgerRow[]> => store.read(),
     async totals(): Promise<{ onDevice: number; cloud: number; lookups: number; articleTextSent: number }> {

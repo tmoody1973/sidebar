@@ -3,6 +3,7 @@
 
 import { displayNumber, formatBillId, parseBillId, type BillType, type Jurisdiction } from "./billId";
 import { congressForDate } from "./dates";
+import { safeUrl } from "./labels";
 
 export interface BillAction {
   date: string;
@@ -108,7 +109,7 @@ export function fromCongressGov(billRes: unknown, actionsRes: unknown, summaries
     latestAction: str(latest.text) ? { date: day(latest.actionDate) ?? "", text: str(latest.text)! } : null,
     lawNumber: str(obj(arr(bill.laws)[0]).number),
     summaryText: lastSummary ? stripHtml(lastSummary) : null,
-    officialUrl: str(bill.legislationUrl) ?? `https://www.congress.gov/`,
+    officialUrl: safeUrl(str(bill.legislationUrl) ?? "", "https://www.congress.gov/"),
     sessionEnded: congress < congressForDate(now),
     source: "congress.gov",
     fetchedAt: now.getTime(),
@@ -152,7 +153,7 @@ export function fromOpenStates(raw: unknown, sessionEndDate: string | null, now 
     latestAction: latestText ? { date: day(b.latest_action_date) ?? "", text: latestText } : null,
     lawNumber: null,
     summaryText: abstract,
-    officialUrl: sources.find((u) => u.includes("docs.legis.wisconsin.gov")) ?? str(b.openstates_url) ?? "https://docs.legis.wisconsin.gov/",
+    officialUrl: safeUrl(sources.find((u) => u.includes("docs.legis.wisconsin.gov")) ?? str(b.openstates_url) ?? "", "https://docs.legis.wisconsin.gov/"),
     sessionEnded: sessionEndDate !== null && now.getTime() > new Date(`${sessionEndDate}T23:59:59Z`).getTime(),
     source: "openstates",
     fetchedAt: now.getTime(),

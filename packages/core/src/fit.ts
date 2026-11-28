@@ -12,6 +12,10 @@ function keywords(text: string): Set<string> {
   return new Set((text.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((w) => !STOP_WORDS.has(w)));
 }
 
+export function hasKeywords(text: string): boolean {
+  return keywords(text).size > 0;
+}
+
 export function titleSharesKeyword(articleName: string, officialTitle: string): boolean {
   const title = keywords(officialTitle);
   return [...keywords(articleName)].some((w) => title.has(w));

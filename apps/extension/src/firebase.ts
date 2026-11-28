@@ -36,6 +36,7 @@ const RC_KEYS = {
 
 async function loadConfig(): Promise<AiConfig> {
   remoteConfig.settings.minimumFetchIntervalMillis = 3_600_000;
+  remoteConfig.settings.fetchTimeoutMillis = 5_000; // offline must not stall the panel
   remoteConfig.defaultConfig = Object.fromEntries(Object.entries(RC_KEYS).map(([k, rc]) => [rc, DEFAULT_AI_CONFIG[k as keyof AiConfig]]));
   try {
     await fetchAndActivate(remoteConfig);
@@ -63,12 +64,16 @@ export async function ensureSignedIn(): Promise<string> {
   return user.uid;
 }
 
+// Sets up the on-device AI. Needs no network: settings fall back to built-in defaults, and sign-in
+// happens only when a lookup needs it. A failed start is not remembered, so the next click retries.
 let ready: Promise<void> | null = null;
 export function startFirebase(): Promise<void> {
   ready ??= (async () => {
     initAi({ app, ledger, config: await loadConfig() });
-    await ensureSignedIn();
-  })();
+  })().catch((error: unknown) => {
+    ready = null;
+    throw error;
+  });
   return ready;
 }
 

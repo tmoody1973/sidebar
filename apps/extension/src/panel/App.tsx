@@ -4,10 +4,10 @@ import { checkCandidate, checkTitleFit, getModelStatus, OnDeviceUnavailableError
 import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, startFirebase } from "../firebase";
 import { BillCard, LookupErrorCard } from "./BillCard";
-import { runPipeline, type PipelineResult } from "./pipeline";
+import { runPipeline, type Page, type PipelineResult } from "./pipeline";
 import { readActivePage } from "./readPage";
 
-type View = { kind: "idle" } | { kind: "reading" } | { kind: "done"; result: PipelineResult; sent: string[]; saved: Set<string> } | { kind: "failed"; message: string };
+type View = { kind: "idle" } | { kind: "reading" } | { kind: "done"; page: Page; result: PipelineResult; sent: string[]; saved: Set<string> } | { kind: "failed"; message: string };
 
 function Message({ title, body, children }: { title: string; body: string; children?: React.ReactNode }) {
   return (
@@ -20,7 +20,7 @@ function Message({ title, body, children }: { title: string; body: string; child
 }
 
 export function App() {
-  const [status, setStatus] = useState<ModelStatus | "preparing">("downloadable");
+  const [status, setStatus] = useState<ModelStatus | "preparing" | "checking">("checking");
   const [progress, setProgress] = useState(0);
   const [view, setView] = useState<View>({ kind: "idle" });
 
@@ -30,6 +30,19 @@ export function App() {
     startFirebase().catch((error: unknown) => console.error("Firebase start failed", error));
     void refreshStatus();
   }, [refreshStatus]);
+
+  // While the model downloads or gets ready, keep asking Chrome; the panel may have been reopened mid-download.
+  useEffect(() => {
+    if (status !== "downloading" && status !== "preparing") return;
+    const timer = setInterval(() => {
+      getModelStatus()
+        .then((next) => {
+          if (next === "available" || next === "unavailable" || next === "no-interface") setStatus(next);
+        })
+        .catch((error: unknown) => console.error("Model status check failed", error));
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [status]);
 
   const getModel = async () => {
     setStatus("downloading");
@@ -44,17 +57,25 @@ export function App() {
     await refreshStatus();
   };
 
-  const read = async () => {
+  // Reads the open tab; Retry passes the same page back so a different tab is never read by mistake.
+  const read = async (samePage?: Page) => {
     setView({ kind: "reading" });
     const since = Date.now();
     try {
       await startFirebase();
-      const page = await readActivePage();
+      const page = samePage ?? (await readActivePage());
       const result = await runPipeline(page, { checkCandidate, checkTitleFit, lookupBill, online: navigator.onLine, now: new Date() });
       const sent = (await ledger.list()).filter((r) => r.at >= since && r.where !== "on-device").map((r) => r.sent);
-      const hasCards = result.state === "results" && result.cards.some((c) => c.kind === "card");
-      const saved = hasCards ? new Set((await listDocket(db, await ensureSignedIn(), ledger)).map((e) => e.billId)) : new Set<string>();
-      setView({ kind: "done", result, sent, saved });
+      const hasCards = navigator.onLine && result.state === "results" && result.cards.some((c) => c.kind === "card");
+      let saved = new Set<string>();
+      if (hasCards) {
+        try {
+          saved = new Set((await listDocket(db, await ensureSignedIn(), ledger)).map((e) => e.billId));
+        } catch (error) {
+          console.error("Could not check saved bills", error); // the cards still show; Save may say "Could not save"
+        }
+      }
+      setView({ kind: "done", page, result, sent, saved });
     } catch (error) {
       if (error instanceof OnDeviceUnavailableError) {
         setStatus(error.status);
@@ -97,7 +118,7 @@ export function App() {
         )}
         {(status === "downloading" || status === "preparing") && (
           <Message
-            title={status === "preparing" ? "Getting the model ready" : `The on-device model is downloading (${Math.round(progress * 100)}%)`}
+            title={status === "preparing" ? "Getting the model ready" : `The on-device model is downloading${progress > 0 ? ` (${Math.round(progress * 100)}%)` : ""}`}
             body={status === "preparing" ? "This takes a minute or two after the download." : "This happens once. You can keep reading while it downloads."}
           >
             <ProgressBar aria-label="Model download" value={Math.round(progress * 100)}>
@@ -109,7 +130,7 @@ export function App() {
         )}
 
         {modelReady && view.kind !== "reading" && (
-          <Button className="min-h-11" onPress={read}>Read this article</Button>
+          <Button className="min-h-11" onPress={() => void read()}>Read this article</Button>
         )}
 
         {view.kind === "reading" && (
@@ -126,7 +147,7 @@ export function App() {
 
         {view.kind === "failed" && <Message title="Sidebar could not read this page" body={view.message} />}
 
-        {view.kind === "done" && <Results result={view.result} saved={view.saved} onRetry={read} />}
+        {view.kind === "done" && <Results result={view.result} saved={view.saved} onRetry={() => void read(view.page)} />}
 
         {view.kind === "done" && (
           <p className="mt-auto border-t border-[#E4E7EC] pt-3 text-xs leading-relaxed text-[#475467]">

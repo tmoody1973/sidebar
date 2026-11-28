@@ -10,6 +10,8 @@ export interface Candidate {
   number: number;
   snippet: string;
   index: number;
+  /** "Senate Bill 761" can be federal or Wisconsin; the on-device check decides. */
+  ambiguous?: boolean;
 }
 
 const MAX_CANDIDATES = 10;
@@ -22,27 +24,34 @@ const p = (s: string) => s.split(" ").map((part) => `${part}\\.?`).join("\\s?");
 const FEDERAL: ReadonlyArray<[BillType, string]> = [
   ["hconres", p("H Con Res")],
   ["sconres", p("S Con Res")],
-  ["hjres", p("H J Res")],
+  ["hjres", `${p("H J Res")}|House Joint Resolution`],
   ["sjres", p("S J Res")],
   ["hres", p("H Res")],
   ["sres", p("S Res")],
-  ["hr", p("H R")],
-  ["s", "S\\."], // bare "S" needs its dot, or "S 4" in prose would match
+  ["hr", `${p("H R")}|House Bill`],
+  ["s", "S(?:\\.\\s?|\\s)"], // "S. 456", "S.456" or Roll Call's "S 1837"; never a bare "S4"
 ];
 
 const WISCONSIN: ReadonlyArray<[BillType, string]> = [
   ["ajr", "AJR|Assembly Joint Resolution"],
-  ["sjr", "SJR|Senate Joint Resolution"],
+  ["sjr", "SJR"],
   ["ab", "AB|Assembly Bill"],
-  ["sb", "SB|Senate Bill"],
+  ["sb", "SB"],
+];
+
+// Written out, these are used for Congress and for Wisconsin alike.
+const EITHER: ReadonlyArray<[BillType, string]> = [
+  ["sjr", "Senate Joint Resolution"],
+  ["sb", "Senate Bill"],
 ];
 
 const NUMBER = "\\s?([1-9]\\d{0,4})(?![\\d,]\\d)";
 
 const PATTERN = new RegExp(
   [
-    ...FEDERAL.map(([type, form]) => `(?<us_${type}>(?<![A-Za-z.])${form}${NUMBER.replace("(", `(?<n_us_${type}>`)})`),
+    ...FEDERAL.map(([type, form]) => `(?<us_${type}>(?<![A-Za-z.])(?:${form})${NUMBER.replace("(", `(?<n_us_${type}>`)})`),
     ...WISCONSIN.map(([type, form]) => `(?<wi_${type}>\\b(?:${form})${NUMBER.replace("(", `(?<n_wi_${type}>`)})`),
+    ...EITHER.map(([type, form]) => `(?<either_${type}>\\b(?:${form})${NUMBER.replace("(", `(?<n_either_${type}>`)})`),
   ].join("|"),
   "g",
 );
@@ -84,13 +93,15 @@ export function findBillCandidates(text: string): Candidate[] {
     const groups = m.groups ?? {};
     const key = Object.keys(groups).find((k) => !k.startsWith("n_") && groups[k] !== undefined);
     if (!key) continue;
-    const [jurisdiction, type] = key.split("_") as [Jurisdiction, BillType];
+    const [prefix, type] = key.split("_") as [Jurisdiction | "either", BillType];
+    const jurisdiction: Jurisdiction = prefix === "either" ? "wi" : prefix;
     const number = Number(groups[`n_${key}`]);
     const id = `${jurisdiction}-${type}-${number}`;
     if (seen.has(id)) continue;
     seen.add(id);
     const raw = m[0];
-    found.push({ raw, jurisdiction, type, number, index: m.index, snippet: snippetAround(text, starts, m.index, raw.length) });
+    const snippet = snippetAround(text, starts, m.index, raw.length);
+    found.push({ raw, jurisdiction, type, number, index: m.index, snippet, ...(prefix === "either" ? { ambiguous: true } : {}) });
     if (found.length === MAX_CANDIDATES) break;
   }
   return found;

@@ -39,3 +39,14 @@ describe("linkGoogleMessage", () => {
     expect(linkGoogleMessage(new Error("x"))).toBe("Could not sign in with Google. Try again.");
   });
 });
+
+describe("hasGoogle", () => {
+  it("is false for a pass sign-in, which Firebase does not mark as anonymous", async () => {
+    const { hasGoogle } = await import("../src/auth");
+    expect(hasGoogle({ isAnonymous: false, providerData: [] })).toBe(false);
+  });
+  it("is true once Google is linked", async () => {
+    const { hasGoogle } = await import("../src/auth");
+    expect(hasGoogle({ isAnonymous: false, providerData: [{ providerId: "google.com" }] })).toBe(true);
+  });
+});

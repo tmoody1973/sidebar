@@ -39,3 +39,14 @@ describe("runPipeline: Wisconsin", () => {
     expect(lookupBill.mock.calls.map((c) => c[0])).toEqual(["wi-2025-ab-50", "wi-2023-ab-50"]);
   });
 });
+
+describe("runPipeline: uncertain 'Senate Bill N'", () => {
+  it("looks up the federal Senate bill when the on-device check says US", async () => {
+    const lookupBill = vi.fn(async (_id: string): Promise<never> => Promise.reject(Object.assign(new Error("nf"), { code: "functions/not-found" })));
+    await runPipeline(
+      { title: "Senate", text: `The Senate approved Senate Bill 761 by a wide margin in Washington. ${"Members spoke for hours about the measure and its cost. ".repeat(4)}`, published: "2026-03-02T09:00:00Z" },
+      { checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: null })), checkTitleFit: vi.fn(async () => "fits" as const), lookupBill, online: true, now: NOW },
+    );
+    expect(lookupBill.mock.calls[0]?.[0]).toBe("us-119-s-761");
+  });
+});

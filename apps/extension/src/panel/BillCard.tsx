@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import { Button, Card } from "@heroui/react";
 import { OnDeviceUnavailableError, summarizeOfficial, TooLongError } from "@sidebar/ai";
-import { stageLabel, whereLabel } from "@sidebar/core";
+import { longDate, stageLabel, whereLabel } from "@sidebar/core";
 import { Badge, useOptimisticSave } from "@sidebar/ui";
 import type { CardResult } from "./pipeline";
 
-const longDate = (iso: string) =>
-  new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 function useCardSummary(text: string | null): string | null {
   const [summary, setSummary] = useState<string | null>(null);

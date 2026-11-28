@@ -5,7 +5,7 @@ import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, type User } from
 import { summarizeOfficial } from "@sidebar/ai";
 import type { BillRecord } from "@sidebar/core";
 import { BillPage, DocketPage, LedgerPage, listDocket, markSeen } from "@sidebar/ui";
-import { consumePass, linkGoogleMessage } from "./auth";
+import { consumePass, hasGoogle, linkGoogleMessage } from "./auth";
 import { auth, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
 
 const path = location.pathname;
@@ -24,7 +24,7 @@ function Nav({ user, message, onGoogle }: { user: User | null; message: string |
         {link("/", "Docket")}
         {link("/ledger", "Privacy ledger")}
         <span className="ml-auto flex items-center gap-3 text-sm text-[#475467]">
-          {user && !user.isAnonymous ? `Signed in as ${user.email ?? "your Google account"}` : (
+          {hasGoogle(user) ? `Signed in as ${user?.email ?? "your Google account"}` : (
             <button type="button" onClick={onGoogle} className="min-h-11 rounded-lg bg-[#1F4FD8] px-4 font-semibold text-white">Sign in with Google</button>
           )}
         </span>

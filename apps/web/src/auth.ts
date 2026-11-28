@@ -26,3 +26,8 @@ export function linkGoogleMessage(error: unknown): string | null {
   if (code === "auth/credential-already-in-use") return "That Google account already has a Sidebar docket. Your bills here are unchanged; nothing was lost.";
   return "Could not sign in with Google. Try again.";
 }
+
+// A pass (custom token) sign-in is not marked anonymous, so check for an actual Google link.
+export function hasGoogle(user: { isAnonymous?: boolean; providerData: { providerId: string }[] } | null): boolean {
+  return user?.providerData.some((p) => p.providerId === "google.com") ?? false;
+}

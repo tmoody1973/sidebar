@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Skeleton } from "@heroui/react";
-import { changedSince, stageFromRecord, stageLabel, whereLabel, type BillRecord } from "@sidebar/core";
+import { changedSince, longDate, stageFromRecord, stageLabel, whereLabel, type BillRecord } from "@sidebar/core";
 import type { DocketEntry } from "./data";
 
 type Row = { entry: DocketEntry; record: BillRecord | null };
 type View = { kind: "loading" } | { kind: "error" } | { kind: "ready"; rows: Row[] };
 
-const shortDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 export interface DocketPageProps {
   loadEntries(): Promise<DocketEntry[]>;
@@ -83,7 +82,7 @@ function Docket({ rows, billHref }: { rows: Row[]; billHref: (id: string) => str
               <li key={record.billId} className="min-w-64 flex-1">
                 <a href={billHref(record.billId)} className="flex flex-col gap-1 rounded-lg border border-[#E4E7EC] px-3.5 py-3 text-[#101828] no-underline">
                   <span className="text-sm font-semibold">{record.displayNumber} · {record.title}</span>
-                  <span className="text-[13px] text-[#475467]">Moved: {from ?? "Saved"} → {to}{record.latestAction ? `, ${shortDate(record.latestAction.date)}` : ""}</span>
+                  <span className="text-[13px] text-[#475467]">Moved: {from ?? "Saved"} → {to}{record.latestAction ? `, ${longDate(record.latestAction.date)}` : ""}</span>
                 </a>
               </li>
             ))}
@@ -111,7 +110,7 @@ function Docket({ rows, billHref }: { rows: Row[]; billHref: (id: string) => str
                 <td className="px-5 py-3.5">{record?.title ?? "Could not reach the official record"}</td>
                 <td className="px-5 py-3.5 text-[#475467]">{record ? whereLabel(record) : ""}</td>
                 <td className="px-5 py-3.5">{record ? stageLabel(record, stageFromRecord(record)) : ""}</td>
-                <td className="px-5 py-3.5 text-right text-[#475467]">{record?.latestAction ? shortDate(record.latestAction.date) : ""}</td>
+                <td className="px-5 py-3.5 text-right text-[#475467]">{record?.latestAction ? longDate(record.latestAction.date) : ""}</td>
               </tr>
             ))}
           </tbody>

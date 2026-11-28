@@ -36,6 +36,12 @@ describe("createLedger", () => {
     expect((await ledger.totals()).articleTextSent).toBe(1);
   });
 
+  it("keeps every row when appends run at the same time", async () => {
+    const ledger = createLedger(memoryStore());
+    await Promise.all(Array.from({ length: 5 }, (_, i) => ledger.append(row({ task: `lookup ${i}` }))));
+    expect(await ledger.list()).toHaveLength(5);
+  });
+
   it("clears every row", async () => {
     const ledger = createLedger(memoryStore());
     await ledger.append(row());

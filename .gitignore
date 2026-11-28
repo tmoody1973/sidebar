@@ -19,3 +19,7 @@ lib/
 # Installed agent skills (recorded in skills-lock.json)
 .agents/
 .claude/skills/
+
+# Firebase tool output
+*-debug.log
+.firebase/

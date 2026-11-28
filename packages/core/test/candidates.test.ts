@@ -90,3 +90,21 @@ describe("findBillCandidates: shape and limits", () => {
     expect(found.map((c) => c.number)).toEqual([77]);
   });
 });
+
+describe("findBillCandidates: formats seen in real coverage", () => {
+  it("reads Roll Call's undotted S 1837", () => {
+    expect(one("Senators advanced S 1837 on Tuesday.")).toMatchObject({ jurisdiction: "us", type: "s", number: 1837 });
+  });
+  it("reads House Bill 22 as federal", () => {
+    expect(one("Republicans passed House Bill 22 last spring.")).toMatchObject({ jurisdiction: "us", type: "hr", number: 22 });
+  });
+  it("marks Senate Bill 761 as uncertain between Congress and Wisconsin", () => {
+    expect(one("Lawmakers debated Senate Bill 761 this week.")).toMatchObject({ jurisdiction: "wi", type: "sb", number: 761, ambiguous: true });
+  });
+  it("keeps SB 12 as plainly Wisconsin", () => {
+    expect(one("Lawmakers debated SB 12 this week.").ambiguous).toBeFalsy();
+  });
+  it("does not read a lone capital S in prose as a bill", () => {
+    expect(findBillCandidates("Plan S won approval. Grade S is the top tier.")).toEqual([]);
+  });
+});

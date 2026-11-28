@@ -1,7 +1,8 @@
 import type { ModelStatus } from "@sidebar/ai";
 
 // Header chip: always visible, always a word, never colour alone.
-const TEXT: Record<ModelStatus | "preparing", string> = {
+const TEXT: Record<ModelStatus | "preparing" | "checking", string> = {
+  checking: "Checking the on-device model",
   available: "On-device model ready",
   downloadable: "On-device model not downloaded",
   downloading: "On-device model downloading",
@@ -10,7 +11,7 @@ const TEXT: Record<ModelStatus | "preparing", string> = {
   "no-interface": "Sidebar needs Google Chrome",
 };
 
-export function ModelStatusChip({ status }: { status: ModelStatus | "preparing" }) {
+export function ModelStatusChip({ status }: { status: ModelStatus | "preparing" | "checking" }) {
   const ready = status === "available";
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${ready ? "bg-[#E3F4EE] text-[#0B6B50]" : "bg-[#F0F2F5] text-[#344054]"}`}>

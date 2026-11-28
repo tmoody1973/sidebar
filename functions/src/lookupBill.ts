@@ -11,6 +11,8 @@ export interface LookupDeps {
   fetchJson: FetchJson;
   cache: { get(billId: string): Promise<BillRecord | null>; set(billId: string, record: BillRecord): Promise<void> };
   now: () => Date;
+  /** False when this account has used up its fresh lookups for now. Cached bills are always served. */
+  allowFetch: (uid: string) => boolean;
 }
 
 async function federal(d: LookupDeps, congress: number, type: string, number: number): Promise<BillRecord> {
@@ -45,6 +47,7 @@ export async function lookupBillHandler(data: unknown, uid: string | undefined, 
 
   const cached = await d.cache.get(billId);
   if (cached && d.now().getTime() - cached.fetchedAt < CACHE_MS) return cached;
+  if (!d.allowFetch(uid)) throw new HttpsError("resource-exhausted", "Too many lookups for now. Try again later.");
 
   let record: BillRecord;
   try {

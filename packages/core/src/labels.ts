@@ -23,3 +23,19 @@ export function stageLabel(r: BillRecord, s: StageResult): string {
   if (s.reached === 1) return r.jurisdiction === "us" ? "Reported by committee" : "In committee";
   return "Introduced";
 }
+
+// "Jul 4, 2025"; never "Invalid Date".
+export function longDate(iso: string | null): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return "Not listed";
+  const d = new Date(`${iso.slice(0, 10)}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? "Not listed" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+// Links from upstream records are shown only if they are https.
+export function safeUrl(url: string, fallback: string): string {
+  try {
+    return new URL(url).protocol === "https:" ? url : fallback;
+  } catch {
+    return fallback;
+  }
+}

@@ -36,3 +36,25 @@ describe("stageLabel", () => {
     expect(stageLabel(r, s)).toBe(label);
   });
 });
+
+describe("longDate", () => {
+  it("formats an ISO day", async () => {
+    const { longDate } = await import("../src/labels");
+    expect(longDate("2025-07-04")).toBe("Jul 4, 2025");
+  });
+  it.each([null, "", "not a date"])("says Not listed for %j", async (v) => {
+    const { longDate } = await import("../src/labels");
+    expect(longDate(v)).toBe("Not listed");
+  });
+});
+
+describe("safeUrl", () => {
+  it("keeps https links", async () => {
+    const { safeUrl } = await import("../src/labels");
+    expect(safeUrl("https://www.congress.gov/bill/119th-congress/house-bill/1", "https://www.congress.gov/")).toBe("https://www.congress.gov/bill/119th-congress/house-bill/1");
+  });
+  it.each(["javascript:alert(1)", "http://example.com", "data:text/html,x", "", "not a url"])("replaces %j with the fallback", async (u) => {
+    const { safeUrl } = await import("../src/labels");
+    expect(safeUrl(u, "https://www.congress.gov/")).toBe("https://www.congress.gov/");
+  });
+});

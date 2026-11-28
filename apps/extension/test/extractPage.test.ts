@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from "vitest";
+import { extractPage } from "../src/panel/extractPage";
+
+afterEach(() => {
+  document.body.innerHTML = "";
+  document.head.innerHTML = "";
+  getSelection()?.removeAllRanges();
+});
+
+describe("extractPage", () => {
+  it("keeps a line break between paragraphs so a bill number that opens a paragraph is separate", () => {
+    document.body.innerHTML = "<article><p>The House acted on the law.</p><p>H.R. 815 would extend the program.</p></article>";
+    const { text } = extractPage();
+    expect(text).toMatch(/law\.\s*\n\s*H\.R\. 815/);
+  });
+
+  it("drops navigation, scripts and footers", () => {
+    document.body.innerHTML = "<nav>Menu</nav><article><p>Body text here.</p></article><footer>Footer</footer><script>var x=1</script>";
+    const { text } = extractPage();
+    expect(text).toContain("Body text here.");
+    expect(text).not.toMatch(/Menu|Footer|var x/);
+  });
+
+  it("uses the reader's selection when it is long enough", () => {
+    const long = "Selected paragraph about S. 12 and the budget. ".repeat(6);
+    document.body.innerHTML = `<article><p>Other text.</p><p id="sel">${long}</p></article>`;
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById("sel")!);
+    getSelection()!.addRange(range);
+    const { text } = extractPage();
+    expect(text).toContain("Selected paragraph about S. 12");
+    expect(text).not.toContain("Other text.");
+  });
+
+  it("ignores a short selection", () => {
+    document.body.innerHTML = '<article><p>Article body text.</p><p id="sel">tiny</p></article>';
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById("sel")!);
+    getSelection()!.addRange(range);
+    expect(extractPage().text).toContain("Article body text.");
+  });
+
+  it("reads the published date from meta tags", () => {
+    document.head.innerHTML = '<meta property="article:published_time" content="2025-06-10T09:00:00Z">';
+    document.body.innerHTML = "<article><p>Text.</p></article>";
+    expect(extractPage().published).toBe("2025-06-10T09:00:00Z");
+  });
+});

@@ -1,6 +1,5 @@
-import type { BillRecord, StageResult } from "@sidebar/core";
+import { longDate, type BillRecord, type StageResult } from "@sidebar/core";
 
-const shortDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 function stages(r: BillRecord): { name: string; what: string }[] {
   const first = r.originChamber ?? (r.jurisdiction === "us" ? "House" : "Assembly");
@@ -40,7 +39,7 @@ export function Timeline({ record, stage }: { record: BillRecord; stage: StageRe
         <p className="text-sm font-medium">{[outcomeText, record.sessionEnded && stage.outcome === null ? "Session ended" : null].filter(Boolean).join(" · ")}</p>
       )}
       <p className="border-t border-[#F0F2F5] pt-3 text-sm text-[#344054]">
-        <span className="text-[#475467]">Latest action{record.latestAction ? `, ${shortDate(record.latestAction.date)}` : ""}: </span>
+        <span className="text-[#475467]">Latest action{record.latestAction ? `, ${longDate(record.latestAction.date)}` : ""}: </span>
         {record.latestAction?.text ?? "Not listed in the official record"}{" "}
         <a href={record.officialUrl} target="_blank" rel="noreferrer" className="text-[#1F4FD8] underline">Official record</a>
       </p>
