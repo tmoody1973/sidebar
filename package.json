@@ -6,7 +6,7 @@
   "scripts": {
     "test": "vitest run",
     "test:ui": "vitest --ui",
-    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/ai --noEmit && tsc -p apps/extension --noEmit && tsc -p apps/web --noEmit"
+    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/ai --noEmit && tsc -p apps/extension --noEmit && tsc -p apps/web --noEmit && tsc -p functions --noEmit"
   },
   "devDependencies": {
     "@types/chrome": "0.3.9",

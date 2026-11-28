@@ -1,0 +1,61 @@
+// lookupBill: official record for one bill ID, cached for 6 hours. Facts come only from here.
+
+import { HttpsError } from "firebase-functions/https";
+import { displayNumber, fromCongressGov, fromOpenStates, parseBillId, type BillRecord } from "@sidebar/core";
+import { congressUrl, getJson, openStatesBillUrl, OPEN_STATES_WI_SESSIONS, type FetchJson } from "./upstream";
+
+const CACHE_MS = 6 * 3_600_000;
+
+export interface LookupDeps {
+  keys: { congress: string; openStates: string };
+  fetchJson: FetchJson;
+  cache: { get(billId: string): Promise<BillRecord | null>; set(billId: string, record: BillRecord): Promise<void> };
+  now: () => Date;
+}
+
+async function federal(d: LookupDeps, congress: number, type: string, number: number): Promise<BillRecord> {
+  const url = (part: "" | "actions" | "summaries" | "cosponsors") => congressUrl(congress, type, number, part, d.keys.congress);
+  const [bill, actions, summaries, cosponsors] = await Promise.all([
+    getJson(d.fetchJson, url("")),
+    getJson(d.fetchJson, url("actions")),
+    getJson(d.fetchJson, url("summaries")),
+    getJson(d.fetchJson, url("cosponsors")),
+  ]);
+  return fromCongressGov(bill, actions, summaries, cosponsors, d.now());
+}
+
+async function wisconsin(d: LookupDeps, session: number, identifier: string): Promise<BillRecord> {
+  const headers = { headers: { "X-API-KEY": d.keys.openStates } };
+  const [bills, jurisdiction] = await Promise.all([
+    getJson(d.fetchJson, openStatesBillUrl(session, identifier), headers),
+    getJson(d.fetchJson, OPEN_STATES_WI_SESSIONS, headers),
+  ]);
+  const result = (bills as { results?: unknown[] } | null)?.results?.[0];
+  if (!result) throw new HttpsError("not-found", "No official record matches this bill.");
+  const sessions = (jurisdiction as { legislative_sessions?: { identifier?: string; end_date?: string }[] } | null)?.legislative_sessions ?? [];
+  const endDate = sessions.find((s) => s.identifier === String(session))?.end_date ?? null;
+  return fromOpenStates(result, endDate, d.now());
+}
+
+export async function lookupBillHandler(data: unknown, uid: string | undefined, d: LookupDeps): Promise<BillRecord> {
+  if (!uid) throw new HttpsError("unauthenticated", "Sign in first.");
+  const billId = (data as { billId?: unknown } | null)?.billId;
+  const parts = typeof billId === "string" ? parseBillId(billId) : null;
+  if (!parts || typeof billId !== "string") throw new HttpsError("invalid-argument", "Not a valid bill ID.");
+
+  const cached = await d.cache.get(billId);
+  if (cached && d.now().getTime() - cached.fetchedAt < CACHE_MS) return cached;
+
+  let record: BillRecord;
+  try {
+    record =
+      parts.jurisdiction === "us"
+        ? await federal(d, parts.congressOrSession, parts.type, parts.number)
+        : await wisconsin(d, parts.congressOrSession, displayNumber(parts));
+  } catch (error) {
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("internal", "The official record could not be read.");
+  }
+  await d.cache.set(billId, record);
+  return record;
+}
