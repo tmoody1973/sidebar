@@ -75,6 +75,14 @@ describe("fromOpenStates", () => {
     expect(r.summaryText).toBeNull();
   });
 
+  it("maps a Wisconsin sponsor with full name, role, party and district (AB 300)", () => {
+    const raw = (fixture("openstates-wi-2025-ab300.json") as { results: unknown[] }).results[0];
+    const r = fromOpenStates(raw, "2026-05-25", NOW);
+    expect(r.billId).toBe("wi-2025-ab-300");
+    expect(r.sponsor).toEqual({ name: "Rep. Todd Novak", party: "Republican", state: "WI", district: "51", url: null });
+    expect(r.cosponsorCount).toBe(15);
+  });
+
   it("keeps the session open before its end date", () => {
     const raw = (fixture("openstates-wi-2025-ab50.json") as { results: unknown[] }).results[0];
     expect(fromOpenStates(raw, "2026-05-25", new Date("2026-02-01T12:00:00Z")).sessionEnded).toBe(false);

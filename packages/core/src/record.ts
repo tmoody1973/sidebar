@@ -115,12 +115,16 @@ export function fromCongressGov(billRes: unknown, actionsRes: unknown, summaries
   };
 }
 
+const ROLE_PREFIX: Record<string, string> = { Representative: "Rep.", Senator: "Sen." };
+
 function stateSponsor(sponsorships: unknown[]): BillRecord["sponsor"] {
   const primary = obj(sponsorships.map(obj).find((s) => s.primary === true) ?? sponsorships[0]);
-  const name = str(primary.name);
-  if (!name) return null;
   const person = obj(primary.person);
-  return { name, party: str(person.party), state: "WI", district: str(obj(person.current_role).district), url: null };
+  const role = obj(person.current_role);
+  const fullName = str(person.name) ?? str(primary.name);
+  if (!fullName) return null;
+  const prefix = ROLE_PREFIX[str(role.title) ?? ""];
+  return { name: prefix ? `${prefix} ${fullName}` : fullName, party: str(person.party), state: "WI", district: str(role.district), url: null };
 }
 
 export function fromOpenStates(raw: unknown, sessionEndDate: string | null, now = new Date()): BillRecord {
@@ -139,7 +143,7 @@ export function fromOpenStates(raw: unknown, sessionEndDate: string | null, now 
     displayNumber: displayNumber(parseBillId(id)!),
     title: str(b.title) ?? "",
     sponsor: stateSponsor(sponsorships),
-    cosponsorCount: sponsorships.length > 0 ? sponsorships.map(obj).filter((s) => s.primary !== true).length : null,
+    cosponsorCount: sponsorships.length > 0 ? sponsorships.length - 1 : null,
     originChamber: origin(obj(b.from_organization).name),
     actions: arr(b.actions).map((rawAction) => {
       const a = obj(rawAction);
