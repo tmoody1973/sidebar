@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, ProgressBar, Skeleton } from "@heroui/react";
 import { checkCandidate, checkTitleFit, getModelStatus, OnDeviceUnavailableError, prepareModel, type ModelStatus } from "@sidebar/ai";
-import { ModelStatusChip } from "@sidebar/ui";
-import { ledger, lookupBill, startFirebase } from "../firebase";
+import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
+import { db, ensureSignedIn, ledger, lookupBill, startFirebase } from "../firebase";
 import { BillCard, LookupErrorCard } from "./BillCard";
 import { runPipeline, type PipelineResult } from "./pipeline";
 import { readActivePage } from "./readPage";
 
-type View = { kind: "idle" } | { kind: "reading" } | { kind: "done"; result: PipelineResult; sent: string[] } | { kind: "failed"; message: string };
+type View = { kind: "idle" } | { kind: "reading" } | { kind: "done"; result: PipelineResult; sent: string[]; saved: Set<string> } | { kind: "failed"; message: string };
 
 function Message({ title, body, children }: { title: string; body: string; children?: React.ReactNode }) {
   return (
@@ -52,7 +52,9 @@ export function App() {
       const page = await readActivePage();
       const result = await runPipeline(page, { checkCandidate, checkTitleFit, lookupBill, online: navigator.onLine, now: new Date() });
       const sent = (await ledger.list()).filter((r) => r.at >= since && r.where !== "on-device").map((r) => r.sent);
-      setView({ kind: "done", result, sent });
+      const hasCards = result.state === "results" && result.cards.some((c) => c.kind === "card");
+      const saved = hasCards ? new Set((await listDocket(db, await ensureSignedIn(), ledger)).map((e) => e.billId)) : new Set<string>();
+      setView({ kind: "done", result, sent, saved });
     } catch (error) {
       if (error instanceof OnDeviceUnavailableError) {
         setStatus(error.status);
@@ -69,7 +71,12 @@ export function App() {
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-[#101828]">
       <header className="flex items-center justify-between gap-2 border-b border-[#E4E7EC] bg-white px-5 py-4">
-        <h1 className="font-semibold text-lg">Sidebar</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="font-semibold text-lg">Sidebar</h1>
+          <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("docket.html") })} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">
+            Open my docket
+          </button>
+        </div>
         <ModelStatusChip status={status} />
       </header>
 
@@ -116,7 +123,7 @@ export function App() {
 
         {view.kind === "failed" && <Message title="Sidebar could not read this page" body={view.message} />}
 
-        {view.kind === "done" && <Results result={view.result} onRetry={read} />}
+        {view.kind === "done" && <Results result={view.result} saved={view.saved} onRetry={read} />}
 
         {view.kind === "done" && (
           <p className="mt-auto border-t border-[#E4E7EC] pt-3 text-xs leading-relaxed text-[#475467]">
@@ -128,7 +135,7 @@ export function App() {
   );
 }
 
-function Results({ result, onRetry }: { result: PipelineResult; onRetry: () => void }) {
+function Results({ result, saved, onRetry }: { result: PipelineResult; saved: Set<string>; onRetry: () => void }) {
   if (result.state === "unreadable") return <Message title="Sidebar could not read this page" body="Select the text and try again." />;
   if (result.state === "empty") return <Message title="No bill number found in this story" body="Sidebar read this article on your device and did not find a bill cited by number." />;
   if (result.state === "offline")
@@ -143,7 +150,9 @@ function Results({ result, onRetry }: { result: PipelineResult; onRetry: () => v
     <div className="flex flex-col gap-3">
       <p className="text-[13px] font-semibold">{result.cards.length === 1 ? "1 bill found in this article" : `${result.cards.length} bills found in this article`}</p>
       {result.cards.map((card) =>
-        card.kind === "card" ? <BillCard key={card.record.billId} result={card} /> : <LookupErrorCard key={card.billId} label={card.label} onRetry={onRetry} />,
+        card.kind === "card" ? (
+          <BillCard key={card.record.billId} result={card} saved={saved.has(card.record.billId)} onSave={async () => saveBill(db, await ensureSignedIn(), card.record, ledger)} />
+        ) : <LookupErrorCard key={card.billId} label={card.label} onRetry={onRetry} />,
       )}
     </div>
   );

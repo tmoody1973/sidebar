@@ -5,6 +5,7 @@ import { DEFAULT_AI_CONFIG, initAi, type AiConfig } from "@sidebar/ai";
 import { chromeStorageStore, createLedger, displayNumber, ordinal, parseBillId, type BillRecord } from "@sidebar/core";
 import { initializeApp } from "firebase/app";
 import { getAuth, signInAnonymously } from "firebase/auth/web-extension";
+import { getFirestore } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { fetchAndActivate, getRemoteConfig, getValue } from "firebase/remote-config";
 
@@ -20,6 +21,7 @@ const firebaseConfig = {
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const ledger = createLedger(chromeStorageStore());
+export const db = getFirestore(app);
 const functions = getFunctions(app);
 const remoteConfig = getRemoteConfig(app);
 

@@ -1,2 +1,5 @@
 export { Badge, type BadgeKind } from "./Badge";
 export { ModelStatusChip } from "./ModelStatusChip";
+export { DocketPage, type DocketPageProps } from "./docket/DocketPage";
+export { listDocket, markSeen, removeBill, saveBill, type DocketEntry } from "./docket/data";
+export { useOptimisticSave } from "./docket/useOptimisticSave";

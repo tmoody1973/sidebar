@@ -10,6 +10,6 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    rollupOptions: { input: { sidepanel: "sidepanel.html" } },
+    rollupOptions: { input: { sidepanel: "sidepanel.html", docket: "docket.html" } },
   },
 });

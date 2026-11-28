@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Card } from "@heroui/react";
+import { Button, Card } from "@heroui/react";
 import { OnDeviceUnavailableError, summarizeOfficial, TooLongError } from "@sidebar/ai";
 import { stageLabel, whereLabel } from "@sidebar/core";
-import { Badge } from "@sidebar/ui";
+import { Badge, useOptimisticSave } from "@sidebar/ui";
 import type { CardResult } from "./pipeline";
 
 const longDate = (iso: string) =>
@@ -26,9 +26,10 @@ function useCardSummary(text: string | null): string | null {
   return summary;
 }
 
-export function BillCard({ result }: { result: Extract<CardResult, { kind: "card" }> }) {
+export function BillCard({ result, saved, onSave }: { result: Extract<CardResult, { kind: "card" }>; saved: boolean; onSave: () => Promise<void> }) {
   const { record, stage, assumed } = result;
   const summary = useCardSummary(record.summaryText);
+  const save = useOptimisticSave(onSave, saved);
   return (
     <Card>
       <Card.Header>
@@ -63,11 +64,17 @@ export function BillCard({ result }: { result: Extract<CardResult, { kind: "card
         )}
         {assumed && <p className="text-xs text-[#475467]">The story did not say which Congress or session; Sidebar matched it by date. Check the official record.</p>}
       </Card.Content>
-      <Card.Footer className="flex items-center justify-between">
-        <Badge kind="lookup" />
-        <a href={record.officialUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-[#1F4FD8] underline">
-          Official record
-        </a>
+      <Card.Footer className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <Badge kind="lookup" />
+          <a href={record.officialUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-[#1F4FD8] underline">
+            Official record
+          </a>
+        </div>
+        <Button className="min-h-11 w-full" isDisabled={save.state === "saved"} onPress={() => void save.save()}>
+          {save.state === "saved" ? "Saved" : "Save to docket"}
+        </Button>
+        {save.message && <p role="status" className="text-xs text-[#475467]">{save.message}</p>}
       </Card.Footer>
     </Card>
   );
