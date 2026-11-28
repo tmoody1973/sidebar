@@ -23,6 +23,14 @@ describe("extractPage", () => {
     expect(text).not.toContain("On Air Now");
   });
 
+  it("falls back to <main>, then the page, when every <article> is a short card (La Nacion, C6)", () => {
+    const story = "El proyecto H.R. 4393 fue aprobado por la Cámara. ".repeat(20);
+    document.body.innerHTML = `<article>Titular corto uno</article><article>Titular corto dos</article><main><p>${story}</p></main>`;
+    expect(extractPage().text).toContain("H.R. 4393");
+    document.body.innerHTML = `<article>Titular corto uno</article><div><p>${story}</p></div>`;
+    expect(extractPage().text).toContain("H.R. 4393");
+  });
+
   it("drops navigation, scripts and footers", () => {
     document.body.innerHTML = "<nav>Menu</nav><article><p>Body text here.</p></article><footer>Footer</footer><script>var x=1</script>";
     const { text } = extractPage();
