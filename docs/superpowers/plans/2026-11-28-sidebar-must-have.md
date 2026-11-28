@@ -393,11 +393,12 @@ Start a phase only when every Phase 1 task through Task 15 passes its browser ch
 **Files:** Create `packages/ai/src/private.ts` additions, `functions/src/searchBills.ts`, `apps/extension/src/panel/RelatedBills.tsx`; Tests alongside.
 
 **Interfaces:**
-- `findIssues(input: { text: string }): Promise<{ topics: string[]; jurisdiction: 'US' | 'Wisconsin' | 'unclear'; nickname: string | null }>` (private door; text chunked to fit the cutoff, at most 3 chunks)
+- `findIssues(input: { text: string }): Promise<{ topics: string[]; jurisdiction: 'US' | 'Wisconsin' | 'unclear'; nickname: string | null; lawmakers: { name: string; chamber: 'House' | 'Senate' | 'Assembly' | null; state: string | null }[] }>` (private door; text chunked to fit the cutoff, at most 3 chunks)
+- **Lawmaker shortcut (added 2026-11-28, decision 007):** callable `sponsoredBills(data: { name: string; chamber: string | null; state: string | null; jurisdiction: 'us' | 'wi' }) => { billId: string; title: string }[]`. Federal: resolve the name to a member with the Congress.gov member list (current Congress, cached in Firestore for 24 hours; match full name, then chamber and state; more than one match → return nothing rather than guess), then `GET /v3/member/{bioguideId}/sponsored-legislation` for the current Congress, at most 50. Wisconsin: Open States `/bills?jurisdiction=wi&sponsor=<name>`. These candidates are merged with the keyword search results before `rankRelated`, so a story naming its sponsor ranks against that member's own bills. Ledger row: "Lawmaker name: Bill Foster".
 - Callable `searchBills(data: { keywords: string[]; jurisdiction: 'us' | 'wi' }) => { billId: string; title: string }[]` — federal via GovInfo search deduped by bill (strip the version suffix from `packageId`, e.g. `BILLS-119hr10227ih` → `us-119-hr-10227`), Wisconsin via Open States `q`; at most 10.
 - `rankRelated(input: { articleExcerpt: string; candidates: { billId: string; title: string }[] }): Promise<{ billId: string; reason: string }[]>` (private door; at most 3)
 
-- [ ] Tests: GovInfo version dedupe; ranking drops bills the model does not keep; the section is titled "Related bills" and each card says "Related because: …"; "No pending legislation found for this story." when none; ledger row for `searchBills` shows "Keywords: …".
+- [ ] Tests: member name resolution (exact full-name match; two members with the same name → no candidates); sponsored bills mapped to bill IDs; GovInfo version dedupe; ranking drops bills the model does not keep; the section is titled "Related bills" and each card says "Related because: …"; "No pending legislation found for this story." when none; ledger row for `searchBills` shows "Keywords: …".
 - [ ] Browser check: an issue story with no bill number shows up to three related bills with reasons.
 - [ ] Commit `feat: related bills for stories with no bill number`.
 
