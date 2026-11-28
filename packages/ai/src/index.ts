@@ -1,1 +1,30 @@
-export {};
+import type { Ledger } from "@sidebar/core";
+import type { FirebaseApp } from "firebase/app";
+import { getAI, GoogleAIBackend, type GenerativeModel } from "firebase/ai";
+import { DEFAULT_AI_CONFIG, type AiConfig } from "./config";
+import { OnDeviceUnavailableError, getModelStatus } from "./guard";
+import { createPrivateModels } from "./private";
+import { createPublicModels } from "./public";
+import { setState } from "./state";
+
+export { DEFAULT_AI_CONFIG, type AiConfig } from "./config";
+export { assertOnDeviceReady, getModelStatus, OnDeviceUnavailableError, type ModelStatus } from "./guard";
+export { checkCandidate, checkTitleFit, type CandidateCheck, type TitleFit } from "./private";
+export { summarizeOfficial, TooLongError } from "./public";
+
+let anyModel: GenerativeModel | null = null;
+
+export function initAi(deps: { app: FirebaseApp; ledger: Ledger; config?: AiConfig }): void {
+  const ai = getAI(deps.app, { backend: new GoogleAIBackend() });
+  setState({ ai, ledger: deps.ledger, config: deps.config ?? DEFAULT_AI_CONFIG });
+  createPrivateModels(ai);
+  anyModel = createPublicModels(ai);
+}
+
+// Starts the one-time model download. Chrome requires this to follow a user click.
+export async function prepareModel(onProgress: (fraction: number) => void): Promise<void> {
+  const status = await getModelStatus();
+  if (status === "no-interface" || status === "unavailable") throw new OnDeviceUnavailableError(status);
+  if (!anyModel) throw new Error("AI module used before initAi()");
+  await anyModel.initializeDeviceModel(onProgress);
+}

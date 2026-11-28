@@ -5,9 +5,12 @@
   "packageManager": "pnpm@10.19.0",
   "scripts": {
     "test": "vitest run",
-    "test:ui": "vitest --ui"
+    "test:ui": "vitest --ui",
+    "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/ai --noEmit && tsc -p apps/extension --noEmit && tsc -p apps/web --noEmit"
   },
   "devDependencies": {
+    "@types/chrome": "0.3.9",
+    "@types/node": "^26.6.11",
     "@vitest/ui": "5.1.2",
     "jsdom": "31.0.1",
     "typescript": "7.0.2",
