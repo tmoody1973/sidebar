@@ -1,37 +1,67 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Issues } from "@sidebar/ai";
+import type { Issues, RelatedJudgment } from "@sidebar/ai";
 import type { Member } from "@sidebar/core";
 import { findRelated, type RelatedDeps } from "../src/panel/related";
 
 const MEMBERS: Member[] = [{ id: "F000454", first: "Bill", last: "Foster", nickname: null, full: "Bill Foster", chamber: "House", state: "IL" }];
 const page = { title: "Foster bill would bolster tech use to monitor AI financial risks", text: "Story. ".repeat(100) };
 const issues = (over: Partial<Issues> = {}): Issues => ({
-  topics: ["artificial intelligence", "financial risk"], jurisdiction: "US", lawmakers: [{ name: "Rep. Bill Foster", chamber: "House", state: "IL" }], ...over,
+  topics: ["AI risk monitoring", "financial stress testing"], jurisdiction: "US", lawmakers: [{ name: "Rep. Bill Foster", chamber: "House", state: "IL" }], ...over,
 });
-const found = [{ billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026" }];
+const FOUND = [
+  { billId: "us-119-hr-9902", title: "Federal Naming Standards Act", sponsorId: "F000454" },
+  { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", sponsorId: "F000454" },
+  { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", sponsorId: null },
+  { billId: "us-119-hr-9268", title: "Stop Crypto ATM Scams Act", sponsorId: null },
+];
+const JUDGE: Record<string, RelatedJudgment> = {
+  "Strengthening Oversight for the Financial Sector Act of 2026": "same broad area only",
+  "Financial Artificial Intelligence Risk Reduction Act": "same policy",
+  "Federal Naming Standards Act": "different",
+  "Stop Crypto ATM Scams Act": "different",
+};
 
 function deps(over: Partial<RelatedDeps> = {}): RelatedDeps {
   return {
     members: MEMBERS,
     findIssues: vi.fn(async () => issues()),
-    searchRelated: vi.fn(async () => found),
-    rankRelated: vi.fn(async () => [{ ...found[0]!, reason: "Both are about AI risk in finance." }]),
+    searchRelated: vi.fn(async () => FOUND),
+    judgeRelated: vi.fn(async ({ title }: { title: string }) => JUDGE[title] ?? "different"),
     ...over,
   };
 }
 
 describe("findRelated", () => {
-  it("sends only topics and the matched member ID, then ranks on device", async () => {
+  it("sends only topics and the matched member ID", async () => {
     const d = deps();
-    expect(await findRelated(page, d)).toEqual({ state: "related", picks: [{ ...found[0], reason: "Both are about AI risk in finance." }] });
-    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["artificial intelligence", "financial risk"], memberIds: ["F000454"] });
-    expect(d.rankRelated).toHaveBeenCalledWith({ headline: page.title, text: page.text, candidates: found });
+    await findRelated(page, d);
+    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["AI risk monitoring", "financial stress testing"], memberIds: ["F000454"] });
+  });
+
+  it("judges only bills that share a topic word or come from a named sponsor, and writes reasons from facts", async () => {
+    const d = deps();
+    const r = await findRelated(page, d);
+    expect(r).toEqual({ state: "related", picks: [
+      { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", match: "same policy", reason: "Title and story both mention: financial, risk." },
+      { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", match: "same area", reason: "Sponsored by Rep. Bill Foster, who is named in this story. Title and story both mention: financial." },
+    ] });
+    // The naming bill is from the named sponsor but shares no topic word: judged, then dropped as different.
+    // The crypto bill shares no topic word and has no named sponsor: never judged.
+    const judged = vi.mocked(d.judgeRelated).mock.calls.map((c) => c[0].title);
+    expect(judged).not.toContain("Stop Crypto ATM Scams Act");
+  });
+
+  it("judges at most six bills", async () => {
+    const many = Array.from({ length: 15 }, (_, i) => ({ billId: `us-119-hr-${i + 1}`, title: `Financial Risk Act ${i}`, sponsorId: null }));
+    const d = deps({ searchRelated: vi.fn(async () => many) });
+    await findRelated(page, d);
+    expect(d.judgeRelated).toHaveBeenCalledTimes(6);
   });
 
   it("does not match members for Wisconsin stories", async () => {
     const d = deps({ findIssues: vi.fn(async () => issues({ jurisdiction: "Wisconsin" })) });
     await findRelated(page, d);
-    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "wi", keywords: ["artificial intelligence", "financial risk"], memberIds: [] });
+    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "wi", keywords: ["AI risk monitoring", "financial stress testing"], memberIds: [] });
   });
 
   it.each(["other state", "unclear"] as const)("stops without sending anything when the jurisdiction is %s", async (jurisdiction) => {
@@ -46,8 +76,8 @@ describe("findRelated", () => {
     expect(d.searchRelated).not.toHaveBeenCalled();
   });
 
-  it("says none when the ranking keeps nothing", async () => {
-    expect(await findRelated(page, deps({ rankRelated: vi.fn(async () => []) }))).toEqual({ state: "none" });
+  it("says none when every bill is judged different", async () => {
+    expect(await findRelated(page, deps({ judgeRelated: vi.fn(async () => "different" as const) }))).toEqual({ state: "none" });
   });
 
   it("reports an error, not 'none', when the search fails", async () => {

@@ -119,30 +119,14 @@ describe("stories with no bill number (private door)", () => {
     expect(await ai.findIssues({ headline: "h", text: "t" })).toEqual({ topics: [], jurisdiction: "unclear", lawmakers: [] });
   });
 
-  it("rankRelated keeps at most three picks, only from the list, each with a reason", async () => {
-    const candidates = [
-      { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026" },
-      { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act" },
-      { billId: "us-119-hr-8299", title: "Autofill Act of 2026" },
-    ];
-    respond(JSON.stringify({ related: [
-      { number: 2, reason: "Both are about AI risk in the financial system." },
-      { number: 9, reason: "Not in the list." },
-      { number: 2, reason: "Duplicate." },
-      { number: 1, reason: "  Same sponsor and topic.  " },
-      { number: 3, reason: "" },
-    ] }));
-    const r = await ai.rankRelated({ headline: "h", text: "story", candidates });
-    expect(r).toEqual([
-      { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", reason: "Both are about AI risk in the financial system." },
-      { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", reason: "Same sponsor and topic." },
-    ]);
-    expect(String(generateContent.mock.calls[0]![0])).toContain("2. Financial Artificial Intelligence Risk Reduction Act");
-  });
-
-  it("rankRelated makes no model call when there are no candidates", async () => {
-    expect(await ai.rankRelated({ headline: "h", text: "story", candidates: [] })).toEqual([]);
-    expect(generateContent).not.toHaveBeenCalled();
+  it("judgeRelated answers one of three labels for one bill, on device", async () => {
+    respond(JSON.stringify({ answer: "same broad area only" }));
+    expect(await ai.judgeRelated({ headline: "Foster bill on AI financial risks", text: "story", title: "Strengthening Oversight for the Financial Sector Act of 2026" })).toBe("same broad area only");
+    const prompt = String(generateContent.mock.calls[0]![0]);
+    expect(prompt).toContain("BILL TITLE: Strengthening Oversight for the Financial Sector Act of 2026");
+    expect((await ledger.list())[0]).toMatchObject({ where: "on-device", door: "private" });
+    respond(JSON.stringify({ answer: "probably" }));
+    expect(await ai.judgeRelated({ headline: "h", text: "t", title: "x" })).toBe("different");
   });
 });
 

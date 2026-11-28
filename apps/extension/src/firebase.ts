@@ -31,7 +31,7 @@ const RC_KEYS = {
   promptSummaryCard: "prompt_summary_card",
   promptSummaryPage: "prompt_summary_page",
   promptFindIssues: "prompt_find_issues",
-  promptRankRelated: "prompt_rank_related",
+  promptJudgeRelated: "prompt_judge_related",
   summaryCharCutoff: "summary_char_cutoff",
   cloudModelName: "cloud_model_name",
 } as const satisfies Record<keyof AiConfig, string>;
@@ -54,7 +54,7 @@ async function loadConfig(): Promise<AiConfig> {
     promptSummaryCard: s("promptSummaryCard"),
     promptSummaryPage: s("promptSummaryPage"),
     promptFindIssues: s("promptFindIssues"),
-    promptRankRelated: s("promptRankRelated"),
+    promptJudgeRelated: s("promptJudgeRelated"),
     summaryCharCutoff: cutoff > 0 ? cutoff : DEFAULT_AI_CONFIG.summaryCharCutoff,
     cloudModelName: s("cloudModelName"),
   };
@@ -82,7 +82,8 @@ export function startFirebase(): Promise<void> {
 }
 
 const lookupBillCallable = httpsCallable<{ billId: string }, BillRecord>(functions, "lookupBill");
-const searchRelatedCallable = httpsCallable<{ jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }, { billId: string; title: string }[]>(functions, "searchRelated");
+type RelatedCandidate = { billId: string; title: string; sponsorId: string | null };
+const searchRelatedCallable = httpsCallable<{ jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }, RelatedCandidate[]>(functions, "searchRelated");
 const mintSignInPassCallable = httpsCallable<Record<string, never>, { token: string }>(functions, "mintSignInPass");
 
 export const WEB_URL = "https://sidebar-law.web.app";
@@ -106,7 +107,7 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
 }
 
 // Stories with no bill number: only search words chosen on the device and member IDs are sent (rule 5 row).
-export async function searchRelated(input: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }): Promise<{ billId: string; title: string }[]> {
+export async function searchRelated(input: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }): Promise<RelatedCandidate[]> {
   await ensureSignedIn();
   const sources = input.jurisdiction === "us" ? "Congress.gov and GovInfo" : "Open States";
   const members = input.memberIds.length > 0 ? ` Member IDs: ${input.memberIds.join(", ")}.` : "";

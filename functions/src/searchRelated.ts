@@ -14,6 +14,8 @@ export interface RelatedDeps {
 export interface RelatedBill {
   billId: string;
   title: string;
+  /** Set when the bill came from the sponsored list of a member the story names; code cites it as the reason. */
+  sponsorId: string | null;
 }
 
 const MAX_RESULTS = 20;
@@ -41,7 +43,7 @@ async function memberBills(d: RelatedDeps, memberId: string, congress: number): 
     .filter((i) => i.congress === congress && i.type && i.number && i.title)
     .sort((a, b) => (b.latestAction?.actionDate ?? "").localeCompare(a.latestAction?.actionDate ?? ""))
     .slice(0, PER_MEMBER)
-    .map((i) => ({ billId: `us-${congress}-${i.type!.toLowerCase()}-${i.number}`, title: i.title! }));
+    .map((i) => ({ billId: `us-${congress}-${i.type!.toLowerCase()}-${i.number}`, title: i.title!, sponsorId: memberId }));
 }
 
 async function govinfo(d: RelatedDeps, keywords: string[], congress: number, join: "AND" | "OR"): Promise<RelatedBill[]> {
@@ -51,7 +53,7 @@ async function govinfo(d: RelatedDeps, keywords: string[], congress: number, joi
   const res = (await getJson(d.fetchJson, url, { method: "POST", headers: { "Content-Type": "application/json" }, body })) as { results?: { packageId?: string; title?: string }[] } | null;
   return (res?.results ?? []).flatMap((r) => {
     const billId = r.packageId ? billIdFromGovinfo(r.packageId) : null;
-    return billId && r.title ? [{ billId, title: r.title }] : [];
+    return billId && r.title ? [{ billId, title: r.title, sponsorId: null }] : [];
   });
 }
 
@@ -64,7 +66,7 @@ async function openStates(d: RelatedDeps, keywords: string[], session: number): 
   const res = (await getJson(d.fetchJson, url.toString(), { headers: { "X-API-KEY": d.keys.openStates } })) as { results?: { identifier?: string; title?: string }[] } | null;
   return (res?.results ?? []).flatMap((r) => {
     const m = /^(AB|SB|AJR|SJR)\s?(\d+)$/.exec(r.identifier ?? "");
-    return m && r.title ? [{ billId: `wi-${session}-${m[1]!.toLowerCase()}-${m[2]}`, title: r.title }] : [];
+    return m && r.title ? [{ billId: `wi-${session}-${m[1]!.toLowerCase()}-${m[2]}`, title: r.title, sponsorId: null }] : [];
   });
 }
 

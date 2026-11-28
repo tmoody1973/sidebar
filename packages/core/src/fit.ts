@@ -29,3 +29,12 @@ export function titleSharesKeyword(articleName: string, officialTitle: string): 
   const title = keywords(officialTitle);
   return [...keywords(articleName)].some((w) => title.has(w));
 }
+
+// Topic words both texts use, in the order the first text uses them; "risks" and "risk" count as one.
+// Code writes "Title and story both mention: ..." from this, so the reason is a checkable fact, not model text.
+export function sharedKeywords(a: string, b: string): string[] {
+  const stem = (w: string) => (w.length > 4 && w.endsWith("s") ? w.slice(0, -1) : w);
+  const inB = new Set([...keywords(b)].map(stem));
+  return [...new Set([...keywords(a)].map(stem))].filter((w) => inB.has(w));
+}
+

@@ -33,8 +33,8 @@ describe("searchRelatedHandler", () => {
     const d = deps();
     const r = await call(d, { jurisdiction: "us", keywords: ["artificial intelligence", "financial"], memberIds: ["F000454"] });
     expect(r).toEqual([
-      { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026" },
-      { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act; FAIRR Act" },
+      { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", sponsorId: "F000454" },
+      { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act; FAIRR Act", sponsorId: null },
     ]);
     const govCall = vi.mocked(d.fetchJson).mock.calls.find((c) => c[0].includes("govinfo"))!;
     expect(String(govCall[1]?.body)).toContain('collection:BILLS AND congress:119 AND (\\"artificial intelligence\\" AND \\"financial\\")');
@@ -43,7 +43,7 @@ describe("searchRelatedHandler", () => {
   it("searches Open States for Wisconsin and keeps only bills and joint resolutions", async () => {
     const d = deps();
     const r = await call(d, { jurisdiction: "wi", keywords: ["data centers"], memberIds: [] });
-    expect(r).toEqual([{ billId: "wi-2025-sb-969", title: "Relating to: nondisclosure agreements and data centers." }]);
+    expect(r).toEqual([{ billId: "wi-2025-sb-969", title: "Relating to: nondisclosure agreements and data centers.", sponsorId: null }]);
     expect(vi.mocked(d.fetchJson).mock.calls[0]![0]).toContain("session=2025");
   });
 

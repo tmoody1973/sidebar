@@ -17,11 +17,12 @@ export type TitleFit = "fits" | "does not fit" | "unsure";
 const JURISDICTIONS: readonly CandidateJurisdiction[] = ["US", "Wisconsin", "other state", "unclear"];
 const FITS: readonly TitleFit[] = ["fits", "does not fit", "unsure"];
 const CHAMBERS = ["House", "Senate", "Assembly"] as const;
+const JUDGMENTS = ["same policy", "same broad area only", "different"] as const;
 
 let candidateModel: GenerativeModel | null = null;
 let titleFitModel: GenerativeModel | null = null;
 let issuesModel: GenerativeModel | null = null;
-let rankModel: GenerativeModel | null = null;
+let judgeModel: GenerativeModel | null = null;
 
 function onDeviceModel(ai: AI, responseConstraint: unknown): GenerativeModel {
   return getGenerativeModel(ai, {
@@ -58,10 +59,7 @@ export function createPrivateModels(ai: AI): void {
       },
     }),
   );
-  rankModel = onDeviceModel(
-    ai,
-    Schema.object({ properties: { related: Schema.array({ items: Schema.object({ properties: { number: Schema.integer(), reason: Schema.string() } }) }) } }),
-  );
+  judgeModel = onDeviceModel(ai, Schema.object({ properties: { answer: Schema.enumString({ enum: [...JUDGMENTS] }) } }));
 }
 
 function parseJson(text: string): Record<string, unknown> | null {
@@ -117,11 +115,6 @@ export interface Issues {
   jurisdiction: CandidateJurisdiction;
   lawmakers: Lawmaker[];
 }
-export interface RelatedPick {
-  billId: string;
-  title: string;
-  reason: string;
-}
 
 // ponytail: only the first 6,000 characters are read; stories state their subject early. Chunk if long reads miss topics.
 const STORY_CHARS = 6000;
@@ -158,20 +151,14 @@ export async function findIssues(input: { headline: string; text: string }): Pro
   return { topics: cleanTopics(parsed?.topics), jurisdiction, lawmakers: cleanLawmakers(parsed?.lawmakers) };
 }
 
-export async function rankRelated(input: { headline: string; text: string; candidates: { billId: string; title: string }[] }): Promise<RelatedPick[]> {
-  if (input.candidates.length === 0) return [];
-  const { config } = getState();
-  const list = input.candidates.map((c, i) => `${i + 1}. ${c.title}`).join("\n");
-  const prompt = `${config.promptRankRelated}\n\nHEADLINE: ${input.headline.slice(0, 200)}\nSTORY:\n${input.text.slice(0, RANK_STORY_CHARS)}\n\nLIST:\n${list}`;
-  const parsed = parseJson(await runOnDevice(rankModel!, prompt, "Rank related bills", "private"));
-  const picks: RelatedPick[] = [];
-  for (const p of Array.isArray(parsed?.related) ? (parsed!.related as { number?: unknown; reason?: unknown }[]) : []) {
-    const c = typeof p.number === "number" ? input.candidates[p.number - 1] : undefined;
-    const reason = typeof p.reason === "string" ? p.reason.trim().slice(0, 200) : "";
-    // Only bills from the list, each once, each with a reason (rule 4: the model never adds a bill).
-    if (c && reason && !picks.some((x) => x.billId === c.billId)) picks.push({ billId: c.billId, title: c.title, reason });
-    if (picks.length === 3) break;
-  }
-  return picks;
-}
+// Decision-style: one strict question per bill, fixed answers, no free text. Code writes the reasons (rule 4).
+// Tested in Chrome 2026-11-28, 3 runs each (E1): credit-union bill -> broad area 3/3; crypto ATM and naming bills -> different 3/3.
+export type RelatedJudgment = (typeof JUDGMENTS)[number];
 
+export async function judgeRelated(input: { headline: string; text: string; title: string }): Promise<RelatedJudgment> {
+  const { config } = getState();
+  const prompt = `${config.promptJudgeRelated}\n\nHEADLINE: ${input.headline.slice(0, 200)}\nSTORY: ${input.text.slice(0, RANK_STORY_CHARS)}\n\nBILL TITLE: ${input.title}`;
+  const answer = parseJson(await runOnDevice(judgeModel!, prompt, "Judge a related bill", "private"))?.answer;
+  // Anything unexpected counts as "different": a miss, never a wrong card.
+  return JUDGMENTS.includes(answer as RelatedJudgment) ? (answer as RelatedJudgment) : "different";
+}

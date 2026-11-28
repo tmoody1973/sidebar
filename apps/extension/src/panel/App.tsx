@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, ProgressBar, Skeleton } from "@heroui/react";
-import { checkCandidate, checkTitleFit, findIssues, getModelStatus, OnDeviceUnavailableError, prepareModel, rankRelated, warmUp, type ModelStatus } from "@sidebar/ai";
+import { checkCandidate, checkTitleFit, findIssues, getModelStatus, judgeRelated, OnDeviceUnavailableError, prepareModel, warmUp, type ModelStatus } from "@sidebar/ai";
 import { MEMBERS_US } from "@sidebar/core";
 import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, searchRelated, startFirebase } from "../firebase";
@@ -83,7 +83,7 @@ export function App() {
       let related: RelatedResult | null = null;
       if (navigator.onLine && needsRelated(result)) {
         try {
-          related = await findRelated(page, { members: MEMBERS_US, findIssues, searchRelated, rankRelated });
+          related = await findRelated(page, { members: MEMBERS_US, findIssues, searchRelated, judgeRelated });
         } catch (error) {
           if (error instanceof OnDeviceUnavailableError) throw error;
           console.error("Finding related bills failed", error);

@@ -1,18 +1,38 @@
-// Stories with no bill number (spec Phase 2.1, decisions 007 and 009). Order: read the story on the device,
-// match named lawmakers on the device, search official sources with topics and member IDs only, rank on the device.
+// Stories with no bill number (Phase 2.1, decisions 007, 009, 010). The split, after "Beyond Text Generation":
+// the model reads the story; code finds real bills; the model makes one fixed-choice decision per bill;
+// code decides what is shown and writes every reason from facts (rule 4).
 
-import type { Issues, RelatedPick } from "@sidebar/ai";
-import { matchMember, type Member } from "@sidebar/core";
+import type { Issues, RelatedJudgment } from "@sidebar/ai";
+import { matchMember, sharedKeywords, type Member } from "@sidebar/core";
 import type { Page } from "./pipeline";
+
+type Candidate = { billId: string; title: string; sponsorId: string | null };
 
 export interface RelatedDeps {
   members: readonly Member[];
   findIssues(input: { headline: string; text: string }): Promise<Issues>;
-  searchRelated(input: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }): Promise<{ billId: string; title: string }[]>;
-  rankRelated(input: { headline: string; text: string; candidates: { billId: string; title: string }[] }): Promise<RelatedPick[]>;
+  searchRelated(input: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }): Promise<Candidate[]>;
+  judgeRelated(input: { headline: string; text: string; title: string }): Promise<RelatedJudgment>;
 }
 
+export interface RelatedPick {
+  billId: string;
+  title: string;
+  match: "same policy" | "same area";
+  reason: string;
+}
 export type RelatedResult = { state: "related"; picks: RelatedPick[] } | { state: "none" } | { state: "error" };
+
+const MAX_JUDGED = 6; // about 1 s each on the device
+const MAX_SHOWN = 3;
+
+function reasonFor(c: Candidate, shared: string[], members: readonly Member[]): string {
+  const parts: string[] = [];
+  const m = c.sponsorId ? members.find((x) => x.id === c.sponsorId) : undefined;
+  if (m) parts.push(`Sponsored by ${m.chamber === "Senate" ? "Sen." : "Rep."} ${m.nickname ?? m.first} ${m.last}, who is named in this story.`);
+  if (shared.length > 0) parts.push(`Title and story both mention: ${shared.slice(0, 3).join(", ")}.`);
+  return parts.join(" ");
+}
 
 export async function findRelated(page: Pick<Page, "title" | "text">, deps: RelatedDeps): Promise<RelatedResult> {
   const issues = await deps.findIssues({ headline: page.title, text: page.text });
@@ -25,13 +45,31 @@ export async function findRelated(page: Pick<Page, "title" | "text">, deps: Rela
       ? [...new Set(issues.lawmakers.flatMap((l) => matchMember(deps.members, { name: l.name, chamber: l.chamber === "Assembly" ? null : l.chamber, state: l.state }) ?? []))].slice(0, 3)
       : [];
 
-  let candidates: { billId: string; title: string }[];
+  let candidates: Candidate[];
   try {
     candidates = await deps.searchRelated({ jurisdiction, keywords: issues.topics, memberIds });
   } catch (error) {
     console.error("Related-bill search failed", error);
     return { state: "error" };
   }
-  const picks = await deps.rankRelated({ headline: page.title, text: page.text, candidates });
-  return picks.length > 0 ? { state: "related", picks } : { state: "none" };
+
+  // Code narrows the list: a bill must share a topic word with the story or come from a sponsor the story names.
+  // Lawmaker names are removed first, so "Foster" never matches a foster-care bill.
+  const names = issues.lawmakers.flatMap((l) => l.name.split(/\s+/));
+  const storyWords = [page.title, ...issues.topics].join(" ").split(/\s+/).filter((w) => !names.includes(w)).join(" ");
+  const shortlist = candidates
+    .map((c) => ({ c, shared: sharedKeywords(storyWords, c.title) }))
+    .map((x) => ({ ...x, score: x.shared.length + (x.c.sponsorId ? 1 : 0) }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_JUDGED);
+
+  const picks: (RelatedPick & { score: number })[] = [];
+  for (const { c, shared, score } of shortlist) {
+    const judgment = await deps.judgeRelated({ headline: page.title, text: page.text, title: c.title });
+    if (judgment === "different") continue;
+    picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, shared, deps.members), score });
+  }
+  picks.sort((a, b) => (a.match === b.match ? b.score - a.score : a.match === "same policy" ? -1 : 1));
+  return picks.length > 0 ? { state: "related", picks: picks.slice(0, MAX_SHOWN).map(({ score: _score, ...p }) => p) } : { state: "none" };
 }

@@ -6,7 +6,7 @@ export interface AiConfig {
   promptSummaryCard: string;
   promptSummaryPage: string;
   promptFindIssues: string;
-  promptRankRelated: string;
+  promptJudgeRelated: string;
   summaryCharCutoff: number;
   cloudModelName: string;
 }
@@ -37,10 +37,11 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
     "'Wisconsin' if about the Wisconsin Legislature, 'other state' for another state, 'unclear' otherwise. " +
     "lawmakers: members of Congress or state legislators named in the story, with chamber and two-letter state if stated. " +
     "Use only what the story says.",
-  promptRankRelated:
-    "A news story cites no bill number. From the numbered LIST of real bills, pick at most 3 that are about the same policy " +
-    "the story discusses. Pick a bill only if its title clearly matches the story's subject; otherwise return an empty list. " +
-    "For each pick give its number and a short neutral reason (under 20 words) naming what the story and the bill share. No opinions.",
+  promptJudgeRelated:
+    // Tested in Chrome 2026-11-28 on E1 candidates; see judgeRelated.
+    "Does the BILL TITLE describe the same specific policy the STORY describes? " +
+    "'same policy' only if the title clearly names that policy. " +
+    "'same broad area only' if it shares a general field (like finance) but is a different measure. 'different' otherwise.",
   summaryCharCutoff: 24000,
   cloudModelName: "gemini-3.5-flash-lite",
 };

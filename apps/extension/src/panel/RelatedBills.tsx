@@ -1,5 +1,5 @@
 import { Card } from "@heroui/react";
-import type { RelatedPick } from "@sidebar/ai";
+import type { RelatedPick } from "./related";
 import { displayNumber, ordinal, parseBillId } from "@sidebar/core";
 import { Badge } from "@sidebar/ui";
 
@@ -15,7 +15,7 @@ export function RelatedBills({ picks }: { picks: RelatedPick[] }) {
     <section className="flex flex-col gap-3" aria-labelledby="related-heading">
       <div className="flex flex-col gap-1">
         <h2 id="related-heading" className="text-[15px] font-semibold">Related bills</h2>
-        <p className="text-xs leading-relaxed text-[#475467]">This story does not cite a bill number. These bills deal with the same policy. Check the official text before relying on them.</p>
+        <p className="text-xs leading-relaxed text-[#475467]">This story does not cite a bill number. These bills share its subject. Check the official text before relying on them.</p>
       </div>
       {picks.map((pick) => {
         const parts = parseBillId(pick.billId);
@@ -29,9 +29,12 @@ export function RelatedBills({ picks }: { picks: RelatedPick[] }) {
               <Card.Description className="text-[15px] font-semibold text-[#101828]">{pick.title}</Card.Description>
             </Card.Header>
             <Card.Content className="flex flex-col gap-1.5">
-              <p className="text-sm leading-relaxed text-[#344054]">
-                <span className="font-medium">Related because:</span> {pick.reason}
-              </p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#475467]">{pick.match === "same policy" ? "Same policy" : "Same subject area"}</p>
+              {pick.reason && (
+                <p className="text-sm leading-relaxed text-[#344054]">
+                  <span className="font-medium">Related because:</span> {pick.reason}
+                </p>
+              )}
               <Badge kind="on-device" />
             </Card.Content>
             <Card.Footer>
