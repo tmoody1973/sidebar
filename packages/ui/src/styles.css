@@ -3,3 +3,12 @@
 /* Scan the shared UI package and both apps for class names. */
 @source "../../../packages/ui/src";
 @source "../../../apps";
+
+/* PRD UX rule 6: respect reduced motion. HeroUI's skeleton shimmer does not stop on its own. */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .skeleton::before,
+  .skeleton::after {
+    animation: none !important;
+  }
+}
