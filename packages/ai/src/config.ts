@@ -5,6 +5,8 @@ export interface AiConfig {
   promptTitleFit: string;
   promptSummaryCard: string;
   promptSummaryPage: string;
+  promptFindIssues: string;
+  promptRankRelated: string;
   summaryCharCutoff: number;
   cloudModelName: string;
 }
@@ -29,6 +31,16 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   promptSummaryPage:
     "Rewrite this official bill summary in plain language for a general reader, in at most five short sentences. " +
     "Say only what the summary says. No opinions, no predictions.",
+  promptFindIssues:
+    "Read this news story. topics: 2 to 4 short search phrases (1 to 3 words each) naming the policy issues it covers, " +
+    "in the words an official bill title would use. jurisdiction: 'US' if it is about the U.S. Congress or federal law, " +
+    "'Wisconsin' if about the Wisconsin Legislature, 'other state' for another state, 'unclear' otherwise. " +
+    "lawmakers: members of Congress or state legislators named in the story, with chamber and two-letter state if stated. " +
+    "Use only what the story says.",
+  promptRankRelated:
+    "A news story cites no bill number. From the numbered LIST of real bills, pick at most 3 that are about the same policy " +
+    "the story discusses. Pick a bill only if its title clearly matches the story's subject; otherwise return an empty list. " +
+    "For each pick give its number and a short neutral reason (under 20 words) naming what the story and the bill share. No opinions.",
   summaryCharCutoff: 24000,
   cloudModelName: "gemini-3.5-flash-lite",
 };

@@ -7,6 +7,7 @@ import type { BillRecord } from "@sidebar/core";
 import { lookupBillHandler } from "./lookupBill";
 import { createRateLimiter } from "./rateLimit";
 import { mintSignInPassHandler } from "./mintSignInPass";
+import { searchRelatedHandler } from "./searchRelated";
 import { realFetchJson, realFetchText } from "./upstream";
 
 initializeApp();
@@ -34,3 +35,15 @@ export const lookupBill = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API_KE
 );
 
 export const mintSignInPass = onCall({ maxInstances: 5 }, (request) => mintSignInPassHandler(request.auth?.uid, (uid) => getAuth().createCustomToken(uid)));
+
+// Related-bill searches: each makes up to 4 upstream requests, so a lower per-account limit than lookups.
+const searchesPerAccount = createRateLimiter(30, 3_600_000);
+
+export const searchRelated = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API_KEY], maxInstances: 5 }, (request) =>
+  searchRelatedHandler(request.data, request.auth?.uid, {
+    keys: { congress: CONGRESS_API_KEY.value(), openStates: OPENSTATES_API_KEY.value() },
+    fetchJson: realFetchJson,
+    now: () => new Date(),
+    allowFetch: (uid) => searchesPerAccount.allow(uid, Date.now()) && perInstance.allow("all", Date.now()),
+  }),
+);

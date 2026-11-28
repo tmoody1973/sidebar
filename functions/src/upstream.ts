@@ -1,12 +1,14 @@
 // Requests to the public data sources. Keys arrive as arguments and never appear in errors or logs.
 
 import { HttpsError } from "firebase-functions/https";
+import { warn } from "firebase-functions/logger";
 
 export interface FetchResult {
   status: number;
   body: unknown;
 }
-export type FetchJson = (url: string, init?: { headers: Record<string, string> }) => Promise<FetchResult>;
+export type FetchInit = { headers?: Record<string, string>; method?: "GET" | "POST"; body?: string };
+export type FetchJson = (url: string, init?: FetchInit) => Promise<FetchResult>;
 
 const TIMEOUT_MS = 10_000;
 
@@ -29,16 +31,28 @@ export function wisconsinTextUrl(session: number, type: string, number: number):
 }
 
 // Any failure becomes a fixed message, so nothing from the URL (which holds the key) can leak.
-export async function getJson(fetchJson: FetchJson, url: string, init?: { headers: Record<string, string> }): Promise<unknown> {
-  let result: FetchResult;
-  try {
-    result = await fetchJson(url, init);
-  } catch {
-    throw new HttpsError("unavailable", "The official record could not be reached.");
+// Timeouts, 429 and 5xx get one retry; every failure is logged with host and path only (no query string, no key).
+export async function getJson(fetchJson: FetchJson, url: string, init?: FetchInit): Promise<unknown> {
+  const where = (() => {
+    const u = new URL(url);
+    return `${u.host}${u.pathname}`;
+  })();
+  for (let attempt = 1; ; attempt++) {
+    let result: FetchResult | null = null;
+    let failure: string;
+    try {
+      result = await fetchJson(url, init);
+      if (result.status === 200) return result.body;
+      if (result.status === 404) throw new HttpsError("not-found", "No official record matches this bill.");
+      failure = `HTTP ${result.status}`;
+    } catch (error) {
+      if (error instanceof HttpsError) throw error;
+      failure = error instanceof Error ? error.name : "error";
+    }
+    const retryable = result === null || result.status === 429 || result.status >= 500;
+    warn("Upstream request failed", { where, failure, attempt });
+    if (!retryable || attempt === 2) throw new HttpsError("unavailable", "The official record could not be reached.");
   }
-  if (result.status === 404) throw new HttpsError("not-found", "No official record matches this bill.");
-  if (result.status !== 200) throw new HttpsError("unavailable", "The official record could not be reached.");
-  return result.body;
 }
 
 export function congressUrl(congress: number, type: string, number: number, part: "" | "actions" | "summaries" | "cosponsors" | "titles", key: string): string {

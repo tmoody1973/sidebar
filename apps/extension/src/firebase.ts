@@ -30,6 +30,8 @@ const RC_KEYS = {
   promptTitleFit: "prompt_title_fit",
   promptSummaryCard: "prompt_summary_card",
   promptSummaryPage: "prompt_summary_page",
+  promptFindIssues: "prompt_find_issues",
+  promptRankRelated: "prompt_rank_related",
   summaryCharCutoff: "summary_char_cutoff",
   cloudModelName: "cloud_model_name",
 } as const satisfies Record<keyof AiConfig, string>;
@@ -51,6 +53,8 @@ async function loadConfig(): Promise<AiConfig> {
     promptTitleFit: s("promptTitleFit"),
     promptSummaryCard: s("promptSummaryCard"),
     promptSummaryPage: s("promptSummaryPage"),
+    promptFindIssues: s("promptFindIssues"),
+    promptRankRelated: s("promptRankRelated"),
     summaryCharCutoff: cutoff > 0 ? cutoff : DEFAULT_AI_CONFIG.summaryCharCutoff,
     cloudModelName: s("cloudModelName"),
   };
@@ -78,6 +82,7 @@ export function startFirebase(): Promise<void> {
 }
 
 const lookupBillCallable = httpsCallable<{ billId: string }, BillRecord>(functions, "lookupBill");
+const searchRelatedCallable = httpsCallable<{ jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }, { billId: string; title: string }[]>(functions, "searchRelated");
 const mintSignInPassCallable = httpsCallable<Record<string, never>, { token: string }>(functions, "mintSignInPass");
 
 export const WEB_URL = "https://sidebar-law.web.app";
@@ -99,3 +104,13 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
   await ledger.append({ task: "Fetch official record", where: "lookup", door: "none", sent: `Bill number: ${label}. Sidebar's server then asked ${source} for this bill.` });
   return (await lookupBillCallable({ billId })).data;
 }
+
+// Stories with no bill number: only search words chosen on the device and member IDs are sent (rule 5 row).
+export async function searchRelated(input: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }): Promise<{ billId: string; title: string }[]> {
+  await ensureSignedIn();
+  const sources = input.jurisdiction === "us" ? "Congress.gov and GovInfo" : "Open States";
+  const members = input.memberIds.length > 0 ? ` Member IDs: ${input.memberIds.join(", ")}.` : "";
+  await ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: `Search words chosen on your device: ${input.keywords.join(", ")}.${members} Sidebar's server then searched ${sources}.` });
+  return (await searchRelatedCallable(input)).data;
+}
+

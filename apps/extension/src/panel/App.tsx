@@ -1,13 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, ProgressBar, Skeleton } from "@heroui/react";
-import { checkCandidate, checkTitleFit, getModelStatus, OnDeviceUnavailableError, prepareModel, warmUp, type ModelStatus } from "@sidebar/ai";
+import { checkCandidate, checkTitleFit, findIssues, getModelStatus, OnDeviceUnavailableError, prepareModel, rankRelated, warmUp, type ModelStatus } from "@sidebar/ai";
+import { MEMBERS_US } from "@sidebar/core";
 import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
-import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, startFirebase } from "../firebase";
+import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, searchRelated, startFirebase } from "../firebase";
 import { BillCard, LookupErrorCard } from "./BillCard";
 import { runPipeline, type Page, type PipelineResult } from "./pipeline";
+import { findRelated, type RelatedResult } from "./related";
+import { RelatedBills } from "./RelatedBills";
 import { readActivePage } from "./readPage";
 
-type View = { kind: "idle" } | { kind: "reading" } | { kind: "done"; page: Page; result: PipelineResult; sent: string[]; saved: Set<string> } | { kind: "failed"; message: string };
+type View =
+  | { kind: "idle" }
+  | { kind: "reading" }
+  | { kind: "done"; page: Page; result: PipelineResult; related: RelatedResult | null; sent: string[]; saved: Set<string> }
+  | { kind: "failed"; message: string };
+
+// No bill card at all (no number, or none matched): look for related bills instead.
+const needsRelated = (r: PipelineResult) => r.state === "empty" || (r.state === "results" && r.cards.length === 0);
 
 function Message({ title, body, children }: { title: string; body: string; children?: React.ReactNode }) {
   return (
@@ -70,6 +80,16 @@ export function App() {
       await startFirebase();
       const page = samePage ?? (await readActivePage());
       const result = await runPipeline(page, { checkCandidate, checkTitleFit, lookupBill, online: navigator.onLine, now: new Date() });
+      let related: RelatedResult | null = null;
+      if (navigator.onLine && needsRelated(result)) {
+        try {
+          related = await findRelated(page, { members: MEMBERS_US, findIssues, searchRelated, rankRelated });
+        } catch (error) {
+          if (error instanceof OnDeviceUnavailableError) throw error;
+          console.error("Finding related bills failed", error);
+          related = { state: "error" };
+        }
+      }
       const sent = (await ledger.list()).filter((r) => r.at >= since && r.where !== "on-device").map((r) => r.sent);
       const hasCards = navigator.onLine && result.state === "results" && result.cards.some((c) => c.kind === "card");
       let saved = new Set<string>();
@@ -80,7 +100,7 @@ export function App() {
           console.error("Could not check saved bills", error); // the cards still show; Save may say "Could not save"
         }
       }
-      setView({ kind: "done", page, result, sent, saved });
+      setView({ kind: "done", page, result, related, sent, saved });
     } catch (error) {
       if (error instanceof OnDeviceUnavailableError) {
         setStatus(error.status);
@@ -152,7 +172,7 @@ export function App() {
 
         {view.kind === "failed" && <Message title="Sidebar could not read this page" body={view.message} />}
 
-        {view.kind === "done" && <Results result={view.result} saved={view.saved} onRetry={() => void read(view.page)} />}
+        {view.kind === "done" && <Results result={view.result} related={view.related} saved={view.saved} onRetry={() => void read(view.page)} />}
 
         {view.kind === "done" && (
           <p className="mt-auto border-t border-[#E4E7EC] pt-3 text-xs leading-relaxed text-[#475467]">
@@ -167,7 +187,15 @@ export function App() {
   );
 }
 
-function Results({ result, saved, onRetry }: { result: PipelineResult; saved: Set<string>; onRetry: () => void }) {
+function Results({ result, related, saved, onRetry }: { result: PipelineResult; related: RelatedResult | null; saved: Set<string>; onRetry: () => void }) {
+  if (related?.state === "related") return <RelatedBills picks={related.picks} />;
+  if (related?.state === "none") return <Message title="No pending legislation found for this story" body="Sidebar read this story on your device. It does not cite a bill number, and no bill in the official records clearly matches its subject." />;
+  if (related?.state === "error")
+    return (
+      <Message title="Could not search the official records" body="This story does not cite a bill number, and the search for related bills did not finish. Your article was not sent anywhere.">
+        <button type="button" onClick={onRetry} className="min-h-11 self-start rounded-lg border border-[#D0D5DD] px-4 text-sm font-semibold">Retry</button>
+      </Message>
+    );
   if (result.state === "unreadable") return <Message title="Sidebar could not read this page" body="Select the text and try again." />;
   if (result.state === "empty") return <Message title="No bill number found in this story" body="Sidebar read this article on your device and did not find a bill cited by number." />;
   if (result.state === "offline")
