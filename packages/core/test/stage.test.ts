@@ -11,6 +11,8 @@ const federal = (origin: "House" | "Senate", actions: Partial<BillAction>[], law
   congressOrSession: 119,
   displayNumber: "H.R. 9",
   title: "Example Act",
+  shortTitle: null,
+  otherTitles: [],
   sponsor: null,
   cosponsorCount: 0,
   originChamber: origin,

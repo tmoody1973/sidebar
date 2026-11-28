@@ -35,7 +35,7 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
           <Card.Title className="text-xl font-semibold">{record.displayNumber}</Card.Title>
           <span className="text-xs text-[#475467]">{whereLabel(record)}</span>
         </div>
-        <Card.Description className="text-[15px] font-semibold text-[#101828]">{record.title}</Card.Description>
+        <Card.Description className="text-[15px] font-semibold text-[#101828]">{record.shortTitle ?? record.title}</Card.Description>
       </Card.Header>
       <Card.Content className="flex flex-col gap-3">
         <dl className="grid grid-cols-2 gap-2.5 text-[13px]">

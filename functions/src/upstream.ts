@@ -29,9 +29,9 @@ export async function getJson(fetchJson: FetchJson, url: string, init?: { header
   return result.body;
 }
 
-export function congressUrl(congress: number, type: string, number: number, part: "" | "actions" | "summaries" | "cosponsors", key: string): string {
+export function congressUrl(congress: number, type: string, number: number, part: "" | "actions" | "summaries" | "cosponsors" | "titles", key: string): string {
   const path = part ? `/${part}` : "";
-  const limit = part === "actions" ? "&limit=250" : part === "cosponsors" ? "&limit=1" : "";
+  const limit = part === "actions" ? "&limit=250" : part === "cosponsors" ? "&limit=1" : part === "titles" ? "&limit=50" : "";
   return `https://api.congress.gov/v3/bill/${congress}/${type}/${number}${path}?format=json${limit}&api_key=${encodeURIComponent(key)}`;
 }
 
@@ -40,7 +40,7 @@ export function openStatesBillUrl(session: number, identifier: string): string {
   url.searchParams.set("jurisdiction", "wi");
   url.searchParams.set("session", String(session));
   url.searchParams.set("identifier", identifier);
-  for (const include of ["actions", "sponsorships", "abstracts", "sources"]) url.searchParams.append("include", include);
+  for (const include of ["actions", "sponsorships", "abstracts", "sources", "other_titles"]) url.searchParams.append("include", include);
   return url.toString();
 }
 

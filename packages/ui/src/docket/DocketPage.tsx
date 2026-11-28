@@ -81,7 +81,7 @@ function Docket({ rows, billHref }: { rows: Row[]; billHref: (id: string) => str
             {changed.map(({ record, from, to }) => (
               <li key={record.billId} className="min-w-64 flex-1">
                 <a href={billHref(record.billId)} className="flex flex-col gap-1 rounded-lg border border-[#E4E7EC] px-3.5 py-3 text-[#101828] no-underline">
-                  <span className="text-sm font-semibold">{record.displayNumber} · {record.title}</span>
+                  <span className="text-sm font-semibold">{record.displayNumber} · {record.shortTitle ?? record.title}</span>
                   <span className="text-[13px] text-[#475467]">Moved: {from ?? "Saved"} → {to}{record.latestAction ? `, ${longDate(record.latestAction.date)}` : ""}</span>
                 </a>
               </li>
@@ -107,7 +107,7 @@ function Docket({ rows, billHref }: { rows: Row[]; billHref: (id: string) => str
                 <td className="px-5 py-3.5 font-semibold">
                   <a href={billHref(entry.billId)} className="inline-flex min-h-11 items-center text-[#1F4FD8] underline">{record?.displayNumber ?? entry.billId}</a>
                 </td>
-                <td className="px-5 py-3.5">{record?.title ?? "Could not reach the official record"}</td>
+                <td className="px-5 py-3.5">{record ? (record.shortTitle ?? record.title) : "Could not reach the official record"}</td>
                 <td className="px-5 py-3.5 text-[#475467]">{record ? whereLabel(record) : ""}</td>
                 <td className="px-5 py-3.5">{record ? stageLabel(record, stageFromRecord(record)) : ""}</td>
                 <td className="px-5 py-3.5 text-right text-[#475467]">{record?.latestAction ? longDate(record.latestAction.date) : ""}</td>

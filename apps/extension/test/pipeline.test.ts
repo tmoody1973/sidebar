@@ -134,3 +134,13 @@ describe("runPipeline: title check context", () => {
     expect(input.officialSummary!.length).toBeLessThanOrEqual(600);
   });
 });
+
+describe("runPipeline: popular names", () => {
+  it("accepts a bill the article calls by its popular name", async () => {
+    const d = deps({ lookupBill: vi.fn(async () => record({ title: "An act to provide for reconciliation pursuant to title II of H. Con. Res. 14.", otherTitles: ["One Big Beautiful Bill Act"], shortTitle: "One Big Beautiful Bill Act" })) });
+    const result = await runPipeline({ ...spikeArticle, text: pad("The One Big Beautiful Bill Act, also known as H.R. 2, cut Medicaid.") }, d);
+    expect(result).toMatchObject({ state: "results", cards: [{ kind: "card" }] });
+    const input = vi.mocked(d.checkTitleFit).mock.calls[0]![0] as { officialTitle: string };
+    expect(input.officialTitle).toContain("One Big Beautiful Bill Act");
+  });
+});

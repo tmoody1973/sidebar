@@ -16,14 +16,15 @@ export interface LookupDeps {
 }
 
 async function federal(d: LookupDeps, congress: number, type: string, number: number): Promise<BillRecord> {
-  const url = (part: "" | "actions" | "summaries" | "cosponsors") => congressUrl(congress, type, number, part, d.keys.congress);
-  const [bill, actions, summaries, cosponsors] = await Promise.all([
+  const url = (part: "" | "actions" | "summaries" | "cosponsors" | "titles") => congressUrl(congress, type, number, part, d.keys.congress);
+  const [bill, actions, summaries, cosponsors, titles] = await Promise.all([
     getJson(d.fetchJson, url("")),
     getJson(d.fetchJson, url("actions")),
     getJson(d.fetchJson, url("summaries")),
     getJson(d.fetchJson, url("cosponsors")),
+    getJson(d.fetchJson, url("titles")),
   ]);
-  return fromCongressGov(bill, actions, summaries, cosponsors, d.now());
+  return fromCongressGov(bill, actions, summaries, cosponsors, d.now(), titles);
 }
 
 async function wisconsin(d: LookupDeps, session: number, identifier: string): Promise<BillRecord> {
@@ -46,7 +47,8 @@ export async function lookupBillHandler(data: unknown, uid: string | undefined, 
   if (!parts || typeof billId !== "string") throw new HttpsError("invalid-argument", "Not a valid bill ID.");
 
   const cached = await d.cache.get(billId);
-  if (cached && d.now().getTime() - cached.fetchedAt < CACHE_MS) return cached;
+  // Records cached before titles were stored lack otherTitles; treat them as stale.
+  if (cached && Array.isArray(cached.otherTitles) && d.now().getTime() - cached.fetchedAt < CACHE_MS) return cached;
   if (!d.allowFetch(uid)) throw new HttpsError("resource-exhausted", "Too many lookups for now. Try again later.");
 
   let record: BillRecord;

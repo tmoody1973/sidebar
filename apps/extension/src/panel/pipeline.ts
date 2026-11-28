@@ -59,8 +59,11 @@ async function attempt(c: Candidate, congressOrSession: number, deps: PipelineDe
   if (isPlaceholder(record)) return { kind: "no-fit" };
   const named = NAMED_ACT.exec(c.snippet)?.[1];
   // "The Act" alone has nothing to compare, so this gate only runs on a real name.
-  if (named && hasKeywords(named) && !titleSharesKeyword(named, record.title)) return { kind: "no-fit" };
-  const fit = await deps.checkTitleFit({ snippet: c.snippet, officialTitle: record.title, officialSummary: record.summaryText?.slice(0, 600) ?? null });
+  const titles = [record.title, ...(record.otherTitles ?? [])];
+  if (named && hasKeywords(named) && !titles.some((t) => titleSharesKeyword(named, t))) return { kind: "no-fit" };
+  const alsoKnownAs = (record.otherTitles ?? []).slice(0, 3);
+  const officialTitle = alsoKnownAs.length ? `${record.title} (also known as: ${alsoKnownAs.join("; ")})` : record.title;
+  const fit = await deps.checkTitleFit({ snippet: c.snippet, officialTitle, officialSummary: record.summaryText?.slice(0, 600) ?? null });
   return fit === "fits" ? { kind: "fit", record } : { kind: "no-fit" };
 }
 

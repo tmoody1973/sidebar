@@ -62,7 +62,8 @@ function Ready({ record, summarize }: { record: BillRecord; summarize: Summarize
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <p className="text-[13px] text-[#475467]">{whereLabel(record)} · {stageLabel(record, stage)}</p>
-          <h1 className="text-3xl font-semibold leading-tight">{record.displayNumber} · {record.title}</h1>
+          <h1 className="text-3xl font-semibold leading-tight">{record.displayNumber} · {record.shortTitle ?? record.title}</h1>
+          {record.shortTitle && <p className="text-sm text-[#475467]">Official title: {record.title}</p>}
           <p className="text-sm text-[#344054]">
             Sponsor: {sponsor ? [sponsor.name, sponsor.party, sponsor.state && `${sponsor.state}${sponsor.district ? `-${sponsor.district}` : ""}`].filter(Boolean).join(", ") : "Not listed in the official record"}
             {record.cosponsorCount !== null

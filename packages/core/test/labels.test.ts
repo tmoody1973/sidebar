@@ -3,7 +3,7 @@ import { ordinal, stageLabel, whereLabel } from "../src/labels";
 import type { BillRecord } from "../src/record";
 
 const rec = (over: Partial<BillRecord>): BillRecord => ({
-  billId: "us-119-hr-1", jurisdiction: "us", congressOrSession: 119, displayNumber: "H.R. 1", title: "t", sponsor: null,
+  billId: "us-119-hr-1", jurisdiction: "us", congressOrSession: 119, displayNumber: "H.R. 1", title: "t", shortTitle: null, otherTitles: [], sponsor: null,
   cosponsorCount: null, originChamber: "House", actions: [], latestAction: null, lawNumber: null, summaryText: null,
   officialUrl: "https://www.congress.gov/", sessionEnded: false, source: "congress.gov", fetchedAt: 0, ...over,
 });

@@ -27,6 +27,18 @@ describe("fromCongressGov", () => {
     expect(r.actions[0]).toEqual({ date: "2025-07-04", text: "Became Public Law No: 119-21.", code: "E40000", classification: ["President"], chamber: null });
   });
 
+  it("keeps the popular and short titles and picks the popular one as the short title", () => {
+    const r = fromCongressGov(fixture("congress-hr1.json"), fixture("congress-hr1-actions.json"), fixture("congress-hr1-summaries.json"), fixture("congress-hr1-cosponsors.json"), NOW, fixture("congress-hr1-titles.json"));
+    expect(r.shortTitle).toBe("One Big Beautiful Bill Act");
+    expect(r.otherTitles).toContain("One Big Beautiful Bill Act");
+    expect(r.otherTitles).not.toContain(r.title);
+    expect(new Set(r.otherTitles).size).toBe(r.otherTitles.length);
+  });
+
+  it("has no short title and an empty list when titles were not fetched", () => {
+    expect(hr1()).toMatchObject({ shortTitle: null, otherTitles: [] });
+  });
+
   it("uses the most recent summary with HTML stripped", () => {
     const r = hr1();
     expect(r.summaryText).not.toBeNull();

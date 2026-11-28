@@ -18,6 +18,7 @@ function deps(over: Partial<LookupDeps> = {}): LookupDeps & { store: Map<string,
       if (url.includes("/actions")) return { status: 200, body: fixture("congress-hr1-actions.json") };
       if (url.includes("/summaries")) return { status: 200, body: fixture("congress-hr1-summaries.json") };
       if (url.includes("/cosponsors")) return { status: 200, body: fixture("congress-hr1-cosponsors.json") };
+      if (url.includes("/titles")) return { status: 200, body: fixture("congress-hr1-titles.json") };
       if (url.includes("api.congress.gov")) return { status: 200, body: fixture("congress-hr1.json") };
       if (url.includes("/jurisdictions/")) return { status: 200, body: { legislative_sessions: [{ identifier: "2025", end_date: "2026-05-25" }] } };
       if (url.includes("v3.openstates.org/bills")) return { status: 200, body: fixture("openstates-wi-2025-ab50.json") };
@@ -46,7 +47,7 @@ describe("lookupBillHandler", () => {
   it("fetches and caches a federal bill", async () => {
     const d = deps();
     const r = await call(d, "us-119-hr-1");
-    expect(r).toMatchObject({ billId: "us-119-hr-1", lawNumber: "119-21", fetchedAt: NOW.getTime() });
+    expect(r).toMatchObject({ billId: "us-119-hr-1", lawNumber: "119-21", fetchedAt: NOW.getTime(), shortTitle: "One Big Beautiful Bill Act" });
     expect(d.store.get("us-119-hr-1")).toEqual(r);
     const urls = vi.mocked(d.fetchJson).mock.calls.map((c) => c[0]);
     expect(urls.some((u) => u.startsWith("https://api.congress.gov/v3/bill/119/hr/1?"))).toBe(true);
@@ -54,7 +55,7 @@ describe("lookupBillHandler", () => {
 
   it("returns a cached record under 6 hours old without fetching", async () => {
     const d = deps();
-    d.store.set("us-119-hr-1", { billId: "us-119-hr-1", fetchedAt: NOW.getTime() - HOUR });
+    d.store.set("us-119-hr-1", { billId: "us-119-hr-1", otherTitles: [], fetchedAt: NOW.getTime() - HOUR });
     expect(await call(d, "us-119-hr-1")).toMatchObject({ billId: "us-119-hr-1" });
     expect(d.fetchJson).not.toHaveBeenCalled();
   });
@@ -74,8 +75,15 @@ describe("lookupBillHandler", () => {
 
   it("still serves a cached bill to an account over the limit", async () => {
     const d = deps({ allowFetch: () => false });
-    d.store.set("us-119-hr-1", { billId: "us-119-hr-1", fetchedAt: NOW.getTime() - HOUR });
+    d.store.set("us-119-hr-1", { billId: "us-119-hr-1", otherTitles: [], fetchedAt: NOW.getTime() - HOUR });
     expect(await call(d, "us-119-hr-1")).toMatchObject({ billId: "us-119-hr-1" });
+  });
+
+  it("refetches a cached record saved before titles were stored", async () => {
+    const d = deps();
+    d.store.set("us-119-hr-1", { billId: "us-119-hr-1", fetchedAt: NOW.getTime() - HOUR });
+    expect(await call(d, "us-119-hr-1")).toMatchObject({ shortTitle: "One Big Beautiful Bill Act" });
+    expect(d.fetchJson).toHaveBeenCalled();
   });
 
   it("maps a Congress.gov 404 to not-found", async () => {
@@ -102,7 +110,7 @@ describe("lookupBillHandler", () => {
     expect(url.searchParams.get("jurisdiction")).toBe("wi");
     expect(url.searchParams.get("session")).toBe("2025");
     expect(url.searchParams.get("identifier")).toBe("AB 50");
-    expect(url.searchParams.getAll("include").sort()).toEqual(["abstracts", "actions", "sources", "sponsorships"]);
+    expect(url.searchParams.getAll("include").sort()).toEqual(["abstracts", "actions", "other_titles", "sources", "sponsorships"]);
     expect(call0[1]).toEqual({ headers: { "X-API-KEY": KEYS.openStates } });
   });
 
