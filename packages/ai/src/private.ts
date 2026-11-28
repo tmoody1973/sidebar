@@ -68,9 +68,14 @@ export async function checkCandidate(input: { raw: string; snippet: string; date
   };
 }
 
-export async function checkTitleFit(input: { snippet: string; officialTitle: string }): Promise<TitleFit> {
+// The summary matters: titles like "DEFIANCE Act of 2025" say nothing about the subject (2026-11-28 test:
+// title only -> unsure 3/3; with the summary's start -> fits 3/3, wrong bill -> does not fit 3/3).
+const SUMMARY_CHARS = 600;
+
+export async function checkTitleFit(input: { snippet: string; officialTitle: string; officialSummary?: string | null }): Promise<TitleFit> {
   const { config } = getState();
-  const prompt = `${config.promptTitleFit}\n\nSENTENCES:\n${input.snippet}\n\nOFFICIAL TITLE: ${input.officialTitle}`;
+  const summary = input.officialSummary?.slice(0, SUMMARY_CHARS);
+  const prompt = `${config.promptTitleFit}\n\nSENTENCES:\n${input.snippet}\n\nOFFICIAL TITLE: ${input.officialTitle}${summary ? `\nOFFICIAL SUMMARY (start): ${summary}` : ""}`;
   const text = await runOnDevice(titleFitModel!, prompt, "Check the official title fits", "private");
   const fit = parseJson(text)?.fit;
   return FITS.includes(fit as TitleFit) ? (fit as TitleFit) : "unsure";

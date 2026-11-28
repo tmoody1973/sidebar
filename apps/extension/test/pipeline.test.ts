@@ -124,3 +124,13 @@ describe("runPipeline: review fixes", () => {
     expect(result).toMatchObject({ state: "results", cards: [{ kind: "card" }] });
   });
 });
+
+describe("runPipeline: title check context", () => {
+  it("passes the start of the official summary to the title check", async () => {
+    const d = deps({ lookupBill: vi.fn(async () => record({ summaryText: "Secures the border. ".repeat(100) })) });
+    await runPipeline(spikeArticle, d);
+    const input = vi.mocked(d.checkTitleFit).mock.calls[0]![0] as { officialSummary?: string };
+    expect(input.officialSummary?.startsWith("Secures the border.")).toBe(true);
+    expect(input.officialSummary!.length).toBeLessThanOrEqual(600);
+  });
+});

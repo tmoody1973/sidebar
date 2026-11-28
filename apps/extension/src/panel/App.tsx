@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, ProgressBar, Skeleton } from "@heroui/react";
-import { checkCandidate, checkTitleFit, getModelStatus, OnDeviceUnavailableError, prepareModel, type ModelStatus } from "@sidebar/ai";
+import { checkCandidate, checkTitleFit, getModelStatus, OnDeviceUnavailableError, prepareModel, warmUp, type ModelStatus } from "@sidebar/ai";
 import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, startFirebase } from "../firebase";
 import { BillCard, LookupErrorCard } from "./BillCard";
@@ -24,7 +24,12 @@ export function App() {
   const [progress, setProgress] = useState(0);
   const [view, setView] = useState<View>({ kind: "idle" });
 
-  const refreshStatus = useCallback(async () => setStatus(await getModelStatus()), []);
+  const refreshStatus = useCallback(async () => {
+    const next = await getModelStatus();
+    setStatus(next);
+    // Load the model into memory now, so the first "Read this article" does not wait ~10 s for it.
+    if (next === "available") warmUp().catch((error: unknown) => console.error("Model warm-up failed", error));
+  }, []);
 
   useEffect(() => {
     startFirebase().catch((error: unknown) => console.error("Firebase start failed", error));

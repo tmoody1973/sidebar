@@ -38,6 +38,14 @@ describe("private door", () => {
     expect(await ai.checkTitleFit({ snippet: "x", officialTitle: "y" })).toBe("unsure");
   });
 
+  it("checkTitleFit shows the model the start of the official summary when there is one", async () => {
+    respond(JSON.stringify({ fit: "fits" }));
+    await ai.checkTitleFit({ snippet: "a bill (S 1837) on deepfakes", officialTitle: "DEFIANCE Act of 2025", officialSummary: "This bill expands civil remedies for deepfakes. ".repeat(40) });
+    const prompt = String(generateContent.mock.calls[0]![0]);
+    expect(prompt).toContain("OFFICIAL SUMMARY (start): This bill expands civil remedies for deepfakes.");
+    expect(prompt.length).toBeLessThan(2000);
+  });
+
   it("throws and records a cloud row if the SDK reports the call ran in the cloud", async () => {
     respond(JSON.stringify({ isBill: true, jurisdiction: "US", congressOrSession: null }), "in_cloud");
     await expect(ai.checkCandidate({ raw: "H.R. 2", snippet: "x" })).rejects.toThrow(/cloud/);

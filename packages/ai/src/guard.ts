@@ -30,3 +30,18 @@ export async function assertOnDeviceReady(): Promise<void> {
   const status = await getModelStatus();
   if (status !== "available") throw new OnDeviceUnavailableError(status);
 }
+
+// Loading the model into memory costs ~10 s on the first call after the panel opens (measured in
+// Chrome 158). Opening one empty session when the panel opens pays that early. No prompt is sent.
+let warmSession: Promise<unknown> | null = null;
+
+export async function warmUp(): Promise<boolean> {
+  if ((await getModelStatus()) !== "available") return false;
+  const languageModel = (globalThis as { LanguageModel?: { create(options: typeof TEXT_IO): Promise<unknown> } }).LanguageModel;
+  warmSession ??= languageModel!.create(TEXT_IO).catch((error: unknown) => {
+    warmSession = null;
+    throw error;
+  });
+  await warmSession;
+  return true;
+}

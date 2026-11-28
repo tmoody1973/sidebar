@@ -18,7 +18,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
     "congressOrSession: the Congress number (for example 118) or the Wisconsin session start year (for example 2025) " +
     "only if the sentences or dateline state or clearly imply it; otherwise omit it.",
   promptTitleFit:
-    "Does the OFFICIAL TITLE describe the same bill the SENTENCES are talking about? " +
+    "Do the SENTENCES and the OFFICIAL RECORD describe the same bill? Use the title and, when given, the start of the official summary. " +
     "Answer 'fits' only if they clearly match, 'does not fit' if they clearly differ, otherwise 'unsure'.",
   promptSummaryCard:
     "Rewrite this official bill summary as two short plain-language sentences for a general reader. " +

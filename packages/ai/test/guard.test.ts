@@ -48,3 +48,23 @@ describe("guard", () => {
     expect(initializeDeviceModel).not.toHaveBeenCalled();
   });
 });
+
+describe("warmUp", () => {
+  it("opens one session with no prompt when the model is available", async () => {
+    const create = vi.fn(async () => ({ destroy: vi.fn() }));
+    (globalThis as Record<string, unknown>).LanguageModel = { availability: vi.fn(async () => "available"), create };
+    const { warmUp } = await import("../src/index");
+    expect(await warmUp()).toBe(true);
+    expect(await warmUp()).toBe(true);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(generateContent).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the model is not ready", async () => {
+    const create = vi.fn();
+    (globalThis as Record<string, unknown>).LanguageModel = { availability: vi.fn(async () => "downloadable"), create };
+    const { warmUp } = await import("../src/index");
+    expect(await warmUp()).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+  });
+});

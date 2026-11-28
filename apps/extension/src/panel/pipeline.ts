@@ -27,7 +27,7 @@ export interface Page {
 
 export interface PipelineDeps {
   checkCandidate(input: { raw: string; snippet: string; dateline?: string }): Promise<CandidateCheck>;
-  checkTitleFit(input: { snippet: string; officialTitle: string }): Promise<TitleFit>;
+  checkTitleFit(input: { snippet: string; officialTitle: string; officialSummary?: string | null }): Promise<TitleFit>;
   lookupBill(billId: string): Promise<BillRecord>;
   online: boolean;
   now: Date;
@@ -60,7 +60,7 @@ async function attempt(c: Candidate, congressOrSession: number, deps: PipelineDe
   const named = NAMED_ACT.exec(c.snippet)?.[1];
   // "The Act" alone has nothing to compare, so this gate only runs on a real name.
   if (named && hasKeywords(named) && !titleSharesKeyword(named, record.title)) return { kind: "no-fit" };
-  const fit = await deps.checkTitleFit({ snippet: c.snippet, officialTitle: record.title });
+  const fit = await deps.checkTitleFit({ snippet: c.snippet, officialTitle: record.title, officialSummary: record.summaryText?.slice(0, 600) ?? null });
   return fit === "fits" ? { kind: "fit", record } : { kind: "no-fit" };
 }
 
