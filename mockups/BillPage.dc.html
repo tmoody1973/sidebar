@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web app: Bill page</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#101828;background:#F6F7F9}
+a{color:#1F4FD8}a:hover{color:#163BA6}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 900px; background: #F6F7F9">
+  <nav aria-label="Main" style="flex: 1 1 220px; box-sizing: border-box; background: #FFFFFF; border-right: 1px solid #E4E7EC; padding: 24px 16px; display: flex; flex-direction: column; gap: 6px">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; padding: 0 12px 16px">Sidebar</div>
+    <a href="Docket.dc.html" aria-current="page" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; background: #E3ECFF; color: #163BA6; font-size: 14px; font-weight: 600; text-decoration: none">Docket</a>
+    <a href="Watches.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Topic watches</a>
+    <a href="Ledger.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Privacy ledger</a>
+    <a href="Settings.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Settings</a>
+  </nav>
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 32px 40px; display: flex; flex-direction: column; gap: 20px">
+    <a href="Docket.dc.html" style="font-size: 13px">Back to docket</a>
+    <header style="display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-start">
+      <div style="flex: 1 1 420px; display: flex; flex-direction: column; gap: 6px">
+        <div style="font-size: 13px; color: #475467">U.S. House · 119th Congress · Sample data</div>
+        <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 32px; font-weight: 600; line-height: 1.2">H.R. 1234 · Insulin Price Cap Act</h1>
+        <div style="font-size: 14px; color: #344054">Sponsor: Rep. Dana Whitfield · 42 cosponsors · Committee on Energy and Commerce</div>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <button aria-haspopup="menu" style="height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #D0D5DD; background: #FFFFFF; font-size: 14px; font-weight: 600; color: #101828">Share</button>
+        <a href="https://www.congress.gov" style="height: 44px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; background: #1F4FD8; color: #FFFFFF; font-size: 14px; font-weight: 600; display: flex; align-items: center; text-decoration: none">Official record</a>
+      </div>
+    </header>
+    <div role="tablist" aria-label="Bill sections" style="display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid #D9DDE3">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+        <button role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="min-height: 44px; padding: 0 16px; border: none; border-bottom: 3px solid {{t.line}}; background: transparent; font-size: 14px; font-weight: {{t.wt}}; color: {{t.ink}}">{{t.label}}</button>
+      </sc-for>
+    </div>
+    <sc-if value="{{isOverview}}" hint-placeholder-val="{{ true }}">
+      <section aria-label="Where it stands" style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 14px">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600">Where it stands</h2>
+        <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; min-width: 0">
+          <sc-for list="{{stages}}" as="s" hint-placeholder-count="5">
+            <div style="display: flex; flex-direction: column; gap: 8px; min-width: 0">
+              <div style="height: 6px; border-radius: 3px; background: {{s.bar}}"></div>
+              <div style="font-size: 14px; font-weight: 600; color: {{s.ink}}">{{s.name}}</div>
+              <div style="font-size: 12px; color: #475467">{{s.date}}</div>
+              <div style="font-size: 12px; line-height: 1.45; color: #475467">{{s.what}}</div>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+      <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+        <div style="flex: 2 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+          <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px">
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center">
+              <h2 style="margin: 0; font-size: 15px; font-weight: 600">Plain-language summary</h2>
+              <div style="font-size: 12px; font-weight: 500; color: #0B6B50; background: #E3F4EE; padding: 4px 9px; border-radius: 10px">On-device</div>
+            </div>
+            <p style="margin: 0; font-size: 15px; line-height: 1.6; color: #344054">This bill limits what people with private health insurance pay out of pocket for insulin each month. Insurers would cover the rest. It does not set the price drug makers charge, and it does not apply to people without insurance.</p>
+            <div style="font-size: 13px; color: #475467">Written from the <a href="https://www.congress.gov">official summary</a>. Reading level: Standard. <a href="Settings.dc.html">Change</a></div>
+          </section>
+          <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px">
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center">
+              <h2 style="margin: 0; font-size: 15px; font-weight: 600">Ask about this bill</h2>
+              <div style="font-size: 12px; font-weight: 500; color: #7A3A05; background: #FDF0E1; padding: 4px 9px; border-radius: 10px">Cloud, with your consent</div>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px">
+              <label for="ask" style="position: absolute; left: -9999px">Your question</label>
+              <input id="ask" type="text" value="When would the cap take effect?" style="flex: 1 1 240px; height: 44px; box-sizing: border-box; border: 1px solid #D0D5DD; border-radius: 8px; padding: 0 12px; font-size: 14px; font-family: inherit">
+              <button style="height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #D0D5DD; background: #FFFFFF; color: #101828; font-size: 14px; font-weight: 600">Ask</button>
+            </div>
+            <p style="margin: 0; font-size: 14px; line-height: 1.55; color: #344054">Section 4 says the cap applies to plan years starting on or after January 1 following enactment.</p>
+          </section>
+        </div>
+        <div style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+          <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 10px">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+              <h2 style="margin: 0; font-size: 15px; font-weight: 600">What this means for you</h2>
+              <div style="flex: none; font-size: 12px; font-weight: 500; color: #0B6B50; background: #E3F4EE; padding: 4px 9px; border-radius: 10px">On-device</div>
+            </div>
+            <p style="margin: 0; font-size: 14px; line-height: 1.55; color: #344054">You have employer insurance, so the monthly cap would apply to you if this becomes law.</p>
+            <div style="font-size: 12px; color: #475467">From a profile stored only on this device. <a href="Settings.dc.html">Edit</a></div>
+          </section>
+          <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 10px">
+            <h2 style="margin: 0; font-size: 15px; font-weight: 600">Take action</h2>
+            <div style="font-size: 14px; line-height: 1.5; color: #344054">Your representative: <a href="Legislator.dc.html" style="font-weight: 600">Rep. Morgan Ellis</a> (WI-4). Not a cosponsor.</div>
+            <button style="height: 44px; border-radius: 8px; border: 1px solid #D0D5DD; background: #FFFFFF; color: #101828; font-size: 14px; font-weight: 600">Draft a message on-device</button>
+            <a href="https://www.house.gov" style="font-size: 14px">Official contact page</a>
+          </section>
+        </div>
+      </div>
+    </sc-if>
+    <sc-if value="{{isOpinion}}" hint-placeholder-val="{{ false }}">
+      <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600">Two models read the same official summary</h2>
+        <div style="font-size: 14px; line-height: 1.5; color: #344054">The on-device model and the cloud model each listed what the bill does. They agree on 2 points and differ on 2.</div>
+        <sc-for list="{{claims}}" as="c" hint-placeholder-count="4">
+          <div style="display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; border-top: 1px solid #F0F2F5; padding-top: 12px">
+            <span style="flex: none; width: 120px; font-size: 12px; font-weight: 600; color: {{c.ink}}; background: {{c.bg}}; padding: 4px 9px; border-radius: 10px; text-align: center">{{c.tag}}</span>
+            <span style="flex: 1 1 300px; min-width: 0; font-size: 14px; line-height: 1.5; color: #344054">{{c.text}}</span>
+          </div>
+        </sc-for>
+        <div style="font-size: 13px; color: #475467; border-top: 1px solid #F0F2F5; padding-top: 12px">Where they differ, check the <a href="https://www.congress.gov">official text</a>. Only the public summary was sent to the cloud.</div>
+      </section>
+    </sc-if>
+    <sc-if value="{{isLobby}}" hint-placeholder-val="{{ false }}">
+      <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center">
+          <h2 style="margin: 0; font-size: 15px; font-weight: 600">Who reported lobbying on this bill</h2>
+          <div style="font-size: 12px; font-weight: 500; color: #7A3A05; background: #FDF0E1; padding: 4px 9px; border-radius: 10px">Overview written in the cloud</div>
+        </div>
+        <div style="font-size: 14px; line-height: 1.5; color: #344054"><strong>14 organizations</strong> filed reports that name H.R. 1234 in Q3 2026. Mostly insurers, drug makers and patient groups.</div>
+        <div style="overflow-x: auto">
+          <div style="display: grid; grid-template-columns: minmax(180px, 1.4fr) minmax(160px, 1.2fr) minmax(110px, 0.9fr) 130px 70px; gap: 12px; min-width: 700px; padding: 8px 0; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: #475467; border-bottom: 1px solid #E4E7EC"><span>Client</span><span>Lobbying firm</span><span>Issue area</span><span>Quarter total*</span><span>Filing</span></div>
+          <sc-for list="{{lobby}}" as="l" hint-placeholder-count="4">
+            <div style="display: grid; grid-template-columns: minmax(180px, 1.4fr) minmax(160px, 1.2fr) minmax(110px, 0.9fr) 130px 70px; gap: 12px; min-width: 700px; padding: 12px 0; font-size: 14px; align-items: center; border-bottom: 1px solid #F0F2F5">
+              <span style="font-weight: 500">{{l.client}}</span>
+              <span style="color: #344054">{{l.firm}}</span>
+              <span style="color: #475467">{{l.issue}}</span>
+              <span style="color: #344054">{{l.amount}}</span>
+              <a href="https://lda.gov">Open</a>
+            </div>
+          </sc-for>
+        </div>
+        <div style="font-size: 12px; line-height: 1.5; color: #475467">*The total a client reported paying that firm for the whole quarter, across all issues. It is not spending on this bill. Filings show who reported lobbying; they do not show a position for or against, or any effect on votes. Source: LDA.gov. Sample data.</div>
+      </section>
+    </sc-if>
+    <sc-if value="{{isHistory}}" hint-placeholder-val="{{ false }}">
+      <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+        <h2 style="margin: 0 0 8px; font-size: 15px; font-weight: 600">Action history</h2>
+        <sc-for list="{{actions}}" as="a" hint-placeholder-count="4">
+          <div style="display: flex; gap: 16px; padding: 12px 0; border-top: 1px solid #F0F2F5; font-size: 14px">
+            <span style="flex: none; width: 110px; color: #475467">{{a.date}}</span>
+            <span style="color: #344054">{{a.text}}</span>
+          </div>
+        </sc-for>
+      </section>
+      <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 10px">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600">Related bills</h2>
+        <a href="BillPage.dc.html" style="font-size: 14px">S. 456 · Prescription Price Transparency Act</a>
+        <a href="BillPage.dc.html" style="font-size: 14px">SB 301 · Pharmacy benefit manager rules</a>
+      </section>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":1180}}'>
+class Component extends DCLogic {
+state = { tab: 'overview' };
+renderVals() {
+const tab = (this.state && this.state.tab) || 'overview';
+const done = { bar: '#1F4FD8', ink: '#101828' }, todo = { bar: '#D0D5DD', ink: '#475467' };
+const names = [['overview', 'Overview'], ['opinion', 'Second opinion'], ['lobby', 'Lobbying'], ['history', 'History']];
+return {
+isOverview: tab === 'overview', isOpinion: tab === 'opinion', isLobby: tab === 'lobby', isHistory: tab === 'history',
+tabs: names.map(([id, label]) => ({ label, on: tab === id ? 'true' : 'false', line: tab === id ? '#1F4FD8' : 'transparent', wt: tab === id ? 600 : 500, ink: tab === id ? '#163BA6' : '#344054', pick: () => this.setState({ tab: id }) })),
+stages: [
+{ ...done, name: 'Introduced', date: 'Mar 4, 2026', what: 'A member files the bill and it gets a number.' },
+{ ...done, name: 'Committee', date: 'Nov 19, 2026', what: 'A committee studied it and voted to send it on.' },
+{ ...todo, name: 'House vote', date: 'Not scheduled', what: 'The full House debates and votes.' },
+{ ...todo, name: 'Senate', date: '', what: 'The other chamber repeats the process.' },
+{ ...todo, name: 'President', date: '', what: 'Signed into law or vetoed.' } ],
+claims: [
+{ tag: 'Both agree', ink: '#0B6B50', bg: '#E3F4EE', text: 'Caps monthly out-of-pocket insulin costs for people with private insurance.' },
+{ tag: 'Both agree', ink: '#0B6B50', bg: '#E3F4EE', text: 'Does not change the list price set by drug makers.' },
+{ tag: 'Only cloud', ink: '#7A3A05', bg: '#FDF0E1', text: 'Says the cap also applies to some Medicare plans.' },
+{ tag: 'Only on-device', ink: '#163BA6', bg: '#E3ECFF', text: 'Says people without insurance are not covered.' } ],
+lobby: [
+{ client: 'Sample Health Insurers Association', firm: 'Northgate Policy Group', issue: 'Health issues', amount: '$120,000' },
+{ client: 'Example Pharma Inc.', firm: 'Self-filed', issue: 'Pharmacy', amount: '$310,000' },
+{ client: 'Patients for Affordable Medicine (sample)', firm: 'Riverbend Advocacy', issue: 'Health issues', amount: '$40,000' },
+{ client: 'Sample Employers Coalition', firm: 'Capitol Street Partners', issue: 'Insurance', amount: '$80,000' } ],
+actions: [
+{ date: 'Nov 19, 2026', text: 'Ordered reported by the committee, 28 to 21.' },
+{ date: 'Sep 30, 2026', text: 'Subcommittee hearing held.' },
+{ date: 'Mar 6, 2026', text: 'Referred to the Committee on Energy and Commerce.' },
+{ date: 'Mar 4, 2026', text: 'Introduced in the House.' } ]
+};
+}
+}
+</script>
+</body>
+</html>

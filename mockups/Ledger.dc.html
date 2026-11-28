@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web app: Privacy ledger and reading trail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#101828;background:#F6F7F9}
+a{color:#1F4FD8}a:hover{color:#163BA6}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 900px; background: #F6F7F9">
+  <nav aria-label="Main" style="flex: 1 1 220px; box-sizing: border-box; background: #FFFFFF; border-right: 1px solid #E4E7EC; padding: 24px 16px; display: flex; flex-direction: column; gap: 6px">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; padding: 0 12px 16px">Sidebar</div>
+    <a href="Docket.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Docket</a>
+    <a href="Watches.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Topic watches</a>
+    <a href="Ledger.dc.html" aria-current="page" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; background: #E3ECFF; color: #163BA6; font-size: 14px; font-weight: 600; text-decoration: none">Privacy ledger</a>
+    <a href="Settings.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Settings</a>
+  </nav>
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 32px 40px; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center">
+      <div>
+        <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600">Privacy ledger</h1>
+        <div style="font-size: 14px; color: #475467; margin-top: 4px">Every AI call and every request, and exactly what was sent. Sample data.</div>
+      </div>
+      <div style="display: flex; gap: 8px">
+        <button style="height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #D0D5DD; background: #FFFFFF; font-size: 14px; font-weight: 600; color: #101828">Export log</button>
+        <button style="height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #D0D5DD; background: #FFFFFF; font-size: 14px; font-weight: 600; color: #101828">Clear log</button>
+      </div>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px">
+      <div style="background: #E3F4EE; border-radius: 12px; padding: 16px 20px"><div style="font-size: 13px; color: #0B6B50">Ran on this device</div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 32px; font-weight: 600; color: #0B6B50">41</div></div>
+      <div style="background: #FDF0E1; border-radius: 12px; padding: 16px 20px"><div style="font-size: 13px; color: #7A3A05">Sent to the cloud</div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 32px; font-weight: 600; color: #7A3A05">2</div></div>
+      <div style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 16px 20px"><div style="font-size: 13px; color: #475467">Public record lookups</div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 32px; font-weight: 600">18</div></div>
+      <div style="background: #101828; border-radius: 12px; padding: 16px 20px"><div style="font-size: 13px; color: #D0D5DD">Article text sent</div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 32px; font-weight: 600; color: #FFFFFF">0</div></div>
+    </div>
+    <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; overflow-x: auto">
+      <div style="display: grid; grid-template-columns: 90px minmax(180px, 1.4fr) 120px minmax(240px, 2fr); gap: 16px; min-width: 720px; padding: 12px 20px; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: #475467; border-bottom: 1px solid #E4E7EC"><span>Time</span><span>Task</span><span>Ran where</span><span>What left this device</span></div>
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
+        <div style="display: grid; grid-template-columns: 90px minmax(180px, 1.4fr) 120px minmax(240px, 2fr); gap: 16px; min-width: 720px; padding: 12px 20px; font-size: 14px; align-items: center; border-bottom: 1px solid #F0F2F5">
+          <span style="color: #475467">{{r.time}}</span>
+          <span style="font-weight: 500">{{r.task}}</span>
+          <span><span style="font-size: 12px; font-weight: 600; color: {{r.ink}}; background: {{r.bg}}; padding: 4px 9px; border-radius: 10px">{{r.where}}</span></span>
+          <span style="color: #344054">{{r.sent}}</span>
+        </div>
+      </sc-for>
+    </section>
+    <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center">
+        <h2 style="margin: 0; font-size: 17px; font-weight: 600">Reading trail</h2>
+        <div style="font-size: 12px; font-weight: 500; color: #0B6B50; background: #E3F4EE; padding: 4px 9px; border-radius: 10px">Stored on this device only</div>
+      </div>
+      <div style="font-size: 13px; color: #475467">Which articles led you to which bills. Not synced unless you turn that on in Settings.</div>
+      <sc-for list="{{trail}}" as="t" hint-placeholder-count="3">
+        <div style="display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; border-top: 1px solid #F0F2F5; padding-top: 10px; font-size: 14px">
+          <span style="flex: 1 1 320px; min-width: 0"><span style="font-weight: 500">{{t.title}}</span> <span style="color: #475467">· {{t.site}}</span></span>
+          <a href="BillPage.dc.html">{{t.bills}}</a>
+        </div>
+      </sc-for>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+const d = { where: 'On-device', ink: '#0B6B50', bg: '#E3F4EE' }, c = { where: 'Cloud', ink: '#7A3A05', bg: '#FDF0E1' }, l = { where: 'Lookup', ink: '#344054', bg: '#F0F2F5' };
+return {
+rows: [
+{ ...d, time: '9:42 AM', task: 'Find bills in article', sent: 'Nothing' },
+{ ...l, time: '9:42 AM', task: 'Fetch official record', sent: 'Bill number: H.R. 1234' },
+{ ...d, time: '9:42 AM', task: 'Write plain-language summary', sent: 'Nothing' },
+{ ...d, time: '9:43 AM', task: 'What this means for you', sent: 'Nothing' },
+{ ...l, time: '10:05 AM', task: 'Search related bills', sent: 'Keywords: rent increases, tenant notice, Wisconsin' },
+{ ...c, time: '10:07 AM', task: 'Answer question on full bill text', sent: 'Public text of AB 50 and your question. You approved this.' } ],
+trail: [
+{ title: 'House panel advances insulin price cap', site: 'news.example', bills: 'H.R. 1234' },
+{ title: 'Mayor calls for limits on rent hikes', site: 'citypaper.example', bills: 'AB 50, SB 212' },
+{ title: 'What the school funding deal changes', site: 'statewire.example', bills: 'AB 118' } ]
+};
+}
+}
+</script>
+</body>
+</html>

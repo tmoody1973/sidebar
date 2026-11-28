@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web app: Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#101828;background:#F6F7F9}
+a{color:#1F4FD8}a:hover{color:#163BA6}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 900px; background: #F6F7F9">
+  <nav aria-label="Main" style="flex: 1 1 220px; box-sizing: border-box; background: #FFFFFF; border-right: 1px solid #E4E7EC; padding: 24px 16px; display: flex; flex-direction: column; gap: 6px">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; padding: 0 12px 16px">Sidebar</div>
+    <a href="Docket.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Docket</a>
+    <a href="Watches.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Topic watches</a>
+    <a href="Ledger.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Privacy ledger</a>
+    <a href="Settings.dc.html" aria-current="page" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; background: #E3ECFF; color: #163BA6; font-size: 14px; font-weight: 600; text-decoration: none">Settings</a>
+  </nav>
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 32px 40px; display: flex; flex-direction: column; gap: 20px; max-width: 980px">
+    <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600">Settings</h1>
+    <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between">
+      <div style="flex: 1 1 320px">
+        <h2 style="margin: 0; font-size: 17px; font-weight: 600">On-device model</h2>
+        <div style="font-size: 14px; color: #475467; margin-top: 4px">Gemini Nano is downloaded and ready on this computer. It runs inside Chrome.</div>
+        <div role="img" aria-label="Download complete" style="height: 8px; border-radius: 4px; background: #0B6B50; margin-top: 12px"></div>
+      </div>
+      <button style="height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #D0D5DD; background: #FFFFFF; font-size: 14px; font-weight: 600; color: #101828">Check this device</button>
+    </section>
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+      <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column">
+        <h2 style="margin: 0 0 4px; font-size: 17px; font-weight: 600">{{g.name}}</h2>
+        <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+          <div style="display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; padding: 14px 0; border-top: 1px solid #F0F2F5">
+            <div style="flex: 1 1 300px; min-width: 0">
+              <div style="font-size: 14px; font-weight: 600">{{r.label}}</div>
+              <div style="font-size: 13px; line-height: 1.45; color: #475467; margin-top: 2px">{{r.help}}</div>
+            </div>
+            <div role="group" aria-label="{{r.label}}" style="display: flex; flex-wrap: wrap; gap: 6px">
+              <sc-for list="{{r.opts}}" as="o" hint-placeholder-count="2">
+                <button aria-pressed="{{o.on}}" style="min-height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid {{o.line}}; background: {{o.bg}}; color: {{o.ink}}; font-size: 13px; font-weight: {{o.wt}}">{{o.text}}</button>
+              </sc-for>
+            </div>
+          </div>
+        </sc-for>
+      </section>
+    </sc-for>
+    <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center">
+        <h2 style="margin: 0; font-size: 17px; font-weight: 600">Personal context</h2>
+        <div style="font-size: 12px; font-weight: 500; color: #0B6B50; background: #E3F4EE; padding: 4px 9px; border-radius: 10px">Never leaves this device</div>
+      </div>
+      <label for="ctx" style="font-size: 13px; color: #475467">Describe yourself in a sentence or two. Sidebar uses it to explain what a bill means for you.</label>
+      <textarea id="ctx" rows="3" style="box-sizing: border-box; width: 100%; border: 1px solid #D0D5DD; border-radius: 8px; padding: 10px 12px; font-size: 14px; font-family: inherit; resize: vertical">I rent an apartment in Milwaukee, have employer health insurance and two kids in public school.</textarea>
+    </section>
+    <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+      <div style="flex: 1 1 300px">
+        <h2 style="margin: 0; font-size: 17px; font-weight: 600">Account and data</h2>
+        <div style="font-size: 14px; color: #475467; margin-top: 4px">Using Sidebar without signing in. Sign in to sync your docket across devices.</div>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <button style="height: 44px; padding: 0 14px; border-radius: 8px; border: none; background: #1F4FD8; color: #FFFFFF; font-size: 14px; font-weight: 600">Sign in with Google</button>
+        <button style="height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #D0D5DD; background: #FFFFFF; font-size: 14px; font-weight: 600; color: #101828">Export my data</button>
+        <button style="height: 44px; padding: 0 14px; border-radius: 8px; border: 1px solid #B42318; background: #FFFFFF; font-size: 14px; font-weight: 600; color: #B42318">Delete everything</button>
+      </div>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":1500}}'>
+class Component extends DCLogic {
+renderVals() {
+const row = (label, help, opts, pick) => ({ label, help, opts: opts.map((text, i) => i === pick
+? { text, on: 'true', line: '#1F4FD8', bg: '#E3ECFF', ink: '#163BA6', wt: 600 }
+: { text, on: 'false', line: '#D0D5DD', bg: '#FFFFFF', ink: '#344054', wt: 500 }) });
+return { groups: [
+{ name: 'Privacy and AI', rows: [
+row('AI mode', 'On-device only turns off every cloud feature.', ['On-device only', 'On-device first'], 1),
+row('Cloud consent', 'When a bill is too long for the on-device model.', ['Ask every time', 'Always allow', 'Never'], 0),
+row('Reading trail', 'The list of articles that led you to bills.', ['This device only', 'Sync to account'], 0),
+row('Keep privacy ledger for', 'How long the log of requests is kept.', ['7 days', '30 days', 'Until cleared'], 1) ] },
+{ name: 'About you', rows: [
+row('View', 'Changes which panels show first.', ['Citizen', 'Journalist', 'Student'], 0),
+row('Reading level', 'For summaries and explanations.', ['Plain', 'Standard', 'Detailed'], 1),
+row('Location', 'Used to show your legislators. Wisconsin, WI-4.', ['Change'], -1) ] },
+{ name: 'Behavior', rows: [
+row('When to run', 'Sidebar reads a page only when this allows it.', ['Only when clicked', 'Automatically on approved sites'], 0),
+row('Alerts', 'When a watched bill or topic changes.', ['Off', 'Weekly digest', 'When a bill moves'], 0) ] }
+] };
+}
+}
+</script>
+</body>
+</html>

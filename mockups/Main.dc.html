@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Extension side panel on a news article</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#101828}
+a{color:#1F4FD8}a:hover{color:#163BA6}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; display: flex; flex-direction: column; background: #FFFFFF">
+  <div style="height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: #EEF0F3; border-bottom: 1px solid #D9DDE3">
+    <div style="display: flex; gap: 6px" aria-hidden="true">
+      <span style="width: 11px; height: 11px; border-radius: 50%; background: #C4C9D1"></span>
+      <span style="width: 11px; height: 11px; border-radius: 50%; background: #C4C9D1"></span>
+      <span style="width: 11px; height: 11px; border-radius: 50%; background: #C4C9D1"></span>
+    </div>
+    <div style="flex: 1; height: 30px; border-radius: 15px; background: #FFFFFF; display: flex; align-items: center; padding: 0 14px; font-size: 13px; color: #475467">news.example/health/insulin-price-cap-vote</div>
+    <button aria-label="Sidebar" style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #1F4FD8; background: #1F4FD8; color: #FFFFFF; font-size: 13px; font-weight: 600">Sidebar</button>
+  </div>
+  <div style="flex: 1; display: flex; min-height: 0">
+    <div style="flex: 1; padding: 48px 64px; display: flex; flex-direction: column; gap: 18px; overflow: hidden">
+      <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #475467">Health policy</div>
+      <h1 style="margin: 0; font-family: Georgia, serif; font-size: 40px; line-height: 1.15; font-weight: 700">House panel advances insulin price cap as deadline nears</h1>
+      <div style="font-size: 14px; color: #475467">By a staff reporter · Sample article for the mockup</div>
+      <p style="margin: 0; font-family: Georgia, serif; font-size: 18px; line-height: 1.6">A House committee voted Thursday to advance <span style="background: #E3ECFF; border-bottom: 2px solid #1F4FD8; padding: 0 2px">H.R. 1234</span>, a measure that would cap monthly out-of-pocket insulin costs for people with private insurance.</p>
+      <p style="margin: 0; font-family: Georgia, serif; font-size: 18px; line-height: 1.6">Supporters, led by <span style="background: #E3ECFF; border-bottom: 2px solid #1F4FD8; padding: 0 2px">Rep. Dana Whitfield</span>, said the bill would help families who ration medication. Opponents argued the cap would push premiums higher.</p>
+      <p style="margin: 0; font-family: Georgia, serif; font-size: 18px; line-height: 1.6">The measure now heads to the full House, where leaders have not said when it will receive a vote.</p>
+      <p style="margin: 0; font-family: Georgia, serif; font-size: 18px; line-height: 1.6; color: #98A2B3">Similar proposals have stalled in earlier sessions after clearing committee.</p>
+    </div>
+    <aside style="width: 400px; flex: none; box-sizing: border-box; border-left: 1px solid #D9DDE3; background: #F6F7F9; display: flex; flex-direction: column">
+      <div style="padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; background: #FFFFFF; border-bottom: 1px solid #E4E7EC">
+        <div style="font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Sidebar</div>
+        <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: #0B6B50; background: #E3F4EE; padding: 5px 10px; border-radius: 12px"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: #0B6B50"></span>On-device model ready</div>
+      </div>
+      <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; flex: 1">
+        <div style="display: flex; align-items: center; justify-content: space-between">
+          <div style="font-size: 13px; font-weight: 600">1 bill found in this article</div>
+          <div style="font-size: 12px; color: #475467">News report</div>
+        </div>
+        <div style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; justify-content: space-between; align-items: baseline">
+            <div style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">H.R. 1234</div>
+            <div style="font-size: 12px; color: #475467">U.S. House · 119th Congress</div>
+          </div>
+          <div style="font-size: 15px; font-weight: 600; line-height: 1.35">Insulin Price Cap Act (sample)</div>
+          <div style="display: flex; gap: 4px" role="img" aria-label="Stage 2 of 5: in committee">
+            <span style="flex: 1; height: 6px; border-radius: 3px; background: #1F4FD8"></span>
+            <span style="flex: 1; height: 6px; border-radius: 3px; background: #1F4FD8"></span>
+            <span style="flex: 1; height: 6px; border-radius: 3px; background: #D0D5DD"></span>
+            <span style="flex: 1; height: 6px; border-radius: 3px; background: #D0D5DD"></span>
+            <span style="flex: 1; height: 6px; border-radius: 3px; background: #D0D5DD"></span>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; font-size: 13px">
+            <div><div style="color: #475467; font-size: 12px">Stage</div><div style="font-weight: 500">Reported by committee</div></div>
+            <div><div style="color: #475467; font-size: 12px">Last action</div><div style="font-weight: 500">Nov 19, 2026</div></div>
+            <div><div style="color: #475467; font-size: 12px">Sponsor</div><div style="font-weight: 500">Rep. Dana Whitfield</div></div>
+            <div><div style="color: #475467; font-size: 12px">Cosponsors</div><div style="font-weight: 500">42</div></div>
+          </div>
+          <div style="font-size: 14px; line-height: 1.5; color: #344054">Caps what people with private insurance pay for insulin each month. It does not change the list price drug makers charge.</div>
+          <div style="display: flex; align-items: center; justify-content: space-between">
+            <div style="font-size: 12px; font-weight: 500; color: #0B6B50; background: #E3F4EE; padding: 4px 9px; border-radius: 10px">On-device</div>
+            <a href="https://www.congress.gov" style="font-size: 12px">Official record</a>
+          </div>
+          <div style="display: flex; gap: 8px">
+            <button style="flex: 1; height: 44px; border-radius: 8px; border: none; background: #1F4FD8; color: #FFFFFF; font-size: 14px; font-weight: 600">Save to docket</button>
+            <a href="BillPage.dc.html" style="flex: none; height: 44px; box-sizing: border-box; padding: 0 12px; font-size: 14px; font-weight: 500; display: flex; align-items: center; justify-content: center">Details</a>
+          </div>
+        </div>
+        <details style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 0 16px">
+          <summary style="min-height: 48px; display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 600; cursor: pointer; list-style: none">What this means for you<span aria-hidden="true" style="font-size: 13px; font-weight: 500; color: #1F4FD8">Show</span></summary>
+          <div style="font-size: 14px; line-height: 1.5; color: #344054; padding-bottom: 14px">You have employer insurance, so your monthly insulin cost would be capped if this passes. Your profile stays on this laptop.</div>
+        </details>
+        <div style="margin-top: auto; font-size: 12px; line-height: 1.5; color: #475467; border-top: 1px solid #E4E7EC; padding-top: 12px">Sent from this page: the bill number only. Article text sent: none. <a href="Ledger.dc.html">View privacy ledger</a></div>
+      </div>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

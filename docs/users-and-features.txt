@@ -1,0 +1,368 @@
+Sidebar: users and the features they need
+
+
+
+
+  Sidebar: users and the features they need
+    Nov 27, 2026 · ​@Tarik Moody
+
+  Sidebar has five users. Three are served by the hackathon build (citizen, journalist,
+  student); two are professional users for after it (staffer, lobbyist).
+
+
+  At a glance
+
+     User                                   The job in one line        Biggest pain today        Stage
+
+     Engaged citizen                        Understand a bill in the   Does not know if the      Hackathon
+                                            news and decide            bill is alive or how it   build
+                                            whether to act             affects them
+
+     Journalist                             Add accurate legislative   Checking status and       Hackathon
+                                            context on deadline and    wording across several    build
+                                            watch a beat               sites per story
+
+     Political science                      Connect coursework         Process jargon and        Hackathon
+     student                                and news to real           finding the primary       build
+                                            legislation and cite it    source
+
+     Congressional or                       Know which stories         Reading clips by hand     After the
+     legislative staffer                    touch the member's         every morning             hackathon
+                                            bills, committee or
+                                            district
+
+     Lobbyist or                            Track client issues and    New bills surface in      After the
+     government-affairs                     report changes with        coverage before they      hackathon
+     staff                                  sources                    reach the tracker
+
+
+  Every user shares one need: what they read, and anything they tell the product about
+  themselves or their clients, stays on their device.
+
+
+  Engaged citizen
+  Reads the news, votes, and wants to know whether a bill is real and whether it touches
+  their life. This is the primary user for the demo.
+
+
+
+
+                                                                                                             Page 1 of 7
+Sidebar: users and the features they need
+
+
+
+
+  A typical moment: reads a story about insulin prices, wonders if anything will actually
+  change, and wants to tell their representative what they think.
+
+
+     Feature                                Why they need it                    Where             Priority
+
+     Bill card with status                  Answers "is this real and where     Extension         Must
+                                            does it stand" in one click
+
+     Plain-language summary                 Official summaries are written      Extension, bill   Must
+                                            for lawyers                         page
+
+     Policy ideas found in stories          Most stories never cite a bill      Extension         Should
+     with no bill number
+
+     What this means for you                Turns a bill into a personal        Extension, bill   Should
+                                            consequence, from a profile         page
+                                            kept on the device
+
+     Read an image                          Political claims arrive as          Extension         Should
+                                            screenshots and mailers
+
+     Take action                            Shows their own legislators and     Bill page         Later
+                                            helps draft a message in their
+                                            words
+
+     Alerts when a saved bill               They will not check back on their   Web app           Later
+     moves                                  own
+
+     Piece label (news, opinion,            Helps weigh what they just read     Extension         Later
+     press release)
+
+     Privacy ledger                         Proof that their reading stayed     Web app           Must
+                                            private
+
+
+
+
+  Journalist
+  Covers a beat, writes on deadline, and has to get legislative facts exactly right. Reads
+  competitors' coverage and source documents all day.
+
+  A typical moment: is finishing a housing story at 4 PM and needs one accurate sentence
+  on where the rent bill stands, with a link.
+
+
+
+
+                                                                                                      Page 2 of 7
+Sidebar: users and the features they need
+
+
+
+
+     Feature                                Why they need it                          Where        Priority
+
+     Copy context paragraph                 A sourced, paste-ready sentence on        Bill page    Should
+                                            what the bill does and where it
+                                            stands
+
+     Topic watches by beat                  Catches new and moved bills               Web app      Should
+                                            without daily checking
+
+     "Changed since you last                Follow-up stories start from what         Docket       Must
+     looked" strip                          moved
+
+     Story versus record                    Shows where coverage and the              Extension    Later
+                                            official summary differ, side by side
+
+     Who's who                              Confirms whether a quoted                 Extension    Later
+                                            legislator sponsors the bill or sits on
+                                            the committee
+
+     Official source link on                Nothing can be published without a        Everywhere   Must
+     every fact                             primary source
+
+     On-device only mode                    Research on an unpublished story          Settings     Must
+                                            must not leave the newsroom
+
+     Beat board (new)                       The docket grouped by beat, with a        Web app      Later
+                                            week view of what moved
+
+     Vote tallies (new)                     Roll-call counts for the sentence         Bill page    Later
+                                            "passed 28 to 21"
+
+     Export docket as CSV                   Feeds a newsroom tracker or a             Web app      Later
+                                            graphic
+
+
+
+
+  Political science student
+  Studies how legislation works and has to connect it to current events in papers and class
+  discussion. Often on a budget and a shared campus network.
+
+  A typical moment: is writing a paper on health policy, finds a news story, and needs the
+  real bill, its path so far, and a correct citation.
+
+
+
+
+                                                                                                       Page 3 of 7
+Sidebar: users and the features they need
+
+
+
+
+     Feature                                Why they need it                         Where       Priority
+
+     Timeline with stage                    Shows where a bill is and teaches        Bill page   Must
+     explanations                           what each stage means
+
+     Jargon on hover                        Explains terms like cloture or markup    Extension   Later
+                                            in the context of this bill
+
+     Citations (APA, MLA,                   Papers need the primary source           Bill page   Later
+     Chicago)                               cited correctly
+
+     Reading-level switch                   Start plain, then move to the detailed   Bill page   Later
+                                            version
+
+     Full action history                    Evidence for how a bill actually         Bill page   Should
+                                            moved
+
+     Sponsors, cosponsors and               Raw material for analysis of who         Bill page   Must
+     committee                              backs what
+
+     Glossary (new)                         Every term they have looked up,          Web app     Later
+                                            saved for review
+
+     Class reading list (new)               A shared, read-only docket an            Web app     Later
+                                            instructor can hand to a class
+
+     Export notes as Markdown               Moves summaries and citations into       Web app     Later
+     (new)                                  their own notes
+
+     Free and offline                       No per-use cost; works on a laptop       Extension   Must
+                                            without a connection
+
+
+
+
+  Congressional or legislative staffer
+  Works for a member or a committee, in Washington or a statehouse. Reads the morning
+  clips and has to tell the boss what matters before the first meeting.
+
+  A typical moment: has forty clips at 7 AM and needs to know which ones touch the
+  member's bills, committee or district, then write a short brief.
+
+
+
+
+                                                                                                     Page 4 of 7
+Sidebar: users and the features they need
+
+
+
+
+     Feature                                Why they need it                           Where       Priority
+
+     Member lens (new)                      Filters everything to one member:          Web app,    Later
+                                            bills they sponsor or cosponsor, their     extension
+                                            committees, their district
+
+     Clips triage (new)                     Runs a list of article links through the   Web app     Later
+                                            on-device model and ranks them by
+                                            relevance to the member
+
+     One-paragraph brief                    A sourced summary for the member,          Bill page   Later
+     (new)                                  built from the context paragraph
+
+     Shared team docket                     The whole office sees the same saved       Web app     Later
+     (new)                                  bills and notes
+
+     Cosponsor tracking                     Shows who signed on or dropped off         Bill page   Later
+     (new)                                  since last week
+
+     District tag (new)                     Marks stories and bills that mention       Extension   Later
+                                            places in the district
+
+     Who's who                              Confirms each named legislator's real      Extension   Later
+                                            role on the bill
+
+     On-device only mode                    Many offices restrict sending work         Settings    Must
+                                            material to outside AI services
+
+
+  This user already has official tools and paid trackers. Sidebar earns a place by starting
+  from the clips, which those tools do not.
+
+
+  Lobbyist or government-affairs staff
+  Represents clients or an employer before Congress and state legislatures. Paid to notice
+  change early and report it accurately.
+
+  A typical moment: a trade publication mentions a proposal that would affect a client; they
+  need to know if a bill exists yet and send the client a sourced note today.
+
+
+
+
+                                                                                                       Page 5 of 7
+Sidebar: users and the features they need
+
+
+
+
+     Feature                                Why they need it                         Where       Priority
+
+     Client folders (new)                   Separate dockets and watches             Web         Later
+                                            per client                               app
+
+     Topic watches with alerts              New and moved bills on each              Web         Should, alerts
+                                            client issue, the day they appear        app         later
+
+     More states (new)                      Client issues rarely stop at one         Data        Later
+                                            legislature
+
+     Hearing and amendment                  These are the moments to act,            Web         Later
+     alerts (new)                           and they come with short notice          app
+
+     Client update export                   A dated, sourced summary of              Web         Later
+     (new)                                  what changed, ready to send              app
+
+     Private position notes                 Client stance and strategy per           Bill page   Later
+     (new)                                  bill, stored on the device only
+
+     CSV export                             Feeds existing reporting                 Web         Later
+                                                                                     app
+
+     On-device only mode                    What they read reveals what a            Settings    Must
+                                            client is worried about
+
+
+  This user also pays for professional trackers. Sidebar complements them as the fastest
+  path from coverage to the record; it does not replace them.
+
+
+
+  Feature by user
+  The core that all five share is small: bill cards, summaries, the docket and the privacy
+  ledger. That core is the hackathon build.
+
+
+    Feature                                             Citizen Journalist Student Staffer Lobbyist Build
+
+    Bill card with status                               Yes      Yes           Yes     Yes       Yes        Must
+
+    Plain-language summary                              Yes      Yes           Yes     Yes       Yes        Must
+
+    Docket with "changed" strip                         Yes      Yes           Yes     Yes       Yes        Must
+
+    Privacy ledger and on-device only mode              Yes      Yes           Yes     Yes       Yes        Must
+
+    Timeline, sponsors, action history                  Yes      Yes           Yes     Yes       Yes        Must
+
+
+
+
+                                                                                                              Page 6 of 7
+Sidebar: users and the features they need
+
+
+
+
+    Feature                                         Citizen Journalist Student Staffer Lobbyist Build
+
+    Policy ideas in stories with no bill number     Yes     Yes       Yes      Yes     Yes      Should
+
+    Topic watches                                   Yes     Yes                Yes     Yes      Should
+
+    Copy context paragraph                                  Yes       Yes      Yes     Yes      Should
+
+    What this means for you                         Yes                                         Should
+
+    Read an image                                   Yes     Yes                                 Should
+
+    Take action and draft a message                 Yes                                         Later
+
+    Alerts                                          Yes     Yes                Yes     Yes      Later
+
+    Story versus record, Who's who                          Yes                Yes              Later
+
+    Jargon, citations, reading level, glossary                        Yes                       Later
+
+    Beat board, vote tallies                                Yes                Yes              Later
+
+    Class reading list, Markdown export                               Yes                       Later
+
+    Member lens, clips triage, brief, team docket                              Yes              Later
+
+    Client folders, more states, hearing alerts,                                       Yes      Later
+    client export, private notes
+
+
+  Build order after the hackathon
+
+     1. Alerts, because four of five users need them.
+     2. Journalist set (story versus record, who's who, beat board), since it is closest to the
+         hackathon build.
+     3. Student set, which is mostly presentation on data already fetched.
+     4. Staffer and lobbyist sets, which need team accounts, more states and paid-tier
+         decisions.
+
+  Open question: staffer and lobbyist features assume team accounts and shared data,
+  which changes the privacy model. Decide whether shared dockets hold only bill IDs
+  before building them.
+
+
+
+
+                                                                                                  Page 7 of 7
+

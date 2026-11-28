@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web app: Legislator record</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#101828;background:#F6F7F9}
+a{color:#1F4FD8}a:hover{color:#163BA6}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 900px; background: #F6F7F9">
+  <nav aria-label="Main" style="flex: 1 1 220px; box-sizing: border-box; background: #FFFFFF; border-right: 1px solid #E4E7EC; padding: 24px 16px; display: flex; flex-direction: column; gap: 6px">
+    <div style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; padding: 0 12px 16px">Sidebar</div>
+    <a href="Docket.dc.html" aria-current="page" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; background: #E3ECFF; color: #163BA6; font-size: 14px; font-weight: 600; text-decoration: none">Docket</a>
+    <a href="Watches.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Topic watches</a>
+    <a href="Ledger.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Privacy ledger</a>
+    <a href="Settings.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 8px; color: #344054; font-size: 14px; font-weight: 500; text-decoration: none">Settings</a>
+  </nav>
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 32px 40px; display: flex; flex-direction: column; gap: 20px">
+    <a href="BillPage.dc.html" style="font-size: 13px">Back to H.R. 1234</a>
+    <header style="display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-start">
+      <div style="flex: 1 1 420px; display: flex; flex-direction: column; gap: 6px">
+        <div style="font-size: 13px; color: #475467">Legislator record · 119th Congress · Sample data</div>
+        <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 32px; font-weight: 600; line-height: 1.2">Rep. Morgan Ellis</h1>
+        <div style="font-size: 14px; color: #344054">U.S. House · Wisconsin, 4th District · Party: Democratic · Committees: Energy and Commerce; Veterans' Affairs</div>
+      </div>
+      <a href="https://www.house.gov" style="height: 44px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; background: #1F4FD8; color: #FFFFFF; font-size: 14px; font-weight: 600; display: flex; align-items: center; text-decoration: none">Official page</a>
+    </header>
+    <div style="font-size: 13px; line-height: 1.5; color: #344054; background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 10px; padding: 12px 16px">Counts describe activity, not quality. Bills from the majority party advance more often. Sidebar does not score or rank legislators.</div>
+    <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600">Your issues in this record</h2>
+        <div style="font-size: 12px; font-weight: 500; color: #0B6B50; background: #E3F4EE; padding: 4px 9px; border-radius: 10px">On-device</div>
+      </div>
+      <p style="margin: 0; font-size: 15px; line-height: 1.6; color: #344054">Of the 12 bills this representative introduced, 3 touch issues you follow: insulin prices (2 bills) and rent increases (1 bill).</p>
+      <div style="font-size: 12px; color: #475467">Compared on this device with your private interest profile. Nothing about your interests was sent. <a href="Settings.dc.html">Manage profile</a></div>
+    </section>
+    <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px">
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: baseline">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600">Bills introduced this session: 12</h2>
+        <div style="font-size: 13px; color: #475467">Where each one stands now</div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px">
+        <sc-for list="{{stages}}" as="s" hint-placeholder-count="4">
+          <div style="border: 1px solid #E4E7EC; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px">
+            <div style="font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600">{{s.n}}</div>
+            <div style="font-size: 14px; font-weight: 500">{{s.label}}</div>
+            <div style="font-size: 12px; color: #475467">Chamber median: {{s.median}}</div>
+          </div>
+        </sc-for>
+      </div>
+      <div style="font-size: 13px; line-height: 1.5; color: #344054">Context: this legislator's party does <strong>not</strong> hold the majority in the House this session. The chamber median is 9 bills introduced.</div>
+    </section>
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <section style="flex: 1 1 280px; min-width: 0; background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 10px">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600">Topics of these bills</h2>
+        <sc-for list="{{topics}}" as="t" hint-placeholder-count="4">
+          <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 14px; border-top: 1px solid #F0F2F5; padding-top: 10px">
+            <span>{{t.name}}</span><span style="font-weight: 600">{{t.n}}</span>
+          </div>
+        </sc-for>
+      </section>
+      <section style="flex: 1 1 280px; min-width: 0; background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 8px">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600">Cosponsors from another party</h2>
+        <div style="font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600">5 of 12</div>
+        <div style="font-size: 14px; line-height: 1.5; color: #344054">bills have at least one cosponsor from a different party. Chamber median: 3 of 9.</div>
+      </section>
+    </div>
+    <section style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 4px">
+      <h2 style="margin: 0 0 8px; font-size: 15px; font-weight: 600">The bills</h2>
+      <div style="overflow-x: auto">
+        <sc-for list="{{bills}}" as="b" hint-placeholder-count="5">
+          <a href="BillPage.dc.html" style="display: grid; grid-template-columns: 110px minmax(220px, 2fr) minmax(160px, 1.2fr) 110px; gap: 16px; align-items: center; min-width: 680px; padding: 12px 0; border-top: 1px solid #F0F2F5; text-decoration: none; color: #101828">
+            <span style="font-family: 'Space Grotesk', sans-serif; font-size: 15px; font-weight: 600">{{b.num}}</span>
+            <span style="font-size: 14px; font-weight: 500">{{b.title}}</span>
+            <span style="font-size: 13px; color: #344054">{{b.stage}}</span>
+            <span style="font-size: 13px; color: #475467; text-align: right">{{b.date}}</span>
+          </a>
+        </sc-for>
+      </div>
+      <a href="https://www.congress.gov" style="font-size: 14px; padding-top: 10px">See all 12 on Congress.gov</a>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":1320}}'>
+class Component extends DCLogic {
+renderVals() {
+return {
+stages: [
+{ n: 8, label: 'Still in committee', median: 7 },
+{ n: 2, label: 'Passed the House', median: 1 },
+{ n: 1, label: 'Passed both chambers', median: 0 },
+{ n: 1, label: 'Signed into law', median: 0 } ],
+topics: [ { name: 'Health', n: 4 }, { name: 'Housing', n: 3 }, { name: 'Veterans', n: 3 }, { name: 'Education', n: 2 } ],
+bills: [
+{ num: 'H.R. 2210', title: 'School Meals Expansion Act', stage: 'Still in committee', date: 'Sep 14, 2026' },
+{ num: 'H.R. 1875', title: 'Veterans Clinic Access Act', stage: 'Signed into law', date: 'Aug 2, 2026' },
+{ num: 'H.R. 1490', title: 'Insulin Rebate Transparency Act', stage: 'Passed the House', date: 'Jun 18, 2026' },
+{ num: 'H.R. 987', title: 'Renter Protection Act', stage: 'Still in committee', date: 'Feb 11, 2026' },
+{ num: 'H.R. 640', title: 'Community Health Center Funding Act', stage: 'Passed both chambers', date: 'Jan 29, 2026' } ]
+};
+}
+}
+</script>
+</body>
+</html>
