@@ -2,7 +2,7 @@
 // (access is controlled by Auth, Firestore rules and App Check). Data API keys live only in Functions.
 
 import { DEFAULT_AI_CONFIG, initAi, type AiConfig } from "@sidebar/ai";
-import { chromeStorageStore, createLedger, displayNumber, ordinal, parseBillId, timed, type BillRecord } from "@sidebar/core";
+import { chromeStorageStore, createLedger, displayNumber, lookupSent, ordinal, parseBillId, searchSent, timed, type BillRecord } from "@sidebar/core";
 import { initializeApp } from "firebase/app";
 import { CustomProvider, initializeAppCheck } from "firebase/app-check";
 import { getAuth, signInAnonymously } from "firebase/auth/web-extension";
@@ -130,7 +130,7 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
   if (!parts) throw new Error(`Not a valid bill ID: ${billId}`);
   const label = parts.jurisdiction === "us" ? `${displayNumber(parts)}, ${ordinal(parts.congressOrSession)} Congress` : `${displayNumber(parts)}, Wisconsin ${parts.congressOrSession}`;
   const source = parts.jurisdiction === "us" ? "Congress.gov" : "Open States";
-  await timed(`ledger: lookup ${billId}`, () => ledger.append({ task: "Fetch official record", where: "lookup", door: "none", sent: `Bill number: ${label}. Sidebar's server then asked ${source} for this bill.` }));
+  await timed(`ledger: lookup ${billId}`, () => ledger.append({ task: "Fetch official record", where: "lookup", door: "none", sent: lookupSent(label, source) }));
   return (await timed(`server: lookup ${billId}`, () => lookupBillCallable({ billId }))).data;
 }
 
@@ -138,8 +138,7 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
 export async function searchRelated(input: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }): Promise<RelatedCandidate[]> {
   await ensureSignedIn();
   const sources = input.jurisdiction === "us" ? "Congress.gov and GovInfo" : "Open States";
-  const members = input.memberIds.length > 0 ? ` Member IDs: ${input.memberIds.join(", ")}.` : "";
-  await ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: `Search words chosen on your device: ${input.keywords.join(", ")}.${members} Sidebar's server then searched ${sources}.` });
+  await ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, sources) });
   return (await timed(`server: search related (${input.jurisdiction})`, () => searchRelatedCallable(input))).data;
 }
 

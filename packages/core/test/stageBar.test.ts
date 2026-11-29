@@ -36,6 +36,13 @@ describe("stageBar", () => {
     [house, st(4, "law"), 5, "Stage 5 of 5: became law"],
     [house, st(4, "vetoed"), 5, "Stage 5 of 5: vetoed"],
     [rec("wi", "Assembly"), st(2), 3, "Stage 3 of 5: passed the Assembly"],
+    // Agrees with the card's Stage cell (labels.ts): an outcome below the last stage, and no guessed chamber.
+    [house, st(1, "failed"), 2, "Stage 2 of 5: did not pass"],
+    [house, st(2, "failed"), 3, "Stage 3 of 5: did not pass"],
+    [house, st(3, "vetoed"), 4, "Stage 4 of 5: vetoed"],
+    [rec("us", null), st(2), 3, "Stage 3 of 5: passed one chamber"],
+    [rec("us", null), st(3), 4, "Stage 4 of 5: passed both chambers"],
+    [rec("wi", null), st(2), 3, "Stage 3 of 5: passed one chamber"],
   ])("%#", (r, s, filled, label) => {
     expect(stageBar(r, s)).toEqual({ filled, total: 5, label });
   });

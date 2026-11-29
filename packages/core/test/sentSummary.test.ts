@@ -1,27 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { sentSummary } from "../src/sentSummary";
+import { lookupSent, searchSent, sentSummary } from "../src/sentSummary";
 
-const lookup = (n: string, where = "Congress.gov") => ({
+// Real-shaped rows: the same builders the apps use to write the ledger.
+const lookup = (n: string, source = "Congress.gov", label = `${n}, 119th Congress`) => ({
   task: "Fetch official record",
-  where,
-  sent: `Bill number: ${n}, 119th Congress. Sidebar's server then asked ${where} for this bill.`,
+  where: "lookup",
+  sent: lookupSent(label, source),
 });
-const search = (words = "rent increase notice, local rent rules", extra = "") => ({
+const search = (words = "rent increase notice, local rent rules", ids = "") => ({
   task: "Search for related bills",
   where: "lookup",
-  sent: `Search words chosen on your device: ${words}.${extra} Sidebar's server then searched Open States.`,
+  sent: searchSent(words.split(", "), ids ? ids.split(", ") : [], "Open States"),
 });
+const cloud = { task: "Summarize official text", where: "cloud", door: "public", sent: "Public bill summary text" };
 
 describe("sentSummary", () => {
   it("nothing sent", () => expect(sentSummary([])).toBe("Nothing has been sent."));
   it("one number, two rows count once", () =>
     expect(sentSummary([lookup("H.R. 5408"), lookup("H.R. 5408")])).toBe("Sent from this page: the bill number only. Article text sent: none."));
   it("same number in two Congresses counts once", () => {
-    const other = { ...lookup("H.R. 5408"), sent: "Bill number: H.R. 5408, 118th Congress. Sidebar's server then asked Congress.gov for this bill." };
+    const other = lookup("H.R. 5408", "Congress.gov", "H.R. 5408, 118th Congress");
     expect(sentSummary([lookup("H.R. 5408"), other])).toContain("the bill number only");
   });
   it("three numbers", () =>
-    expect(sentSummary([lookup("H.R. 5408"), lookup("S. 12"), { ...lookup("AB 180", "Open States"), sent: "Bill number: AB 180, Wisconsin 2025. Sidebar's server then asked Open States for this bill." }])).toBe(
+    expect(sentSummary([lookup("H.R. 5408"), lookup("S. 12"), lookup("AB 180", "Open States", "AB 180, Wisconsin 2025")])).toBe(
       "Sent from this page: 3 bill numbers only. Article text sent: none.",
     ));
   it("keywords only", () =>
@@ -35,15 +37,67 @@ describe("sentSummary", () => {
   it("ignores other tasks", () =>
     expect(sentSummary([{ ...lookup("S. 1"), task: "Something else" }])).toBe("Nothing has been sent."));
   it("one lawmaker ID", () =>
-    expect(sentSummary([search("rent increase notice", " Member IDs: F000454.")])).toBe("Sent from this page: topic keywords (rent increase notice) and 1 lawmaker ID. Article text sent: none."));
+    expect(sentSummary([search("rent increase notice", "F000454")])).toBe("Sent from this page: topic keywords (rent increase notice) and 1 lawmaker ID. Article text sent: none."));
   it("lawmaker IDs count distinct across searches", () =>
-    expect(sentSummary([search("a", " Member IDs: F000454, D000563."), search("b", " Member IDs: F000454.")])).toBe("Sent from this page: topic keywords (a, b) and 2 lawmaker IDs. Article text sent: none."));
+    expect(sentSummary([search("a", "F000454, D000563"), search("b", "F000454")])).toBe("Sent from this page: topic keywords (a, b) and 2 lawmaker IDs. Article text sent: none."));
   it("bill number, keywords and a lawmaker ID", () =>
-    expect(sentSummary([lookup("S. 1"), search("a, b", " Member IDs: F000454.")])).toBe("Sent from this page: the bill number, topic keywords (a, b) and 1 lawmaker ID. Article text sent: none."));
+    expect(sentSummary([lookup("S. 1"), search("a, b", "F000454")])).toBe("Sent from this page: the bill number, topic keywords (a, b) and 1 lawmaker ID. Article text sent: none."));
   it("two bill numbers, keywords and two lawmaker IDs", () =>
-    expect(sentSummary([lookup("S. 1"), lookup("H.R. 2"), search("a, b", " Member IDs: F000454, D000563.")])).toBe("Sent from this page: 2 bill numbers, topic keywords (a, b) and 2 lawmaker IDs. Article text sent: none."));
+    expect(sentSummary([lookup("S. 1"), lookup("H.R. 2"), search("a, b", "F000454, D000563")])).toBe("Sent from this page: 2 bill numbers, topic keywords (a, b) and 2 lawmaker IDs. Article text sent: none."));
   it("several searches: keywords in first-seen order, no repeats", () =>
     expect(sentSummary([search("a b, c"), search("c, d")])).toBe("Sent from this page: topic keywords only (a b, c, d). Article text sent: none."));
   it("no search row means no keywords", () =>
     expect(sentSummary([lookup("S. 1")])).toBe("Sent from this page: the bill number only. Article text sent: none."));
+
+});
+
+describe("ledger text builders", () => {
+  it("lookupSent writes today's wording", () =>
+    expect(lookupSent("H.R. 1, 119th Congress", "Congress.gov")).toBe("Bill number: H.R. 1, 119th Congress. Sidebar's server then asked Congress.gov for this bill."));
+  it("searchSent writes today's wording, with and without member IDs", () => {
+    expect(searchSent(["rent", "tenant law"], [], "Open States")).toBe("Search words chosen on your device: rent, tenant law. Sidebar's server then searched Open States.");
+    expect(searchSent(["rent"], ["F000454", "D000563"], "Congress.gov and GovInfo")).toBe(
+      "Search words chosen on your device: rent. Member IDs: F000454, D000563. Sidebar's server then searched Congress.gov and GovInfo.",
+    );
+  });
+  it("round trip: a lookup row reads as the bill number", () =>
+    expect(sentSummary([{ task: "Fetch official record", where: "lookup", sent: lookupSent("H.R. 1, 119th Congress", "Congress.gov") }])).toBe(
+      "Sent from this page: the bill number only. Article text sent: none.",
+    ));
+  it("round trip: a search row without member IDs", () =>
+    expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: searchSent(["rent", "tenant law"], [], "Open States") }])).toBe(
+      "Sent from this page: topic keywords only (rent, tenant law). Article text sent: none.",
+    ));
+  it("round trip: a search row with member IDs", () =>
+    expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: searchSent(["rent"], ["F000454", "D000563"], "Congress.gov and GovInfo") }])).toBe(
+      "Sent from this page: topic keywords (rent) and 2 lawmaker IDs. Article text sent: none.",
+    ));
+  it("round trip: a keyword with a full stop in it", () =>
+    expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: searchSent(["U.S. tariffs"], [], "Congress.gov and GovInfo") }])).toBe(
+      "Sent from this page: topic keywords only (U.S. tariffs). Article text sent: none.",
+    ));
+});
+
+describe("fails closed", () => {
+  const sees = "Sent from this page: see the privacy ledger.";
+  it("a lookup row it cannot read", () =>
+    expect(sentSummary([{ task: "Fetch official record", where: "lookup", sent: "Looked up a bill." }])).toBe(sees));
+  it("a search row it cannot read", () =>
+    expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: "Searched for things." }])).toBe(sees));
+  it("one unreadable row among readable ones", () =>
+    expect(sentSummary([lookup("S. 1"), { task: "Search for related bills", where: "lookup", sent: "Searched." }])).toBe(sees));
+  it("an unreadable account or on-device lookup row is still ignored", () =>
+    expect(sentSummary([{ task: "Fetch official record", where: "account", sent: "x" }, { task: "Fetch official record", where: "on-device", sent: "y" }])).toBe("Nothing has been sent."));
+});
+
+describe("cloud summaries", () => {
+  it("bill number and a cloud summary", () =>
+    expect(sentSummary([lookup("H.R. 1"), cloud])).toBe(
+      "Sent from this page: the bill number only. Article text sent: none. The public summary was sent to the cloud.",
+    ));
+  it("a cloud summary only", () => expect(sentSummary([cloud])).toBe("Sent from this page: nothing. The public summary was sent to the cloud."));
+  it("an on-device summary row adds nothing", () =>
+    expect(sentSummary([{ ...cloud, where: "on-device" }])).toBe("Nothing has been sent."));
+  it("a cloud row through another door is not the public summary", () =>
+    expect(sentSummary([{ ...cloud, door: "private" }])).toBe("Nothing has been sent."));
 });
