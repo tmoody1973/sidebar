@@ -1,7 +1,7 @@
 // Firebase setup for the website. These values identify the project; they are not secrets.
 
 import { initAi } from "@sidebar/ai";
-import { createLedger, localStorageStore, type BillRecord, displayNumber, ordinal, parseBillId } from "@sidebar/core";
+import { createLedger, localStorageStore, type BillRecord, displayNumber, lookupSent, ordinal, parseBillId } from "@sidebar/core";
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { getAuth, signInAnonymously, signInWithCustomToken } from "firebase/auth";
@@ -54,6 +54,6 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
   if (!parts) throw new Error(`Not a valid bill ID: ${billId}`);
   const label = parts.jurisdiction === "us" ? `${displayNumber(parts)}, ${ordinal(parts.congressOrSession)} Congress` : `${displayNumber(parts)}, Wisconsin ${parts.congressOrSession}`;
   const source = parts.jurisdiction === "us" ? "Congress.gov" : "Open States";
-  await ledger.append({ task: "Fetch official record", where: "lookup", door: "none", sent: `Bill number: ${label}. Sidebar's server then asked ${source} for this bill.` });
+  await ledger.append({ task: "Fetch official record", where: "lookup", door: "none", sent: lookupSent(label, source) });
   return (await lookupBillCallable({ billId })).data;
 }

@@ -1,15 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Card } from "@heroui/react";
 import { cloudReason, getModelStatus, OnDeviceUnavailableError, summarizeOfficial, summarizeOfficialHybrid, TooLongError } from "@sidebar/ai";
-import { contextParagraph, longDate, referralCommittee, stageLabel, whereLabel, type SummaryLanguage } from "@sidebar/core";
+import { contextParagraph, longDate, officialSite, referralCommittee, stageBar, stageLabel, whereLabel, type SummaryLanguage } from "@sidebar/core";
 import { Badge, chromeStorageConsent, decideSummary, useOptimisticSave } from "@sidebar/ui";
 import type { CardResult } from "./pipeline";
+import { StateCard } from "./StateCard";
 
 
 // Card summary: on the device when it can; in the cloud only if the reader chose "always" for public
 // summaries (the consent card lives on the Details page, so the card keeps one primary action).
-function useCardSummary(text: string | null, label: string, language: SummaryLanguage): { text: string; where: "on-device" | "cloud" } | null {
+// `onSettled` runs once the request finishes either way, so the panel can re-read the ledger rows it wrote.
+function useCardSummary(text: string | null, label: string, language: SummaryLanguage, onSettled?: () => void): { text: string; where: "on-device" | "cloud" } | null {
   const [summary, setSummary] = useState<{ text: string; where: "on-device" | "cloud" } | null>(null);
+  const settled = useRef(onSettled);
+  settled.current = onSettled;
   useEffect(() => {
     if (!text) return;
     let live = true;
@@ -29,6 +33,7 @@ function useCardSummary(text: string | null, label: string, language: SummaryLan
         // Too long, or the on-device model is not ready: show no AI text rather than anything else.
         if (!(error instanceof TooLongError || error instanceof OnDeviceUnavailableError)) console.error("Card summary failed", error);
       }
+      settled.current?.(); // also after unmount: the request ran and wrote its ledger row, so the footer must hear about it
     })();
     return () => {
       live = false;
@@ -37,9 +42,14 @@ function useCardSummary(text: string | null, label: string, language: SummaryLan
   return summary;
 }
 
-export function BillCard({ result, saved, onSave }: { result: Extract<CardResult, { kind: "card" }>; saved: boolean; onSave: () => Promise<void> }) {
+export function BillCard({ result, saved, onSave, onSummarySettled }: {
+  result: Extract<CardResult, { kind: "card" }>;
+  saved: boolean;
+  onSave: () => Promise<void>;
+  onSummarySettled?: () => void;
+}) {
   const { record, stage, assumed } = result;
-  const summary = useCardSummary(record.summaryText, record.displayNumber, result.language);
+  const summary = useCardSummary(record.summaryText, record.displayNumber, result.language, onSummarySettled);
   const save = useOptimisticSave(onSave, saved);
   const committee = referralCommittee(record.actions);
   const [copied, setCopied] = useState<string | null>(null);
@@ -51,90 +61,86 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
       setCopied("Could not copy. Try again.");
     }
   };
+  const bar = stageBar(record, stage);
+  const linkClass = "min-h-11 px-0 text-xs font-normal text-[#1F4FD8] underline";
   return (
-    <Card>
-      <Card.Header>
-        <div className="flex items-baseline justify-between gap-2">
-          <Card.Title className="text-xl font-semibold">{record.displayNumber}</Card.Title>
-          <span className="text-xs text-[#475467]">{whereLabel(record)}</span>
+    <Card className="gap-3 rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-none">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+        <h2 className="font-display text-xl font-semibold text-[#101828]">{record.displayNumber}</h2>
+        <span className="text-xs text-[#475467]">{whereLabel(record)}</span>
+      </div>
+      <p className="text-[15px] font-semibold leading-[1.35] text-[#101828]">{record.shortTitle ?? record.title}</p>
+      <div role="img" aria-label={bar.label} className="flex gap-1">
+        {Array.from({ length: bar.total }, (_, i) => (
+          <span key={i} className={`h-1.5 flex-1 rounded-[3px] ${i < bar.filled ? "bg-[#1F4FD8]" : "bg-[#D0D5DD]"}`} />
+        ))}
+      </div>
+      <dl className="grid grid-cols-2 gap-2.5 text-[13px] text-[#101828]">
+        <div>
+          <dt className="text-xs text-[#475467]">Stage</dt>
+          <dd className="font-medium">{stageLabel(record, stage)}{record.sessionEnded && stage.outcome === null ? " · Session ended" : ""}</dd>
         </div>
-        <Card.Description className="text-[15px] font-semibold text-[#101828]">{record.shortTitle ?? record.title}</Card.Description>
-      </Card.Header>
-      <Card.Content className="flex flex-col gap-3">
-        <dl className="grid grid-cols-2 gap-2.5 text-[13px]">
-          <div>
-            <dt className="text-xs text-[#475467]">Stage</dt>
-            <dd className="font-medium">{stageLabel(record, stage)}{record.sessionEnded && stage.outcome === null ? " · Session ended" : ""}</dd>
-          </div>
-          <div>
-            <dt className="text-xs text-[#475467]">Last action</dt>
-            <dd className="font-medium">{record.latestAction ? longDate(record.latestAction.date) : "Not listed"}</dd>
-            {record.latestAction && <dd className="text-[13px] font-normal text-[#344054]">{record.latestAction.text}</dd>}
-          </div>
-          {committee && (
-            <div className="col-span-2">
-              <dt className="text-xs text-[#475467]">Referred to</dt>
-              <dd className="font-medium">{committee}</dd>
-            </div>
-          )}
-          <div className="col-span-2">
-            <dt className="text-xs text-[#475467]">Sponsor</dt>
-            <dd className="font-medium">
-              {record.sponsor ? [record.sponsor.name, record.sponsor.party, record.sponsor.state].filter(Boolean).join(", ") : "Not listed in the official record"}
-            </dd>
-          </div>
+        <div>
+          <dt className="text-xs text-[#475467]">Last action</dt>
+          <dd className="font-medium">{record.latestAction ? longDate(record.latestAction.date) : "Not listed"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-[#475467]">Sponsor</dt>
+          <dd className="font-medium">{record.sponsor?.name ?? "Not listed"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-[#475467]">Cosponsors</dt>
+          <dd className="font-medium">{record.cosponsorCount ?? "Not listed"}</dd>
+        </div>
+      </dl>
+      {record.latestAction && <p className="text-[13px] text-[#344054]">{record.latestAction.text}</p>}
+      {committee && (
+        <dl>
+          <dt className="text-xs text-[#475467]">Referred to</dt>
+          <dd className="text-[13px] font-medium text-[#101828]">{committee}</dd>
         </dl>
-        {result.quote && (
-          <figure className="flex flex-col gap-1">
-            <figcaption className="text-xs text-[#475467]">Found in this story</figcaption>
-            <blockquote className="border-l-2 border-[#D0D5DD] pl-3 text-[13px] text-[#344054]">{result.quote}</blockquote>
-          </figure>
-        )}
-        {summary && (
-          <div className="flex flex-col gap-1.5">
-            <p className="text-sm leading-relaxed text-[#344054]">{summary.text}</p>
-            <Badge kind={summary.where === "cloud" ? "cloud" : "on-device"} />
-          </div>
-        )}
-        {assumed && <p className="text-xs text-[#475467]">Sidebar matched this bill by the story’s date. Check the official record.</p>}
-      </Card.Content>
-      <Card.Footer className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-x-4">
-          <Badge kind="lookup" />
-          <span className="flex gap-4">
-            <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL(`bill.html?id=${encodeURIComponent(record.billId)}`) })} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">
-              Details
-            </button>
-            <a href={record.officialUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-[#1F4FD8] underline">
-              Official record
-            </a>
-            <button type="button" onClick={() => void copy()} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">
-              Copy context
-            </button>
-          </span>
-        </div>
-        {copied && <p role="status" className="text-xs text-[#475467]">{copied}</p>}
-        <Button className="min-h-11 w-full" isDisabled={save.state === "saved"} onPress={() => void save.save()}>
+      )}
+      {result.quote && (
+        <figure className="flex flex-col gap-1">
+          <figcaption className="text-xs text-[#475467]">Found in this story</figcaption>
+          <blockquote className="border-l-2 border-[#D0D5DD] pl-3 text-[13px] text-[#344054]">{result.quote}</blockquote>
+        </figure>
+      )}
+      {summary && <p className="text-sm leading-normal text-[#344054]">{summary.text}</p>}
+      {assumed && <p className="text-xs text-[#475467]">Sidebar matched this bill by the story’s date. Check the official record.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <Badge kind={summary ? (summary.where === "cloud" ? "cloud" : "on-device") : "lookup"} />
+        <span className="flex flex-wrap gap-x-4">
+          <Button variant="ghost" className={linkClass} onPress={() => void copy()}>
+            Copy context
+          </Button>
+          <a href={record.officialUrl} target="_blank" rel="noreferrer" className={`${linkClass} inline-flex items-center`}>
+            Official record
+          </a>
+        </span>
+      </div>
+      {copied && <p role="status" className="text-xs text-[#475467]">{copied}</p>}
+      <div className="flex gap-2">
+        <Button variant="primary" className="h-11 min-h-11 flex-1 rounded-lg text-sm font-semibold" isDisabled={save.state === "saved"} onPress={() => void save.save()}>
           {save.state === "saved" ? "Saved" : "Save to docket"}
         </Button>
-        {save.message && <p role="status" className="text-xs text-[#475467]">{save.message}</p>}
-      </Card.Footer>
+        <Button variant="ghost" className="h-11 min-h-11 px-3 text-sm font-medium text-[#1F4FD8] underline" onPress={() => void chrome.tabs.create({ url: chrome.runtime.getURL(`bill.html?id=${encodeURIComponent(record.billId)}`) })}>
+          Details
+        </Button>
+      </div>
+      {save.message && <p role="status" className="text-xs text-[#475467]">{save.message}</p>}
     </Card>
   );
 }
 
-export function LookupErrorCard({ label, onRetry }: { label: string; onRetry: () => void }) {
+export function LookupErrorCard({ billId, label, onRetry }: { billId: string; label: string; onRetry: () => void }) {
+  const site = officialSite(billId);
   return (
-    <Card>
-      <Card.Header>
-        <Card.Title>{label}</Card.Title>
-        <Card.Description>Could not reach the official record. Your article was not sent anywhere.</Card.Description>
-      </Card.Header>
-      <Card.Footer>
-        <button type="button" onClick={onRetry} className="min-h-11 rounded-lg border border-[#D0D5DD] px-4 text-sm font-semibold">
-          Retry
-        </button>
-      </Card.Footer>
-    </Card>
+    <StateCard
+      title="Could not reach the official record"
+      body={`Sidebar found ${label} in this story, but ${site?.source ?? "the official record"} did not respond. Your article was not sent anywhere.`}
+      primary={{ label: "Retry", onPress: onRetry }}
+      secondary={site ? { label: `Open ${site.siteName}`, href: site.url } : undefined}
+    />
   );
 }

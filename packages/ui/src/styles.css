@@ -1,5 +1,24 @@
+/* Bundled fonts (no font-host requests; every outbound request is ledgered). */
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/space-grotesk/500.css";
+@import "@fontsource/space-grotesk/600.css";
 @import "tailwindcss";
 @import "@heroui/styles";
+
+/* HeroUI's default accent is a pale blue; every mockup primary button is this blue with white text. */
+@layer theme {
+  :root {
+    --accent: #1F4FD8;
+    --accent-foreground: #FFFFFF;
+  }
+}
+
+@theme {
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-display: "Space Grotesk", sans-serif;
+}
 /* Scan the shared UI package and both apps for class names. */
 @source "../../../packages/ui/src";
 @source "../../../apps";
@@ -11,4 +30,9 @@
   .skeleton::after {
     animation: none !important;
   }
+}
+
+/* Chrome injects `body { font-family: system-ui }` into extension pages; it beats the html rule, so set it here. */
+body {
+  font-family: var(--font-sans);
 }

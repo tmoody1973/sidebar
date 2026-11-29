@@ -1,17 +1,17 @@
-import { longDate, type BillRecord, type StageResult } from "@sidebar/core";
+import { longDate, stageNames, type BillRecord, type StageResult } from "@sidebar/core";
 
+
+const EXPLAINERS = [
+  (_first: string) => "A member files the bill and it gets a number.",
+  (_first: string) => "A committee studies it and votes to send it on.",
+  (first: string) => `The full ${first} debates and votes.`,
+  (_first: string) => "The other chamber repeats the process.",
+  (_first: string) => "Signed into law or vetoed.",
+];
 
 function stages(r: BillRecord): { name: string; what: string }[] {
   const first = r.originChamber ?? (r.jurisdiction === "us" ? "House" : "Assembly");
-  const second = r.jurisdiction === "us" ? (first === "Senate" ? "House" : "Senate") : first === "Senate" ? "Assembly" : "Senate";
-  const signer = r.jurisdiction === "us" ? "President" : "Governor";
-  return [
-    { name: "Introduced", what: "A member files the bill and it gets a number." },
-    { name: "Committee", what: "A committee studies it and votes to send it on." },
-    { name: `${first} vote`, what: `The full ${first} debates and votes.` },
-    { name: second, what: "The other chamber repeats the process." },
-    { name: signer, what: "Signed into law or vetoed." },
-  ];
+  return stageNames(r).map((name, i) => ({ name, what: EXPLAINERS[i]!(first) }));
 }
 
 // Five stages, completed ones filled. Text carries the meaning; the bar only repeats it.

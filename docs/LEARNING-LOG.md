@@ -76,3 +76,19 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 - **Now believe:** Batch questions only where a wrong answer cannot reach the reader by itself. The last check before a card stays one bill per question, even though a five-bill story then takes about 25 seconds, and every speed-up gets the full test set before it ships.
 
 **In my words:**
+
+## 2026-11-29 — Chrome quietly replaced our font inside the extension
+
+- **Expected:** Bundling the design's typefaces and naming them in the stylesheet would make the panel use them, as it does on the website.
+- **Happened:** Headings changed; body text stayed in the computer's system font. Chrome adds its own small stylesheet to every extension page, setting the body's font, and that beat our setting, which sat one level higher on the page. Every automated test passed, because tests do not run inside a real extension page. Only measuring the live panel showed it.
+- **Now believe:** An extension page is not a web page with a different address. Anything visual gets checked in the real panel, by reading what the browser actually computed, before it is called done.
+
+**In my words:**
+
+## 2026-11-29 — The design's words promised something the code did not do
+
+- **Expected:** Copying the designs' wording exactly was the safe part of matching a screen.
+- **Happened:** The offline card says "Status lookups will run when you reconnect." We copied the sentence; nothing in the panel listened for the network coming back, so it stayed on "You are offline" for good. In the same pass, the footer said "topic keywords only" while the search was also sending lawmaker ID numbers. Both were found by doing what the words said in a real browser and watching.
+- **Now believe:** Every sentence on a screen is a claim to test, not decoration. For each one that describes behaviour or what was sent, perform it and compare. Where the words and the product disagree, change the product to match, or change the words to stay true.
+
+**In my words:**

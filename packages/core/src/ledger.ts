@@ -54,9 +54,12 @@ export function createLedger(store: LedgerStore) {
   // Appends run one after another so parallel lookups never overwrite each other's rows (rule 5).
   // ponytail: serialises within one page; two extension pages appending in the same instant can still race.
   let queue: Promise<unknown> = Promise.resolve();
+  // Ids of the rows this instance wrote, so a page can tell its own rows from other Sidebar pages' (the store is shared).
+  const written = new Set<string>();
   return {
     append(row: Omit<LedgerRow, "id" | "at">): Promise<LedgerRow> {
       const full: LedgerRow = { ...row, id: crypto.randomUUID(), at: Date.now() };
+      written.add(full.id);
       const next = queue.then(async () => {
         const rows = await store.read();
         await store.write([full, ...rows].slice(0, MAX_ROWS));
@@ -66,6 +69,10 @@ export function createLedger(store: LedgerStore) {
       return next;
     },
     list: (): Promise<LedgerRow[]> => store.read(),
+    // Stored rows this instance appended (same order as list()); rows dropped by MAX_ROWS are absent.
+    async mine(): Promise<LedgerRow[]> {
+      return (await store.read()).filter((r) => written.has(r.id));
+    },
     async totals(): Promise<{ onDevice: number; cloud: number; lookups: number; articleTextSent: number }> {
       const rows = await store.read();
       const count = (where: Where) => rows.filter((r) => r.where === where).length;

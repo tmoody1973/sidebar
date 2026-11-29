@@ -7,13 +7,15 @@
     "./styles.css": "./src/styles.css"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/space-grotesk": "^5.3.0",
     "@heroui/react": "3.2.8",
     "@heroui/styles": "3.2.8",
     "@sidebar/ai": "workspace:*",
     "@sidebar/core": "workspace:*",
+    "firebase": "13.4.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "firebase": "13.4.0"
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",

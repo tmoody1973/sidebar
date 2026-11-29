@@ -22,10 +22,11 @@ export interface RelatedPick {
   reason: string;
   votes: Votes;
 }
+export type Jurisdiction = "us" | "wi" | null;
 export type RelatedResult =
-  | { state: "related"; picks: RelatedPick[]; judged: number }
+  | { state: "related"; picks: RelatedPick[]; judged: number; keywords: string[]; jurisdiction: Jurisdiction }
   // not-searched: other state, unclear or no topics (nothing sent); nothing-found: no bill worth judging; none-matched: judged, all different
-  | { state: "none"; reason: "not-searched" | "nothing-found" | "none-matched"; judged: number }
+  | { state: "none"; reason: "not-searched" | "nothing-found" | "none-matched"; judged: number; keywords: string[]; jurisdiction: Jurisdiction }
   | { state: "error" };
 
 const MAX_JUDGED = 4; // all judged together: 2-3 on-device asks in total, about 1.5 s each
@@ -47,7 +48,7 @@ export async function findRelated(page: Pick<Page, "title" | "text">, deps: Rela
   const lastNames = issues.lawmakers.map((l) => l.name.trim().split(/\s+/).at(-1)!.toLowerCase()).filter((n) => n.length >= 2);
   const keywords = issues.topics.filter((t) => !t.toLowerCase().split(/[\s'’-]+/).some((w) => lastNames.includes(w)));
   // Another state or no clear answer: nothing to search, and nothing is sent.
-  if (!jurisdiction || keywords.length === 0) return { state: "none", reason: "not-searched", judged: 0 };
+  if (!jurisdiction || keywords.length === 0) return { state: "none", reason: "not-searched", judged: 0, keywords, jurisdiction };
 
   const memberIds =
     jurisdiction === "us"
@@ -84,8 +85,8 @@ export async function findRelated(page: Pick<Page, "title" | "text">, deps: Rela
   const strength = (p: RelatedPick) => p.votes.agree / p.votes.asked;
   picks.sort((a, b) => (a.match !== b.match ? (a.match === "same policy" ? -1 : 1) : strength(b) - strength(a) || b.score - a.score));
   const judged = shortlist.length;
-  if (judged === 0) return { state: "none", reason: "nothing-found", judged };
+  if (judged === 0) return { state: "none", reason: "nothing-found", judged, keywords, jurisdiction };
   return picks.length > 0
-    ? { state: "related", judged, picks: picks.slice(0, MAX_SHOWN).map(({ score: _score, ...p }) => p) }
-    : { state: "none", reason: "none-matched", judged };
+    ? { state: "related", judged, keywords, jurisdiction, picks: picks.slice(0, MAX_SHOWN).map(({ score: _score, ...p }) => p) }
+    : { state: "none", reason: "none-matched", judged, keywords, jurisdiction };
 }

@@ -67,6 +67,28 @@ describe("createLedger", () => {
   });
 });
 
+describe("createLedger mine()", () => {
+  const row = (task: string) => ({ task, where: "lookup" as const, door: "none" as const, sent: task });
+  it("returns only the rows this instance wrote, while list() returns all", async () => {
+    const store = memoryStore();
+    const a = createLedger(store);
+    const b = createLedger(store);
+    await a.append(row("a1"));
+    await b.append(row("b1"));
+    await a.append(row("a2"));
+    expect((await a.mine()).map((r) => r.task)).toEqual(["a2", "a1"]);
+    expect((await b.mine()).map((r) => r.task)).toEqual(["b1"]);
+    expect(await a.list()).toHaveLength(3);
+  });
+
+  it("omits rows that were cleared from the store", async () => {
+    const l = createLedger(memoryStore());
+    await l.append(row("x"));
+    await l.clear();
+    expect(await l.mine()).toEqual([]);
+  });
+});
+
 describe("fromInferenceSource", () => {
   it("maps the SDK values", () => {
     expect(fromInferenceSource("on_device")).toBe("on-device");
