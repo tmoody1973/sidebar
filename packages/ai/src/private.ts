@@ -4,6 +4,7 @@
 import { getGenerativeModel, InferenceMode, Schema, type AI, type GenerativeModel } from "firebase/ai";
 import { TEXT_IO } from "./guard";
 import { runOnDevice } from "./run";
+import { plainSchema } from "./schema";
 import { getState } from "./state";
 import type { Votes } from "@sidebar/core";
 
@@ -25,7 +26,8 @@ let aiRef: AI | null = null;
 function onDeviceModel(ai: AI, responseConstraint: unknown): GenerativeModel {
   return getGenerativeModel(ai, {
     mode: InferenceMode.ONLY_ON_DEVICE,
-    onDeviceParams: { createOptions: TEXT_IO, promptOptions: { responseConstraint } },
+    // plainSchema: Chrome must not see the SDK's "nullable" fields (see schema.ts).
+    onDeviceParams: { createOptions: TEXT_IO, promptOptions: { responseConstraint: plainSchema(responseConstraint) } },
   } as Parameters<typeof getGenerativeModel>[1]);
 }
 

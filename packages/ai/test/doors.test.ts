@@ -39,6 +39,13 @@ describe("private door", () => {
     expect(row).toMatchObject({ where: "on-device", door: "private", sent: "Nothing" });
   });
 
+  it("hands Chrome an answer format with no 'nullable' (it changed answers, 2026-11-29)", async () => {
+    respond(JSON.stringify({ ref1: { isBill: true, jurisdiction: "US" } }));
+    await ai.checkCandidates({ items: [{ raw: "H.R. 2", snippet: "x" }] });
+    const params = (getGenerativeModel.mock.calls.at(-1) as unknown[])[1] as { onDeviceParams: { promptOptions: { responseConstraint: unknown } } };
+    expect(JSON.stringify(params.onDeviceParams.promptOptions.responseConstraint)).not.toContain("nullable");
+  });
+
   it("checkCandidates makes only a garbled reference 'not a bill'", async () => {
     respond(JSON.stringify({ ref1: { isBill: true, jurisdiction: "Wisconsin", congressOrSession: 2025 }, ref2: { isBill: "yes" } }));
     expect(await ai.checkCandidates({ items: [{ raw: "AB 1", snippet: "a" }, { raw: "AB 2", snippet: "b" }] })).toEqual([
