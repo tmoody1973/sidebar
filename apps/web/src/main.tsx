@@ -2,14 +2,22 @@ import "@sidebar/ui/styles.css";
 import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, type User } from "firebase/auth";
-import { summarizeOfficial } from "@sidebar/ai";
+import { cloudReason, getModelStatus, summarizeOfficial, summarizeOfficialHybrid } from "@sidebar/ai";
 import type { BillRecord } from "@sidebar/core";
-import { BillPage, DocketPage, LedgerPage, listDocket, markSeen } from "@sidebar/ui";
+import { BillPage, DocketPage, LedgerPage, listDocket, localStorageConsent, markSeen, type CloudOption } from "@sidebar/ui";
 import { consumePass, hasGoogle, linkGoogleMessage } from "./auth";
 import { auth, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
 
 const path = location.pathname;
 const billMatch = /^\/bill\/([a-z0-9-]+)$/.exec(path);
+
+// Hybrid step: on browsers without Gemini Nano (or summaries too long for it), the public official summary
+// may go to the cloud after the reader's consent. App Check (reCAPTCHA Enterprise) is set up in ./firebase.
+const cloud: CloudOption = {
+  reason: async (textLength) => cloudReason({ textLength, modelStatus: await getModelStatus() }),
+  hybrid: summarizeOfficialHybrid,
+  consent: localStorageConsent(),
+};
 
 function Nav({ user, message, onGoogle }: { user: User | null; message: string | null; onGoogle: () => void }) {
   const link = (href: string, label: string) => (
@@ -79,7 +87,7 @@ function App() {
       {!ready ? (
         <p className="mx-auto max-w-5xl px-6 py-8 text-sm text-[#344054]">Signing in…</p>
       ) : billMatch ? (
-        <BillPage billId={billMatch[1]!} lookupBill={lookupBill} summarize={summarizeOfficial} onLoaded={onLoaded} docketHref="/" />
+        <BillPage billId={billMatch[1]!} lookupBill={lookupBill} summarize={summarizeOfficial} cloud={cloud} onLoaded={onLoaded} docketHref="/" />
       ) : path === "/ledger" ? (
         <LedgerPage ledger={ledger} note="Activity from the Chrome extension is shown inside the extension." />
       ) : (

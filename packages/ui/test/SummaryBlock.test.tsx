@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OnDeviceUnavailableError, TooLongError } from "@sidebar/ai";
 import { SummaryBlock } from "../src/bill/SummaryBlock";
@@ -38,4 +38,62 @@ describe("SummaryBlock", () => {
     expect(screen.queryByText("On-device")).toBeNull();
     expect(screen.queryByText(/too long/)).toBeNull();
   });
+
+  describe("cloud with consent (hybrid)", () => {
+    const memoryConsent = (start: "ask" | "always" | "never") => {
+      let v = start;
+      return { get: vi.fn(async () => v), set: vi.fn(async (c: typeof v) => void (v = c)) };
+    };
+    const cloud = (over: Record<string, unknown> = {}) => ({
+      reason: vi.fn(async () => "too-long" as const),
+      hybrid: vi.fn(async () => ({ text: "Cuts taxes and changes Medicaid.", where: "cloud" as const })),
+      consent: memoryConsent("ask"),
+      ...over,
+    });
+
+    it("asks before sending anything, naming what would be sent", async () => {
+      const c = cloud();
+      render(<SummaryBlock text="x".repeat(30) officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
+      expect(await screen.findByText("Summarize in the cloud?")).toBeTruthy();
+      expect(screen.getByText(/the public official summary of H\.R\. 1 — not the article you are reading —/)).toBeTruthy();
+      expect(screen.getByText(/too long for your device/)).toBeTruthy();
+      expect(c.hybrid).not.toHaveBeenCalled();
+    });
+
+    it("summarizes in the cloud after consent, shows the Cloud badge, and remembers when asked to", async () => {
+      const c = cloud();
+      render(<SummaryBlock text="x".repeat(30) officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Remember my choice" }));
+      fireEvent.click(screen.getByRole("button", { name: "Summarize in the cloud" }));
+      expect(await screen.findByText("Cuts taxes and changes Medicaid.")).toBeTruthy();
+      expect(screen.getByText("Cloud")).toBeTruthy();
+      expect(c.hybrid).toHaveBeenCalledWith({ text: "x".repeat(30), length: "page", label: "H.R. 1" });
+      expect(c.consent.set).toHaveBeenCalledWith("always");
+    });
+
+    it("keeps everything on the device when the reader says so, and sends nothing", async () => {
+      const c = cloud();
+      render(<SummaryBlock text="x".repeat(30) officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Keep everything on this device" }));
+      expect(c.consent.set).toHaveBeenCalledWith("never");
+      expect(c.hybrid).not.toHaveBeenCalled();
+      expect(await screen.findByText("This bill's official summary is too long to summarize on your device.")).toBeTruthy();
+    });
+
+    it("goes straight to the cloud when the reader chose always, and never asks", async () => {
+      const c = cloud({ consent: memoryConsent("always"), reason: vi.fn(async () => "no-model" as const) });
+      render(<SummaryBlock text="x" officialUrl={URL} summarize={vi.fn()} label="AB 840" cloud={c} />);
+      expect(await screen.findByText("Cuts taxes and changes Medicaid.")).toBeTruthy();
+      expect(screen.queryByText("Summarize in the cloud?")).toBeNull();
+    });
+
+    it("uses the device path when it can, without asking", async () => {
+      const summarize = vi.fn(async () => ({ text: "On device.", where: "on-device" as const }));
+      const c = cloud({ reason: vi.fn(async () => null) });
+      render(<SummaryBlock text="x" officialUrl={URL} summarize={summarize} label="S. 5" cloud={c} />);
+      expect(await screen.findByText("On device.")).toBeTruthy();
+      expect(c.hybrid).not.toHaveBeenCalled();
+    });
+  });
 });
+

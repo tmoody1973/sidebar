@@ -1,32 +1,44 @@
 import { useEffect, useState } from "react";
 import { Button, Card } from "@heroui/react";
-import { OnDeviceUnavailableError, summarizeOfficial, TooLongError } from "@sidebar/ai";
+import { cloudReason, getModelStatus, OnDeviceUnavailableError, summarizeOfficial, summarizeOfficialHybrid, TooLongError } from "@sidebar/ai";
 import { longDate, stageLabel, whereLabel } from "@sidebar/core";
-import { Badge, useOptimisticSave } from "@sidebar/ui";
+import { Badge, chromeStorageConsent, decideSummary, useOptimisticSave } from "@sidebar/ui";
 import type { CardResult } from "./pipeline";
 
 
-function useCardSummary(text: string | null): string | null {
-  const [summary, setSummary] = useState<string | null>(null);
+// Card summary: on the device when it can; in the cloud only if the reader chose "always" for public
+// summaries (the consent card lives on the Details page, so the card keeps one primary action).
+function useCardSummary(text: string | null, label: string): { text: string; where: "on-device" | "cloud" } | null {
+  const [summary, setSummary] = useState<{ text: string; where: "on-device" | "cloud" } | null>(null);
   useEffect(() => {
     if (!text) return;
     let live = true;
-    summarizeOfficial({ text, length: "card" })
-      .then((r) => live && setSummary(r.text))
-      .catch((error: unknown) => {
+    void (async () => {
+      try {
+        const reason = cloudReason({ textLength: text.length, modelStatus: await getModelStatus() });
+        const decision = decideSummary({ reason, consent: await chromeStorageConsent().get() });
+        if (decision === "device") {
+          const r = await summarizeOfficial({ text, length: "card" });
+          if (live) setSummary(r);
+        } else if (decision === "cloud") {
+          const r = await summarizeOfficialHybrid({ text, length: "card", label });
+          if (live) setSummary(r);
+        }
+      } catch (error) {
         // Too long, or the on-device model is not ready: show no AI text rather than anything else.
         if (!(error instanceof TooLongError || error instanceof OnDeviceUnavailableError)) console.error("Card summary failed", error);
-      });
+      }
+    })();
     return () => {
       live = false;
     };
-  }, [text]);
+  }, [text, label]);
   return summary;
 }
 
 export function BillCard({ result, saved, onSave }: { result: Extract<CardResult, { kind: "card" }>; saved: boolean; onSave: () => Promise<void> }) {
   const { record, stage, assumed } = result;
-  const summary = useCardSummary(record.summaryText);
+  const summary = useCardSummary(record.summaryText, record.displayNumber);
   const save = useOptimisticSave(onSave, saved);
   return (
     <Card>
@@ -56,8 +68,8 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
         </dl>
         {summary && (
           <div className="flex flex-col gap-1.5">
-            <p className="text-sm leading-relaxed text-[#344054]">{summary}</p>
-            <Badge kind="on-device" />
+            <p className="text-sm leading-relaxed text-[#344054]">{summary.text}</p>
+            <Badge kind={summary.where === "cloud" ? "cloud" : "on-device"} />
           </div>
         )}
         {assumed && <p className="text-xs text-[#475467]">The story did not say which Congress or session; Sidebar matched it by date. Check the official record.</p>}

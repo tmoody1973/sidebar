@@ -1,12 +1,25 @@
 import "@sidebar/ui/styles.css";
 import { StrictMode, useCallback } from "react";
 import { createRoot } from "react-dom/client";
-import { summarizeOfficial } from "@sidebar/ai";
+import { cloudReason, getModelStatus, summarizeOfficial, summarizeOfficialHybrid } from "@sidebar/ai";
 import type { BillRecord } from "@sidebar/core";
-import { BillPage, markSeen } from "@sidebar/ui";
+import { BillPage, chromeStorageConsent, markSeen, type CloudOption } from "@sidebar/ui";
 import { db, ensureSignedIn, lookupBill, startFirebase } from "../firebase";
 
 const billId = new URLSearchParams(location.search).get("id") ?? "";
+
+// Hybrid step: the public official summary may go to the cloud, only after the reader's consent.
+const cloud: CloudOption = {
+  reason: async (textLength) => {
+    await startFirebase();
+    return cloudReason({ textLength, modelStatus: await getModelStatus() });
+  },
+  hybrid: async (input) => {
+    await startFirebase();
+    return summarizeOfficialHybrid(input);
+  },
+  consent: chromeStorageConsent(),
+};
 
 function Page() {
   const summarize = useCallback(async (input: { text: string; length: "page" }) => {
@@ -23,7 +36,7 @@ function Page() {
     }
   }, []);
 
-  return <BillPage billId={billId} lookupBill={lookupBill} summarize={summarize} onLoaded={onLoaded} docketHref="docket.html" />;
+  return <BillPage billId={billId} lookupBill={lookupBill} summarize={summarize} cloud={cloud} onLoaded={onLoaded} docketHref="docket.html" />;
 }
 
 const root = document.getElementById("root");

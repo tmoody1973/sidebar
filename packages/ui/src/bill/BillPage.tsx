@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Skeleton } from "@heroui/react";
 import { stageFromRecord, stageLabel, whereLabel, type BillRecord } from "@sidebar/core";
-import { SummaryBlock } from "./SummaryBlock";
+import { SummaryBlock, type CloudOption } from "./SummaryBlock";
 import { Timeline } from "./Timeline";
 
 type Summarize = Parameters<typeof SummaryBlock>[0]["summarize"];
@@ -11,11 +11,13 @@ export interface BillPageProps {
   billId: string;
   lookupBill(billId: string): Promise<BillRecord>;
   summarize: Summarize;
+  /** Hybrid step of the summary ladder: cloud summary of the public official summary, after consent. */
+  cloud?: CloudOption;
   onLoaded?(record: BillRecord): void;
   docketHref: string;
 }
 
-export function BillPage({ billId, lookupBill, summarize, onLoaded, docketHref }: BillPageProps) {
+export function BillPage({ billId, lookupBill, summarize, cloud, onLoaded, docketHref }: BillPageProps) {
   const [view, setView] = useState<View>({ kind: "loading" });
 
   const load = useCallback(async () => {
@@ -49,12 +51,12 @@ export function BillPage({ billId, lookupBill, summarize, onLoaded, docketHref }
           <button type="button" onClick={() => void load()} className="min-h-11 self-start rounded-lg border border-[#D0D5DD] px-4 text-sm font-semibold">Retry</button>
         </section>
       )}
-      {view.kind === "ready" && <Ready record={view.record} summarize={summarize} />}
+      {view.kind === "ready" && <Ready record={view.record} summarize={summarize} cloud={cloud} />}
     </main>
   );
 }
 
-function Ready({ record, summarize }: { record: BillRecord; summarize: Summarize }) {
+function Ready({ record, summarize, cloud }: { record: BillRecord; summarize: Summarize; cloud?: CloudOption }) {
   const stage = stageFromRecord(record);
   const sponsor = record.sponsor;
   return (
@@ -76,7 +78,7 @@ function Ready({ record, summarize }: { record: BillRecord; summarize: Summarize
         </a>
       </header>
       <Timeline record={record} stage={stage} />
-      <SummaryBlock text={record.summaryText} officialUrl={record.officialUrl} summarize={summarize} />
+      <SummaryBlock text={record.summaryText} officialUrl={record.officialUrl} summarize={summarize} label={record.displayNumber} cloud={cloud} />
       <p className="text-xs text-[#475467]">Facts on this page come from {record.source === "congress.gov" ? "Congress.gov" : "Open States, which gathers the Wisconsin Legislature's records"}. Check the official text.</p>
     </>
   );
