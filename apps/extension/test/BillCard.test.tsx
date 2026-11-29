@@ -113,6 +113,18 @@ describe("BillCard", () => {
     unmount();
   });
 
+  it("shows one On-device badge and no Lookup badge when a summary is present", async () => {
+    const ai = await import("@sidebar/ai");
+    vi.mocked(ai.getModelStatus).mockResolvedValue("available" as never);
+    vi.mocked(ai.cloudReason).mockReturnValue(null as never);
+    vi.mocked(ai.summarizeOfficial).mockResolvedValue({ text: "A short plain summary.", where: "on-device" } as never);
+    (globalThis as Record<string, unknown>).chrome = { ...(globalThis as { chrome: object }).chrome, storage: { local: { get: async () => ({}) } } };
+    show({ ...hr1(), summaryText: "Official summary text." });
+    expect(await screen.findByText("A short plain summary.")).toBeTruthy();
+    expect(screen.getByText("On-device")).toBeTruthy();
+    expect(screen.queryByText("Lookup")).toBeNull();
+  });
+
   it("puts Save to docket and Details in one row, with Copy context and Official record present", () => {
     show(hr1());
     const save = screen.getByRole("button", { name: "Save to docket" });
