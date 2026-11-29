@@ -5,7 +5,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { onCall } from "firebase-functions/https";
 import { defineSecret } from "firebase-functions/params";
 import type { BillRecord } from "@sidebar/core";
-import { lookupBillHandler } from "./lookupBill";
+import { lookupBillHandler, createTtlCache } from "./lookupBill";
 import { createRateLimiter } from "./rateLimit";
 import { mintSignInPassHandler } from "./mintSignInPass";
 import { searchRelatedHandler, type RelatedBill } from "./searchRelated";
@@ -22,6 +22,9 @@ const OPENSTATES_API_KEY = defineSecret("OPENSTATES_API_KEY");
 const perAccount = createRateLimiter(60, 3_600_000);
 const perInstance = createRateLimiter(600, 3_600_000);
 
+// Wisconsin's session list, shared by every lookup on this instance for a day (it changes once per session).
+const wiSessions = createTtlCache<unknown>(24 * 3_600_000);
+
 export const lookupBill = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API_KEY], maxInstances: 5 }, (request) =>
   lookupBillHandler(request.data, request.auth?.uid, {
     keys: { congress: CONGRESS_API_KEY.value(), openStates: OPENSTATES_API_KEY.value() },
@@ -29,6 +32,7 @@ export const lookupBill = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API_KE
     fetchText: realFetchText,
     now: () => new Date(),
     allowFetch: (uid) => perAccount.allow(uid, Date.now()) && perInstance.allow("all", Date.now()),
+    wiSessions,
     cache: {
       get: async (billId) => ((await getFirestore().doc(`bills/${billId}`).get()).data() as BillRecord | undefined) ?? null,
       set: async (billId, record) => void (await getFirestore().doc(`bills/${billId}`).set(record)),

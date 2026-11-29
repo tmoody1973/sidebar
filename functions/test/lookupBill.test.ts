@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { lookupBillHandler, type LookupDeps } from "../src/lookupBill";
+import { createTtlCache, lookupBillHandler, type LookupDeps } from "../src/lookupBill";
 import { fixture, fixtureText } from "../../packages/core/test/load";
 
 const KEYS = { congress: "CONGRESS-KEY-123", openStates: "OPENSTATES-KEY-456" };
@@ -25,6 +25,7 @@ function deps(over: Partial<LookupDeps> = {}): LookupDeps & { store: Map<string,
       return { status: 404, body: {} };
     }),
     fetchText: vi.fn(async () => fixtureText("wi-ab840-text.html")),
+    wiSessions: (load) => load(),
     ...over,
   };
 }
@@ -125,6 +126,36 @@ describe("lookupBillHandler", () => {
     const error = (await call(d, "us-119-hr-1").catch((e: unknown) => e)) as Error;
     expect(String(error.message)).not.toContain(KEYS.congress);
     expect(JSON.stringify(error)).not.toContain(KEYS.congress);
+  });
+});
+
+describe("Wisconsin session list: fetched once per day, not once per bill", () => {
+  it("two Wisconsin lookups ask Open States for the session list once", async () => {
+    const d = deps({ cache: { get: async () => null, set: async () => {} }, wiSessions: createTtlCache(24 * 3_600_000, () => NOW.getTime()) });
+    await call(d, "wi-2025-ab-50");
+    await call(d, "wi-2025-ab-50");
+    const sessionCalls = vi.mocked(d.fetchJson).mock.calls.filter((c) => c[0].includes("/jurisdictions/"));
+    expect(sessionCalls).toHaveLength(1);
+  });
+});
+
+describe("createTtlCache", () => {
+  it("reuses a value until it is older than the limit, then loads again", async () => {
+    let t = 0;
+    const cache = createTtlCache<number>(1000, () => t);
+    const load = vi.fn(async () => t);
+    expect(await cache(load)).toBe(0);
+    t = 999;
+    expect(await cache(load)).toBe(0);
+    t = 1000;
+    expect(await cache(load)).toBe(1000);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not keep a failed load", async () => {
+    const cache = createTtlCache<number>(1000, () => 0);
+    await expect(cache(async () => { throw new Error("429"); })).rejects.toThrow("429");
+    expect(await cache(async () => 7)).toBe(7);
   });
 });
 

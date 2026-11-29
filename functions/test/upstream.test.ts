@@ -26,6 +26,25 @@ describe("getJson", () => {
     expect(fetchJson.mock.calls.map((c) => c[1]?.timeoutMs)).toEqual([undefined, undefined]);
   });
 
+  it("waits before retrying a 429: the server's Retry-After, capped at 5 s, or 2 s by default", async () => {
+    const sleep = vi.fn(async (_ms: number) => {});
+    const run = async (retryAfterMs?: number) => {
+      const fetchJson = vi.fn().mockResolvedValueOnce({ status: 429, body: null, retryAfterMs }).mockResolvedValueOnce({ status: 200, body: { ok: true } });
+      expect(await getJson(fetchJson, URL_WITH_KEY, undefined, { sleep })).toEqual({ ok: true });
+    };
+    await run();
+    await run(1000);
+    await run(30_000);
+    expect(sleep.mock.calls.map((c) => c[0])).toEqual([2000, 1000, 5000]);
+  });
+
+  it("retries a timeout or 5xx at once, without waiting", async () => {
+    const sleep = vi.fn(async () => {});
+    const fetchJson = vi.fn().mockResolvedValueOnce({ status: 503, body: null }).mockResolvedValueOnce({ status: 200, body: { ok: true } });
+    await getJson(fetchJson, URL_WITH_KEY, undefined, { sleep });
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it("does not retry a 404", async () => {
     const fetchJson = vi.fn(async () => ({ status: 404, body: null }));
     await expect(getJson(fetchJson, URL_WITH_KEY)).rejects.toMatchObject({ code: "not-found" });
