@@ -72,6 +72,20 @@ describe("ledger text builders", () => {
     expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: searchSent(["rent"], ["F000454", "D000563"], "Congress.gov and GovInfo") }])).toBe(
       "Sent from this page: topic keywords (rent) and 2 lawmaker IDs. Article text sent: none.",
     ));
+  it("searchSent with chosenBy 'device' is exactly today's text; 'cloud' says the cloud model chose the words", () => {
+    expect(searchSent(["rent"], [], "Open States", "device")).toBe(searchSent(["rent"], [], "Open States"));
+    expect(searchSent(["rent", "tenant law"], ["F000454"], "Open States", "cloud")).toBe(
+      "Search words chosen by the cloud model: rent, tenant law. Member IDs: F000454. Sidebar's server then searched Open States.",
+    );
+  });
+  it("round trip: a cloud-chosen search row without member IDs", () =>
+    expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: searchSent(["rent", "tenant law"], [], "Open States", "cloud") }])).toBe(
+      "Sent from this page: topic keywords only (rent, tenant law). Article text sent: none.",
+    ));
+  it("round trip: a cloud-chosen search row with member IDs", () =>
+    expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: searchSent(["rent"], ["F000454", "D000563"], "Congress.gov and GovInfo", "cloud") }])).toBe(
+      "Sent from this page: topic keywords (rent) and 2 lawmaker IDs. Article text sent: none.",
+    ));
   it("round trip: a keyword with a full stop in it", () =>
     expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: searchSent(["U.S. tariffs"], [], "Congress.gov and GovInfo") }])).toBe(
       "Sent from this page: topic keywords only (U.S. tariffs). Article text sent: none.",
@@ -84,6 +98,8 @@ describe("fails closed", () => {
     expect(sentSummary([{ task: "Fetch official record", where: "lookup", sent: "Looked up a bill." }])).toBe(sees));
   it("a search row it cannot read", () =>
     expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: "Searched for things." }])).toBe(sees));
+  it("a search row with any other opening", () =>
+    expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: "Search words chosen by someone: rent. Sidebar's server then searched Open States." }])).toBe(sees));
   it("one unreadable row among readable ones", () =>
     expect(sentSummary([lookup("S. 1"), { task: "Search for related bills", where: "lookup", sent: "Searched." }])).toBe(sees));
   it("an unreadable account or on-device lookup row is still ignored", () =>

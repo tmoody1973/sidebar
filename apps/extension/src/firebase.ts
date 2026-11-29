@@ -139,10 +139,11 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
 }
 
 // Stories with no bill number: only search words chosen on the device and member IDs are sent (rule 5 row).
-export async function searchRelated(input: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }): Promise<RelatedCandidate[]> {
+// chosenBy: who picked the words, for the ledger row only; it is not sent to the server.
+export async function searchRelated({ chosenBy, ...input }: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[]; chosenBy?: "device" | "cloud" }): Promise<RelatedCandidate[]> {
   await ensureSignedIn();
   const sources = input.jurisdiction === "us" ? "Congress.gov and GovInfo" : "Open States";
-  await ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, sources) });
+  await ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, sources, chosenBy) });
   return (await timed(`server: search related (${input.jurisdiction})`, () => searchRelatedCallable(input))).data;
 }
 

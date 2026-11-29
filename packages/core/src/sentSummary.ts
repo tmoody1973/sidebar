@@ -10,14 +10,16 @@ export function lookupSent(label: string, source: string): string {
   return `Bill number: ${label}. Sidebar's server then asked ${source} for this bill.`;
 }
 
-export function searchSent(keywords: readonly string[], memberIds: readonly string[], sources: string): string {
+// chosenBy: which model picked the search words. "cloud" only after the reader approved the related step in the cloud.
+export function searchSent(keywords: readonly string[], memberIds: readonly string[], sources: string, chosenBy: "device" | "cloud" = "device"): string {
   const members = memberIds.length > 0 ? ` Member IDs: ${memberIds.join(", ")}.` : "";
-  return `Search words chosen on your device: ${keywords.join(", ")}.${members} Sidebar's server then searched ${sources}.`;
+  const opening = chosenBy === "cloud" ? "Search words chosen by the cloud model" : "Search words chosen on your device";
+  return `${opening}: ${keywords.join(", ")}.${members} Sidebar's server then searched ${sources}.`;
 }
 
 // Inverses of the two builders. Lazy groups anchored on the fixed text, so a keyword like "U.S. tariffs" still reads.
 const LOOKUP_RE = /^Bill number: ([^,]+), .+\. Sidebar's server then asked .+ for this bill\.$/;
-const SEARCH_RE = /^Search words chosen on your device: (.+?)\.(?: Member IDs: (.+?)\.)? Sidebar's server then searched .+\.$/;
+const SEARCH_RE = /^Search words chosen (?:on your device|by the cloud model): (.+?)\.(?: Member IDs: (.+?)\.)? Sidebar's server then searched .+\.$/;
 
 const CLOUD = " The public summary was sent to the cloud.";
 const SEE_LEDGER = "Sent from this page: see the privacy ledger.";
