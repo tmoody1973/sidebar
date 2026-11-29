@@ -12,10 +12,11 @@ export interface StateAction {
 
 const SIZE = "min-h-11 w-full rounded-lg text-sm font-semibold";
 const PRIMARY = SIZE; // colours come from HeroUI's primary variant (--accent), so hover and pressed still show
-export const SECONDARY_BUTTON = `${SIZE} border border-[#D0D5DD] bg-white text-[#101828]`;
+export const SECONDARY_COLOURS = "border border-[#D0D5DD] bg-white text-[#101828]";
+const SECONDARY = `${SIZE} ${SECONDARY_COLOURS}`;
 
 function Action({ action, variant }: { action: StateAction; variant: "primary" | "secondary" }) {
-  const extra = variant === "primary" ? PRIMARY : SECONDARY_BUTTON;
+  const extra = variant === "primary" ? PRIMARY : SECONDARY;
   if (action.href) {
     return (
       <a href={action.href} target="_blank" rel="noopener noreferrer" className={`${buttonVariants({ variant })} ${extra} inline-flex items-center justify-center`}>

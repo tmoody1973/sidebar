@@ -5,7 +5,7 @@ import { MEMBERS_US, sentSummary, timed, type LedgerRow } from "@sidebar/core";
 import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, searchRelated, startFirebase } from "../firebase";
 import { BillCard, LookupErrorCard } from "./BillCard";
-import { SECONDARY_BUTTON, StateCard } from "./StateCard";
+import { SECONDARY_COLOURS, StateCard } from "./StateCard";
 import { runPipeline, type Page, type PipelineResult } from "./pipeline";
 import { findRelated, type RelatedResult } from "./related";
 import { RelatedBills } from "./RelatedBills";
@@ -192,7 +192,7 @@ export function App() {
         )}
 
         {modelReady && view.kind !== "reading" && (
-          <Button variant={readIsSecondary ? "secondary" : "primary"} className={readIsSecondary ? SECONDARY_BUTTON : "min-h-11 rounded-lg text-sm font-semibold"} onPress={() => void read()}>Read this article</Button>
+          <Button variant={readIsSecondary ? "secondary" : "primary"} className={`min-h-11 rounded-lg text-sm font-semibold${readIsSecondary ? ` ${SECONDARY_COLOURS}` : ""}`} onPress={() => void read()}>Read this article</Button>
         )}
 
         {view.kind === "reading" && <Reading label="Reading this article on your device…" />}
@@ -234,8 +234,9 @@ const FOOTER_LINK = "inline-flex min-h-11 items-center text-xs text-[#1F4FD8] un
 // What left the device from this page (code builds the sentence from the ledger), then the ledger link.
 // While a related search runs its ledger row is still being written, so the sentence waits.
 export function PanelFooter({ rows = null, searching = false }: { rows?: readonly LedgerRow[] | null; searching?: boolean }) {
-  const ledger = (
-    <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("ledger.html") })} className={FOOTER_LINK}>
+  // Inline in the sentence (plain link); a 44 px control on the links line.
+  const ledger = (className: string) => (
+    <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("ledger.html") })} className={className}>
       View privacy ledger
     </button>
   );
@@ -244,7 +245,7 @@ export function PanelFooter({ rows = null, searching = false }: { rows?: readonl
       {rows && (
         <p>
           {searching ? null : <>{sentSummary(rows)}{" "}</>}
-          {ledger}
+          {ledger("text-[#1F4FD8] underline")}
         </p>
       )}
       <div className="flex flex-wrap gap-x-4">
@@ -254,7 +255,7 @@ export function PanelFooter({ rows = null, searching = false }: { rows?: readonl
         <button type="button" onClick={() => void openOnTheWeb().catch((error: unknown) => console.error("Open on the web failed", error))} className={FOOTER_LINK}>
           Open on the web
         </button>
-        {!rows && ledger}
+        {!rows && ledger(FOOTER_LINK)}
       </div>
     </footer>
   );

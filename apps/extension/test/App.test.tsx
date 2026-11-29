@@ -170,6 +170,8 @@ describe("header, footer links and the Read button", () => {
     }
     expect(read.className).toContain("button--primary");
     expect(isSecondary(read)).toBe(false);
+    expect(read.className).not.toContain("w-full");
+    expect(within(foot).getByRole("button", { name: "View privacy ledger" }).className).toContain("min-h-11");
   });
 
   it("after a finished one-bill read: the sentence, one ledger link, both links; Read turns secondary; docket opens its tab", async () => {
@@ -183,6 +185,8 @@ describe("header, footer links and the Read button", () => {
     const read = screen.getByRole("button", { name: "Read this article" });
     expect(isSecondary(read)).toBe(true);
     expect(read.className).not.toContain("button--primary");
+    expect(read.className).not.toContain("w-full");
+    expect(screen.getByRole("button", { name: "View privacy ledger" }).className).not.toContain("min-h-11");
     fireEvent.click(within(foot).getByRole("button", { name: "Open my docket" }));
     expect(chrome.tabs.create).toHaveBeenCalledWith({ url: "docket.html" });
   });
