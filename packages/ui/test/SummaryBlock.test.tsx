@@ -114,7 +114,9 @@ describe("SummaryBlock", () => {
     it("On-device only: no consent card and no cloud call, even with consent always", async () => {
       const c = cloud({ consent: memoryConsent("always"), aiMode: { get: vi.fn(async () => "device-only" as const), set: vi.fn() } });
       render(<SummaryBlock text="x" officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
-      await screen.findByRole("link", { name: "Read the official summary" });
+      // The settled device-only state first (the link renders even while loading), then the negatives.
+      expect(await screen.findByText("This bill's official summary is too long to summarize on your device.")).toBeTruthy();
+      expect(c.aiMode.get).toHaveBeenCalled();
       expect(screen.queryByText("Summarize in the cloud?")).toBeNull();
       expect(c.hybrid).not.toHaveBeenCalled();
     });
