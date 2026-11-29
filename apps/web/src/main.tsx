@@ -38,7 +38,7 @@ function Nav({ user, message, onGoogle }: { user: User | null; message: string |
         </span>
       </div>
       {message && <p role="status" className="mx-auto max-w-5xl px-6 pb-3 text-sm text-[#344054]">{message}</p>}
-      <p className="mx-auto max-w-5xl px-6 pb-3 text-xs text-[#475467]">In Google Chrome with the Sidebar extension, these pages also open inside the extension, where summaries are always written on your device.</p>
+      <p className="mx-auto max-w-5xl px-6 pb-3 text-xs text-[#475467]">In Google Chrome with the Sidebar extension, these pages also open inside the extension, where summaries are written on your device whenever they fit. Anything sent to the cloud is asked first and listed in the privacy ledger.</p>
     </header>
   );
 }

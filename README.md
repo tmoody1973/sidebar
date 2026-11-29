@@ -34,9 +34,37 @@ Every model call goes through the Firebase AI Logic client SDK (`firebase/ai`). 
 | `packages/ai/src/private.ts` | `findIssues` | `ONLY_ON_DEVICE` | The headline and the first 6,000 characters of a story with no bill number | `apps/extension/src/panel/related.ts` |
 | `packages/ai/src/private.ts` | `judgeRelated` | `ONLY_ON_DEVICE`, rotated vote (2–3 asks) | The headline, the first 2,500 characters of the story, and one official bill title | `apps/extension/src/panel/related.ts` |
 | `packages/ai/src/public.ts` | `summarizeOfficial` | `ONLY_ON_DEVICE` | The public official bill summary | `apps/extension/src/panel/BillCard.tsx`, `packages/ui/src/bill/SummaryBlock.tsx` |
+| `packages/ai/src/public.ts` | `summarizeOfficialHybrid` | `PREFER_ON_DEVICE` (fits on the device) or `ONLY_IN_CLOUD` (too long), **only after the reader consents** | The public official bill summary, nothing else | `packages/ui/src/bill/SummaryBlock.tsx` (website and extension bill pages), `apps/extension/src/panel/BillCard.tsx` (only when the reader chose "always") |
 | `packages/ai/src/index.ts` | `prepareModel` (`initializeDeviceModel`) | on-device download | none | Panel "Get the on-device model" button |
 
 Every response's `inferenceSource` is written to the privacy ledger by `packages/ai/src/run.ts`; a call that reports `in_cloud` on a private prompt stops with an error and shows up in the ledger's "Article text sent" total.
+
+## Hybrid inference: routed by privacy, not just by capability
+
+| What the model reads | Where it runs | Why |
+| --- | --- | --- |
+| Article text, the story's sentences, lawmaker names, every match and related-bill decision | **On the device only** (`ONLY_ON_DEVICE`, guarded) | It reveals what you read (rule 2) |
+| The **public official summary** of a bill | **Device first; the cloud only after you say yes** | Public text may use the cloud with consent (rule 3) |
+
+The cloud step happens for two real reasons: the official summary is too long for Gemini Nano (H.R. 1's is 167,166 characters; the on-device limit is 24,000), or the browser has no Nano (the website on Safari, a phone, or Chrome before the model downloads). The bill page then asks: *"Summarize in the cloud? … Sidebar can send the public official summary of H.R. 1 — not the article you are reading — to Google's Gemini model in the cloud."* "Remember my choice" and "Keep everything on this device" are both one click. The badge says **On-device** or **Cloud** from the SDK's own `inferenceSource`, and the privacy ledger records exactly what left the device, for example `cloud | Public official summary of H.R. 1 (167166 characters)` — including requests the cloud refused.
+
+An SDK detail that shaped this: in `@firebase/ai` 3.1.0, `PREFER_ON_DEVICE` uses the device whenever the model is available and does **not** retry in the cloud if the device call fails (the docs say it does; the code does not). Summaries over the on-device limit therefore use `ONLY_IN_CLOUD`, after consent.
+
+Verified live on 2026-11-28: the extension's H.R. 1 page and `https://sidebar-law.web.app/bill/us-119-hr-1` both returned a Cloud-badged summary after consent.
+
+## How Sidebar makes decisions on your device
+
+Chrome's built-in model gives answers, not probabilities, and the same question can get a different answer on a different run. So every on-device decision that can put a bill in front of you is a **vote**:
+
+1. The question is asked with the answer choices in one order, then again with the order rotated, so no answer wins by coming first.
+2. Two agreeing answers settle it. If they disagree, a third ask breaks the tie.
+3. No majority means "no": a missed card, never a wrong one.
+
+This covers the check that an official record matches a bill number in the story, and the check that a bill is related to a story with no bill number. For related bills, code — not the model — writes every reason ("Sponsored by Rep. Bill Foster, who is named in this story"), and each card says how many checks agreed. The approach adapts the rotation idea from AnyJev's "L0" level (Nokia Applied Research) to a model that exposes no probabilities (decision 010).
+
+Measured on the 21-story test set (`docs/qa/voting-eval.md`): **0 wrong cards** across 19 bill-number stories; 56 on-device decisions, 1 of which needed a tie-break.
+
+Stories with no bill number send nothing until you press **Look for related bills**; then only a few search words chosen on the device and member ID numbers leave it.
 
 ## Privacy design
 
@@ -49,9 +77,11 @@ Every response's `inferenceSource` is written to the privacy ledger by `packages
 
 ## App Check
 
-- The website registers with App Check using reCAPTCHA Enterprise (site key for `sidebar-law.web.app`). The token exchange was checked on the live site.
-- Firebase's documentation says App Check is enforced for Firebase AI Logic in every project since November 2, 2026. We could not confirm that from the project's App Check API. In this version no model call goes to the cloud, so App Check enforcement is not yet doing work.
-- Firestore and the two Cloud Functions are protected by Firebase Authentication and security rules. App Check enforcement on them is not switched on yet; it arrives with the extension's App Check provider when the cloud summary (with consent) is added. MV3 extension pages cannot load reCAPTCHA, so the extension will use a custom provider.
+- Google enforces App Check for Firebase AI Logic, so every cloud model call carries an App Check token.
+- **Website:** reCAPTCHA Enterprise (site key for `sidebar-law.web.app`). Verified live: the cloud summary on the website succeeded after consent.
+- **Extension:** reCAPTCHA cannot load in an MV3 extension page, so the extension uses a `CustomProvider`. Its tokens come from the `issueAppCheckToken` Cloud Function, which serves signed-in users only (20 tokens per account per day, 500 per instance per day; each lasts one hour) and mints them with the Admin SDK for the extension's app ID. Verified live: the extension's cloud summary succeeded with this token.
+- Honest limit: anyone can create an anonymous account, so the real ceiling on cloud use is the per-instance cap and the project's Gemini spending cap, not the per-account limit.
+- Firestore and the data Cloud Functions are protected by Firebase Authentication and security rules; App Check enforcement on them is not switched on in this version.
 
 ## Setup for judges
 

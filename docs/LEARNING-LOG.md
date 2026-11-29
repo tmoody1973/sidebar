@@ -36,3 +36,11 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 
 **In my words:**
 
+## 2026-11-28 — The SDK's hybrid mode does not do what its docs say on failure
+
+- **Expected:** Firebase's docs say `PREFER_ON_DEVICE` tries the device and, if the on-device model cannot answer, retries in the cloud.
+- **Happened:** In the installed `@firebase/ai` 3.1.0, `PREFER_ON_DEVICE` checks only whether the on-device model is available; if a device call then fails (for example, text too long), it throws and never tries the cloud. Separately, the first live cloud call was refused because the project's Gemini prepaid credit had run out — and the refused request, which had already sent 167 KB of public text, wrote no ledger row until that was fixed.
+- **Now believe:** Read the SDK's code before trusting a documented fallback; choose the cloud mode explicitly when the device cannot do the job; and log every outbound request at the moment it is sent, not when it succeeds.
+
+**In my words:**
+

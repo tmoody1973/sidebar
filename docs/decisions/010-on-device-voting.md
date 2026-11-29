@@ -13,6 +13,6 @@
 
 **What we gave up:** Speed (each decision takes two or three asks) and recall (a bill Nano wavers on is not shown, even when it was right). The panel shows "2 of 2 checks agreed", not a percentage, because a percentage would claim more than a vote of three can know.
 
-**How we'll know if this was right:** `docs/qa/voting-eval.md` records, for the 21-article set, how many decisions needed a tie-break and how many wrong cards appeared. Zero wrong cards with the vote in place is the bar.
+**How we'll know if this was right:** `docs/qa/voting-eval.md` records, for the 21-article set, how many decisions needed a tie-break and how many wrong cards appeared. Zero wrong cards with the vote in place is the bar. First run (2026-11-28): 0 wrong cards across 19 bill-number stories; 56 on-device decisions, 1 tie-break. The low tie-break count suggests most earlier wobble came from changing prompts and search words between runs, which the vote does not cover.
 
 **What actually happened:**
