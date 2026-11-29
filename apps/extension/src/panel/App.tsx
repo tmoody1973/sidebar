@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, ProgressBar, Skeleton } from "@heroui/react";
-import { checkCandidate, checkTitleFit, findIssues, getModelStatus, judgeRelatedMany, OnDeviceUnavailableError, prepareModel, warmUp, type ModelStatus } from "@sidebar/ai";
+import { checkCandidates, checkTitleFits, findIssues, getModelStatus, judgeRelatedMany, OnDeviceUnavailableError, prepareModel, warmUp, type ModelStatus } from "@sidebar/ai";
 import { MEMBERS_US, timed } from "@sidebar/core";
 import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, searchRelated, startFirebase } from "../firebase";
@@ -84,7 +84,7 @@ export function App() {
     try {
       await timed("start Firebase", startFirebase);
       const page = samePage ?? (await timed("read page", readActivePage));
-      const result = await timed("pipeline", () => runPipeline(page, { checkCandidate, checkTitleFit, lookupBill, online: navigator.onLine, now: new Date() }));
+      const result = await timed("pipeline", () => runPipeline(page, { checkCandidates, checkTitleFits, lookupBill, online: navigator.onLine, now: new Date() }));
       // Stories with no bill number: the related search waits for the reader's click (NoNumberPrompt).
       const related = null;
       const sent = (await ledger.list()).filter((r) => r.at >= since && r.where !== "on-device").map((r) => r.sent);

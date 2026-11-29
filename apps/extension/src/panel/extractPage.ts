@@ -29,8 +29,9 @@ export function extractPage(): { title: string; text: string; published?: string
   const root = (big(longest) ?? big(main) ?? document.body).cloneNode(true) as HTMLElement;
   root.querySelectorAll("script, style, nav, header, footer, aside, form, iframe, noscript").forEach((el) => el.remove());
   // A detached copy has no layout, so innerText behaves like textContent and loses paragraph breaks.
-  // Add a line break after every block so "law.</p><p>H.R. 815" stays two sentences.
-  root.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote, div, br, td, tr, section, figcaption").forEach((el) => el.append("\n"));
+  // End every block with a blank line: "law.</p><p>H.R. 815" stays two sentences, and menu items or headings with
+  // no full stop do not run into the text around a bill number (findBillCandidates splits at blank lines).
+  root.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote, div, br, td, tr, section, figcaption").forEach((el) => el.append("\n\n"));
   const text = (root.textContent ?? "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
   return { title: document.title, text, published, dateline, lang };
 }

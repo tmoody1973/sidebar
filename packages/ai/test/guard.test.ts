@@ -4,7 +4,7 @@ import { firebaseAiMock, generateContent, initializeDeviceModel, setLanguageMode
 
 vi.mock("firebase/ai", () => firebaseAiMock);
 
-const { assertOnDeviceReady, getModelStatus, initAi, prepareModel, OnDeviceUnavailableError, checkCandidate } = await import("../src/index");
+const { assertOnDeviceReady, getModelStatus, initAi, prepareModel, OnDeviceUnavailableError, checkCandidates } = await import("../src/index");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -20,13 +20,13 @@ describe("guard", () => {
   it("refuses when LanguageModel is missing and never calls the SDK", async () => {
     setLanguageModel(undefined);
     await expect(assertOnDeviceReady()).rejects.toMatchObject({ status: "no-interface" });
-    await expect(checkCandidate({ raw: "H.R. 2", snippet: "H.R. 2 passed." })).rejects.toBeInstanceOf(OnDeviceUnavailableError);
+    await expect(checkCandidates({ items: [{ raw: "H.R. 2", snippet: "H.R. 2 passed." }] })).rejects.toBeInstanceOf(OnDeviceUnavailableError);
     expect(generateContent).not.toHaveBeenCalled();
   });
 
   it("refuses while downloading", async () => {
     setLanguageModel("downloading");
-    await expect(checkCandidate({ raw: "H.R. 2", snippet: "H.R. 2 passed." })).rejects.toMatchObject({ status: "downloading" });
+    await expect(checkCandidates({ items: [{ raw: "H.R. 2", snippet: "H.R. 2 passed." }] })).rejects.toMatchObject({ status: "downloading" });
     expect(generateContent).not.toHaveBeenCalled();
   });
 

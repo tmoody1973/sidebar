@@ -5,13 +5,13 @@ import type { CandidateCheck, TitleFit } from "@sidebar/ai";
 import {
   displayNumber,
   hasKeywords,
-  ordinal,
   findBillCandidates,
   formatBillId,
   isPlaceholder,
   parsePublishDate,
   resolveDefault,
-  shortQuote,
+  statedSession,
+  storyQuote,
   stageFromRecord,
   summaryLanguage,
   titleSharesKeyword,
@@ -31,16 +31,19 @@ export interface Page {
 }
 
 export interface PipelineDeps {
-  checkCandidate(input: { raw: string; snippet: string; dateline?: string; headline?: string }): Promise<CandidateCheck>;
-  checkTitleFit(input: { snippet: string; officialTitle: string; officialSummary?: string | null }): Promise<{ fit: TitleFit; votes: Votes }>;
+  // checkCandidates asks about every number in one on-device question. checkTitleFits takes the list but votes
+  // on each bill in its own questions (asked together, the model passed a wrong bill: C3, 2026-11-29).
+  checkCandidates(input: { items: { raw: string; snippet: string }[]; dateline?: string; headline?: string }): Promise<CandidateCheck[]>;
+  checkTitleFits(items: { snippet: string; officialTitle: string; officialSummary?: string | null }[]): Promise<{ fit: TitleFit; votes: Votes }[]>;
   lookupBill(billId: string): Promise<BillRecord>;
   online: boolean;
   now: Date;
 }
 
 export type CardResult =
-  // quote: the article sentences that matched. Private text: shown in the panel, never sent or copied (rule 2).
-  | { kind: "card"; record: BillRecord; stage: StageResult; assumed: boolean; votes: Votes; quote: string; language: SummaryLanguage }
+  // quote: the article sentences that matched, or null when the page has no sentence there (a bill page's menus).
+  // Private text: shown in the panel, never sent or copied (rule 2).
+  | { kind: "card"; record: BillRecord; stage: StageResult; assumed: boolean; votes: Votes; quote: string | null; language: SummaryLanguage }
   | { kind: "lookup-error"; billId: string; label: string };
 
 export type PipelineResult =
@@ -54,10 +57,10 @@ const NAMED_ACT = /\b((?:[A-Z][A-Za-z'’-]+\s+){1,8}Act)\b/;
 const isNotFound = (e: unknown) => String((e as { code?: unknown })?.code ?? "").endsWith("not-found");
 
 type Attempt = { kind: "fit"; record: BillRecord; votes: Votes } | { kind: "no-fit" } | { kind: "error" };
+type Looked = { kind: "record"; record: BillRecord } | { kind: "no-fit" } | { kind: "error" };
 
-// strict: the older-session retry. The model can call a same-numbered bill a fit with no evidence (B3:
-// a 2023 truancy bill for a 2026 FoodShare story), so that path also needs a shared topic word.
-async function attempt(c: Candidate, congressOrSession: number, deps: PipelineDeps, headline: string, strict: boolean): Promise<Attempt> {
+// One bill's official record, or why there is none to vote on. Gates that need no model run here.
+async function lookUp(c: Candidate, congressOrSession: number, deps: PipelineDeps): Promise<Looked> {
   let record: BillRecord;
   try {
     record = await deps.lookupBill(formatBillId({ jurisdiction: c.jurisdiction, congressOrSession, type: c.type, number: c.number }));
@@ -69,13 +72,30 @@ async function attempt(c: Candidate, congressOrSession: number, deps: PipelineDe
   // "The Act" alone has nothing to compare, so this gate only runs on a real name.
   const titles = [record.title, ...(record.otherTitles ?? [])];
   if (named && hasKeywords(named) && !titles.some((t) => titleSharesKeyword(named, t))) return { kind: "no-fit" };
+  return { kind: "record", record };
+}
+
+function fitInput(c: Candidate, record: BillRecord) {
   const alsoKnownAs = (record.otherTitles ?? []).slice(0, 3);
   const officialTitle = alsoKnownAs.length ? `${record.title} (also known as: ${alsoKnownAs.join("; ")})` : record.title;
-  const { fit, votes } = await deps.checkTitleFit({ snippet: c.snippet, officialTitle, officialSummary: record.summaryText?.slice(0, 600) ?? null });
-  if (fit !== "fits") return { kind: "no-fit" };
-  const recordText = [...titles, record.summaryText?.slice(0, 600) ?? ""].join(" ");
-  if (strict && !titleSharesKeyword(`${headline} ${c.snippet}`, recordText)) return { kind: "no-fit" };
-  return { kind: "fit", record, votes };
+  return { snippet: c.snippet, officialTitle, officialSummary: record.summaryText?.slice(0, 600) ?? null };
+}
+
+// Title-fit votes for every record found. strict: a session that is a guess (the older-session retry, or a
+// stated session that differs from the story's date). The model can call a same-numbered bill a fit with no
+// evidence (B3: a 2023 truancy bill for a 2026 FoodShare story), so a guess also needs a shared topic word.
+async function voteFits(rows: { c: Candidate; looked: Looked; strict: boolean }[], deps: PipelineDeps, headline: string): Promise<Attempt[]> {
+  const found = rows.flatMap((r, i) => (r.looked.kind === "record" ? [{ i, c: r.c, record: r.looked.record, strict: r.strict }] : []));
+  const fits = found.length > 0 ? await deps.checkTitleFits(found.map((f) => fitInput(f.c, f.record))) : [];
+  const out: Attempt[] = rows.map((r) => (r.looked.kind === "error" ? { kind: "error" } : { kind: "no-fit" }));
+  found.forEach(({ i, c, record, strict }, k) => {
+    const { fit, votes } = fits[k]!;
+    if (fit !== "fits") return;
+    const recordText = [record.title, ...(record.otherTitles ?? []), record.summaryText?.slice(0, 600) ?? ""].join(" ");
+    if (strict && !titleSharesKeyword(`${headline} ${c.snippet}`, recordText)) return;
+    out[i] = { kind: "fit", record, votes };
+  });
+  return out;
 }
 
 // "Senate Bill 761" is used for Congress and Wisconsin alike; the on-device check decides which.
@@ -89,12 +109,6 @@ function matchJurisdiction(c: Candidate, said: CandidateCheck["jurisdiction"]): 
   return null;
 }
 
-// A Congress or session the model names is trusted only if the sentences actually say it.
-function plausible(c: Candidate, n: number | null): n is number {
-  if (n === null) return false;
-  if (c.jurisdiction === "us") return n >= 93 && n <= 130 && c.snippet.includes(ordinal(n));
-  return n >= 1990 && n <= 2100 && n % 2 === 1 && c.snippet.includes(String(n));
-}
 
 export async function runPipeline(page: Page, deps: PipelineDeps): Promise<PipelineResult> {
   if (page.text.trim().length < MIN_TEXT) return { state: "unreadable" };
@@ -105,28 +119,56 @@ export async function runPipeline(page: Page, deps: PipelineDeps): Promise<Pipel
   const confirmed: { c: Candidate; stated: number | null }[] = [];
   let dropped = 0;
 
-  for (const candidate of candidates) {
-    const check = await deps.checkCandidate({ raw: candidate.raw, snippet: candidate.snippet, dateline: page.dateline, headline: page.title });
+  const checks = await deps.checkCandidates({ items: candidates.map((c) => ({ raw: c.raw, snippet: c.snippet })), dateline: page.dateline, headline: page.title });
+  candidates.forEach((candidate, i) => {
+    const check = checks[i]!;
     const c = check.isBill ? matchJurisdiction(candidate, check.jurisdiction) : null;
     if (!c) {
       dropped += 1;
-      continue;
+      return;
     }
-    confirmed.push({ c, stated: plausible(c, check.congressOrSession) ? check.congressOrSession : null });
-  }
+    // The session comes from the sentences, read by code (statedSession); null uses the story's date.
+    confirmed.push({ c, stated: statedSession(c.snippet, c.jurisdiction) });
+  });
 
   if (!deps.online) return { state: "offline", found: confirmed.map(({ c }) => displayNumber(c)) };
 
-  const cards: CardResult[] = [];
-  for (const { c, stated } of confirmed) {
-    const assumed = stated === null;
-    const first = stated ?? (c.jurisdiction === "us" ? defaults.congress : defaults.wiSession);
-    let result = await attempt(c, first, deps, page.title, false);
-    if (result.kind === "no-fit" && assumed) result = await attempt(c, first - (c.jurisdiction === "us" ? 1 : 2), deps, page.title, true);
+  // Sessions to try for each bill, in order. assumed: the session came from the story's date, not its sentences.
+  type Try = { session: number; strict: boolean; assumed: boolean };
+  const plan = confirmed.map(({ c, stated }) => {
+    const byDate = c.jurisdiction === "us" ? defaults.congress : defaults.wiSession;
+    const previous = byDate - (c.jurisdiction === "us" ? 1 : 2);
+    const tries: Try[] =
+      stated === null
+        ? [{ session: byDate, strict: false, assumed: true }, { session: previous, strict: true, assumed: true }]
+        : stated === byDate
+          ? [{ session: stated, strict: false, assumed: false }]
+          : // The stated number may belong to a neighbouring bill: a guess, then the story's date.
+            [{ session: stated, strict: true, assumed: false }, { session: byDate, strict: false, assumed: true }];
+    return { c, tries };
+  });
 
-    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed, votes: result.votes, quote: shortQuote(c.snippet, c.raw), language: summaryLanguage(page.lang) });
-    else if (result.kind === "error") cards.push({ kind: "lookup-error", billId: formatBillId({ jurisdiction: c.jurisdiction, congressOrSession: first, type: c.type, number: c.number }), label: displayNumber(c) });
-    else dropped += 1;
+  const results: Attempt[] = [];
+  const used: Try[] = [];
+  for (let k = 0; k < 2; k++) {
+    const open = plan.flatMap((p, i) => (p.tries[k] && (k === 0 || results[i]!.kind === "no-fit") ? [i] : []));
+    if (open.length === 0) break;
+    // Lookups one at a time: they are fast (~0.1 s cached) and keep bursts to Open States small.
+    const rows: { c: Candidate; looked: Looked; strict: boolean }[] = [];
+    for (const i of open) rows.push({ c: plan[i]!.c, looked: await lookUp(plan[i]!.c, plan[i]!.tries[k]!.session, deps), strict: plan[i]!.tries[k]!.strict });
+    const voted = await voteFits(rows, deps, page.title);
+    open.forEach((i, j) => {
+      results[i] = voted[j]!;
+      used[i] = plan[i]!.tries[k]!;
+    });
   }
+
+  const cards: CardResult[] = [];
+  plan.forEach(({ c, tries }, i) => {
+    const result = results[i]!;
+    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed: used[i]!.assumed, votes: result.votes, quote: storyQuote(c.quoteSnippet, c.raw), language: summaryLanguage(page.lang) });
+    else if (result.kind === "error") cards.push({ kind: "lookup-error", billId: formatBillId({ jurisdiction: c.jurisdiction, congressOrSession: tries[0]!.session, type: c.type, number: c.number }), label: displayNumber(c) });
+    else dropped += 1;
+  });
   return { state: "results", cards, dropped };
 }

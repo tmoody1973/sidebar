@@ -20,6 +20,19 @@ export function contextParagraph(record: BillRecord, stage: StageResult): string
   ].join(" ");
 }
 
+// A story sentence ends in . ! or ? after a lowercase letter, digit, closing mark or an acronym ("NASA.").
+// The dots in "H.R. 2", "U.S." or "Rep." do not count, so a bill page's menus and headings give no quote.
+const SENTENCE_ENDING = /(?:[\p{Ll}\p{N}"'”’)\]]|\p{Lu}{2})[.!?](?<!\b(?:Rep|Reps|Sen|Sens|Gov|Lt|Gen|Mr|Mrs|Ms|Dr|St|Jr|Sr|Rev|Sgt|No|Inc|Co|Corp|vs)\.)["'”’)\]]?(?:\s|$)/u;
+const BLOCK_BREAK = /\n[ \t]*\n/;
+
+// Only blocks (paragraphs) that hold a sentence are quoted, and the bill mention must be in one of them:
+// a heading that names the bill next to an unrelated sentence is not a quote (PR #6 review).
+export function storyQuote(snippet: string, focus?: string): string | null {
+  const sentences = snippet.split(BLOCK_BREAK).filter((block) => SENTENCE_ENDING.test(block.trim()));
+  if (sentences.length === 0 || (focus && !sentences.some((block) => block.includes(focus)))) return null;
+  return shortQuote(sentences.join(" "), focus);
+}
+
 // focus: the bill mention. When the text is long, the cut keeps the mention in view.
 export function shortQuote(text: string, focus?: string, max = 280): string {
   const clean = text.replace(/\s+/g, " ").trim();

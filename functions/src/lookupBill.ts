@@ -15,6 +15,22 @@ export interface LookupDeps {
   now: () => Date;
   /** False when this account has used up its fresh lookups for now. Cached bills are always served. */
   allowFetch: (uid: string) => boolean;
+  /** Wisconsin's session list is the same for every bill: kept per server instance (see createTtlCache). */
+  wiSessions: (load: () => Promise<unknown>) => Promise<unknown>;
+}
+
+// One value kept for ttlMs. A failed load is not kept, so the next call tries again.
+export function createTtlCache<T>(ttlMs: number, now: () => number = Date.now): (load: () => Promise<T>) => Promise<T> {
+  let entry: { at: number; value: Promise<T> } | null = null;
+  return (load) => {
+    if (entry && now() - entry.at < ttlMs) return entry.value;
+    const value = load();
+    entry = { at: now(), value };
+    value.catch(() => {
+      if (entry?.value === value) entry = null;
+    });
+    return value;
+  };
 }
 
 async function federal(d: LookupDeps, congress: number, type: string, number: number): Promise<BillRecord> {
@@ -42,7 +58,7 @@ async function wisconsin(d: LookupDeps, session: number, type: string, number: n
   const headers = { headers: { "X-API-KEY": d.keys.openStates } };
   const [bills, jurisdiction] = await Promise.all([
     getJson(d.fetchJson, openStatesBillUrl(session, identifier), headers),
-    getJson(d.fetchJson, OPEN_STATES_WI_SESSIONS, headers),
+    d.wiSessions(() => getJson(d.fetchJson, OPEN_STATES_WI_SESSIONS, headers)),
   ]);
   const result = (bills as { results?: unknown[] } | null)?.results?.[0];
   if (!result) throw new HttpsError("not-found", "No official record matches this bill.");

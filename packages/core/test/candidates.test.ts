@@ -65,6 +65,28 @@ describe("findBillCandidates: shape and limits", () => {
     expect(c.snippet).not.toContain("Later news");
   });
 
+  it("cuts the quote at blank lines too, so menus do not run into it (congress.gov, 2026-11-29)", () => {
+    const text = "Citation\n\nSubscribe\n\nShare/Save\n\nSite Feedback\n\nHome > Legislation > 119th Congress > H.R.5408\n\nH.R.5408 - Faster Labor Contracts Act\n119th Congress (2025-2026) | Get alerts\n\nBill\n\nHide Overview";
+    const c = one(text);
+    expect(c.quoteSnippet).toContain("Home > Legislation > 119th Congress > H.R.5408");
+    expect(c.quoteSnippet).not.toContain("Subscribe");
+    expect(c.quoteSnippet).not.toContain("Hide Overview");
+  });
+
+  it("keeps a paragraph that opens with the bill number next to the one before it, in the quote", () => {
+    const c = one("Other news.\n\nThe House acted on the law.\n\nH.R. 815 would extend the program.\n\nLater news.");
+    expect(c.quoteSnippet).toContain("The House acted on the law.");
+    expect(c.quoteSnippet).toContain("H.R. 815 would extend the program.");
+    expect(c.quoteSnippet).not.toContain("Other news");
+  });
+
+  it("does not let headings shrink the model's snippet: it still reaches the body text (C3, 2026-11-29)", () => {
+    // Cut at blank lines, the snippet here was headings only and the on-device check passed a wrong bill.
+    const text = "Intro paragraph about the reserve.\n\nAdministrative and Government Law\n\nWhat Is HR 44?\n\nSPR Drawdown Rules and Restricted Entities\n\nThe bill would bar sales of reserve oil to China. Other text follows.";
+    const c = one(text);
+    expect(c.snippet).toContain("bar sales of reserve oil to China");
+  });
+
   it("caps the snippet at 600 characters", () => {
     const text = `${"word ".repeat(300)}H.R. 9 ${"more ".repeat(300)}.`;
     const c = one(text);

@@ -57,6 +57,18 @@ describe("BillCard", () => {
     expect(screen.getByText(QUOTE)).toBeTruthy();
   });
 
+  it("leaves out 'Found in this story' when there is no story sentence to quote", () => {
+    render(<BillCard result={{ ...card(hr1()), quote: null }} saved={false} onSave={async () => {}} />);
+    expect(screen.queryByText("Found in this story")).toBeNull();
+  });
+
+  it("says a date match plainly, without claiming the story named no session (PR #6 review)", () => {
+    // A stated session that did not fit can fall back to the story's date, so "the story did not say" may be false.
+    render(<BillCard result={{ ...card(hr1()), assumed: true }} saved={false} onSave={async () => {}} />);
+    expect(screen.getByText("Sidebar matched this bill by the story’s date. Check the official record.")).toBeTruthy();
+    expect(screen.queryByText(/did not say/)).toBeNull();
+  });
+
   it("copies the context paragraph and says so", async () => {
     writeText.mockResolvedValue(undefined);
     const record = hr1();

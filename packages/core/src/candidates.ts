@@ -8,7 +8,10 @@ export interface Candidate {
   jurisdiction: Jurisdiction;
   type: BillType;
   number: number;
+  /** Model context for the on-device checks: sentences split at . ! ? only (a wider window; see quoteSnippet). */
   snippet: string;
+  /** For display only: also split at blank lines, so menus and headings stay out of the quote. */
+  quoteSnippet: string;
   index: number;
   /** "Senate Bill 761" can be federal or Wisconsin; the on-device check decides. */
   ambiguous?: boolean;
@@ -62,10 +65,17 @@ const PATTERN = new RegExp(
 // ponytail: fixed abbreviation list; a sentence that really ends in "Sen." just gets a longer snippet.
 const SENTENCE_END = /(?<!\b(?:Rep|Reps|Sen|Sens|Gov|Lt|Gen|Mr|Mrs|Ms|Dr|St|Jr|Sr|Rev|Sgt|No|Inc|Co|Corp|vs|[A-Z]))[.!?]["'”’)\]]?\s+(?=["'“‘(\[]?[A-Z])/g;
 
-function sentenceStarts(text: string): number[] {
-  const starts = [0];
-  for (const m of text.matchAll(SENTENCE_END)) starts.push(m.index + m[0].length);
-  return starts;
+// For the quote only, a blank line ends a sentence too: extractPage ends every block with one, so a menu or
+// breadcrumb with no full stop stays out of what the reader sees (congress.gov, 2026-11-29). The model's snippet
+// keeps the wider window: cut at blank lines, a story whose bill appears only in headings gave the on-device
+// check headings alone, and it passed a wrong bill (C3, H.R. 44, 2026-11-29).
+const BLOCK_END = /\n[ \t]*\n\s*/g;
+
+function sentenceStarts(text: string, blocks = false): number[] {
+  const starts = new Set([0]);
+  for (const m of text.matchAll(SENTENCE_END)) starts.add(m.index + m[0].length);
+  if (blocks) for (const m of text.matchAll(BLOCK_END)) starts.add(m.index + m[0].length);
+  return [...starts].sort((a, b) => a - b);
 }
 
 function snippetAround(text: string, starts: number[], index: number, length: number): string {
@@ -89,6 +99,7 @@ function snippetAround(text: string, starts: number[], index: number, length: nu
 
 export function findBillCandidates(text: string): Candidate[] {
   const starts = sentenceStarts(text);
+  const quoteStarts = sentenceStarts(text, true);
   const seen = new Set<string>();
   const found: Candidate[] = [];
 
@@ -104,7 +115,8 @@ export function findBillCandidates(text: string): Candidate[] {
     seen.add(id);
     const raw = m[0];
     const snippet = snippetAround(text, starts, m.index, raw.length);
-    found.push({ raw, jurisdiction, type, number, index: m.index, snippet, ...(prefix === "either" ? { ambiguous: true } : {}) });
+    const quoteSnippet = snippetAround(text, quoteStarts, m.index, raw.length);
+    found.push({ raw, jurisdiction, type, number, index: m.index, snippet, quoteSnippet, ...(prefix === "either" ? { ambiguous: true } : {}) });
     if (found.length === MAX_CANDIDATES) break;
   }
   return found;

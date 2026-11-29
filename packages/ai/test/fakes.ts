@@ -15,7 +15,8 @@ export const firebaseAiMock = {
     ONLY_IN_CLOUD: "only_in_cloud",
     PREFER_IN_CLOUD: "prefer_in_cloud",
   },
-  Schema: new Proxy({}, { get: () => (arg: unknown) => ({ schema: arg }) }),
+  // Like the real Schema, every node carries "nullable": false (see schema.test.ts).
+  Schema: new Proxy({}, { get: () => (arg: unknown) => ({ schema: arg, nullable: false }) }),
 };
 
 export function setLanguageModel(availability: string | undefined) {

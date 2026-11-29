@@ -84,17 +84,19 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
             </dd>
           </div>
         </dl>
-        <figure className="flex flex-col gap-1">
-          <figcaption className="text-xs text-[#475467]">Found in this story</figcaption>
-          <blockquote className="border-l-2 border-[#D0D5DD] pl-3 text-[13px] text-[#344054]">{result.quote}</blockquote>
-        </figure>
+        {result.quote && (
+          <figure className="flex flex-col gap-1">
+            <figcaption className="text-xs text-[#475467]">Found in this story</figcaption>
+            <blockquote className="border-l-2 border-[#D0D5DD] pl-3 text-[13px] text-[#344054]">{result.quote}</blockquote>
+          </figure>
+        )}
         {summary && (
           <div className="flex flex-col gap-1.5">
             <p className="text-sm leading-relaxed text-[#344054]">{summary.text}</p>
             <Badge kind={summary.where === "cloud" ? "cloud" : "on-device"} />
           </div>
         )}
-        {assumed && <p className="text-xs text-[#475467]">The story did not say which Congress or session; Sidebar matched it by date. Check the official record.</p>}
+        {assumed && <p className="text-xs text-[#475467]">Sidebar matched this bill by the story’s date. Check the official record.</p>}
       </Card.Content>
       <Card.Footer className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-x-4">

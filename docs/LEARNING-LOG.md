@@ -44,3 +44,35 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 
 **In my words:**
 
+
+## 2026-11-29 — "The code is slow" was the computer running out of memory
+
+- **Expected:** Reads taking 28–98 seconds meant something in Sidebar's code was slow, and a few timing marks (stopwatch entries around each step) would point at it.
+- **Happened:** The marks showed every on-device answer taking 6–11 seconds. On the same Mac, freshly restarted, the same answers took about 1.4 seconds and whole reads took 5.7–8.7 seconds. The Mac had 75 MB of free memory and had pushed Chrome's model out to disk.
+- **Now believe:** Measure the machine before blaming the code, and time on-device AI on a machine in the state a real reader would have. The timing marks stay in the product because they made this visible.
+
+**In my words:**
+
+## 2026-11-29 — Two Firebase libraries waited on each other for 30 seconds
+
+- **Expected:** The occasional "Sign in first" error and 30-second stall were a one-off after installing the extension.
+- **Happened:** Sidebar's App Check step (the proof that a request comes from Sidebar) asked Firebase's sign-in library for a token. When that token had expired, the sign-in library first asked App Check for its own proof, while App Check was still waiting on us. Each waited for the other until a 30-second timeout, and the request then left with no proof and was refused.
+- **Now believe:** A step that one library calls must not call back into a library that depends on it. Sidebar now refreshes the sign-in token directly (57 ms), and every such request has a time limit.
+
+**In my words:**
+
+## 2026-11-29 — One invisible field changed the on-device model's answers
+
+- **Expected:** The answer format handed to the on-device model (the list of allowed answers) only limits what it can say, not what it decides.
+- **Happened:** The Firebase SDK adds a field, "nullable": false, to every part of that format. With it, Chrome's model read a Wisconsin bill as a U.S. bill 6 times out of 6. Without it, same question, same text, it answered Wisconsin 6 times out of 6.
+- **Now believe:** With a small on-device model, the answer format is part of the question. Capture exactly what reaches the model and change one thing at a time before blaming the prompt.
+
+**In my words:**
+
+## 2026-11-29 — Asking about several bills at once made the model agree with itself
+
+- **Expected:** Putting every bill in one question would be as accurate as one question per bill and much faster, as it had been for ranking related bills.
+- **Happened:** For the check that decides whether a bill card is shown, the combined question answered "fits" for all three bills in a story, including an unrelated drug-pricing act that shared a bill number. Asked alone, that pairing was "does not fit" 3 times out of 3. The fast version showed a wrong card; only running the full set of 25 test reads caught it.
+- **Now believe:** Batch questions only where a wrong answer cannot reach the reader by itself. The last check before a card stays one bill per question, even though a five-bill story then takes about 25 seconds, and every speed-up gets the full test set before it ships.
+
+**In my words:**

@@ -27,6 +27,12 @@ describe("extractPage", () => {
     expect(text).toMatch(/law\.\s*\n\s*H\.R\. 815/);
   });
 
+  it("ends every block with a blank line, so menu items and headings are separate from the text around them", () => {
+    document.body.innerHTML = "<main><ul><li>Citation</li><li>Subscribe</li></ul><h1>H.R.5408 - Faster Labor Contracts Act</h1><p>" + "Filler text. ".repeat(50) + "</p></main>";
+    const { text } = extractPage();
+    expect(text).toMatch(/Citation\n\n\s*Subscribe\n\n\s*H\.R\.5408 - Faster Labor Contracts Act\n\n/);
+  });
+
   it("reads the longest article, not a small widget that comes first (NPR, C5)", () => {
     const story = "Eleven states cut Medicaid coverage for refugees. ".repeat(20);
     document.body.innerHTML = `<article class="player-item">WUWM 89.7 FM On Air Now</article><article class="story"><p>${story}</p></article><article class="recommended-story">Another headline</article>`;
