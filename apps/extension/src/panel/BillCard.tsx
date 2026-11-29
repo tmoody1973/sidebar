@@ -84,10 +84,12 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
             </dd>
           </div>
         </dl>
-        <figure className="flex flex-col gap-1">
-          <figcaption className="text-xs text-[#475467]">Found in this story</figcaption>
-          <blockquote className="border-l-2 border-[#D0D5DD] pl-3 text-[13px] text-[#344054]">{result.quote}</blockquote>
-        </figure>
+        {result.quote && (
+          <figure className="flex flex-col gap-1">
+            <figcaption className="text-xs text-[#475467]">Found in this story</figcaption>
+            <blockquote className="border-l-2 border-[#D0D5DD] pl-3 text-[13px] text-[#344054]">{result.quote}</blockquote>
+          </figure>
+        )}
         {summary && (
           <div className="flex flex-col gap-1.5">
             <p className="text-sm leading-relaxed text-[#344054]">{summary.text}</p>

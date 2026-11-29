@@ -55,7 +55,7 @@ describe("runPipeline", () => {
     const result = await runPipeline(page, deps());
     if (result.state !== "results" || result.cards[0]?.kind !== "card") throw new Error("expected a card");
     expect(result.cards[0].quote).toContain("H.R. 2");
-    expect(result.cards[0].quote.length).toBeLessThanOrEqual(282);
+    expect(result.cards[0].quote!.length).toBeLessThanOrEqual(282);
   });
 
   it("uses the publish date for the default Congress", async () => {

@@ -20,6 +20,14 @@ export function contextParagraph(record: BillRecord, stage: StageResult): string
   ].join(" ");
 }
 
+// A story sentence ends in . ! or ? after a lowercase letter, digit or closing mark. The dots in "H.R. 2" or
+// "Rep." do not count, so a bill page's menus and headings (no sentence at all) give no quote.
+const SENTENCE_ENDING = /[\p{Ll}\p{N}"'”’)\]][.!?](?<!\b(?:Rep|Reps|Sen|Sens|Gov|Lt|Gen|Mr|Mrs|Ms|Dr|St|Jr|Sr|Rev|Sgt|No|Inc|Co|Corp|vs)\.)["'”’)\]]?(?:\s|$)/u;
+
+export function storyQuote(snippet: string, focus?: string): string | null {
+  return SENTENCE_ENDING.test(snippet) ? shortQuote(snippet, focus) : null;
+}
+
 // focus: the bill mention. When the text is long, the cut keeps the mention in view.
 export function shortQuote(text: string, focus?: string, max = 280): string {
   const clean = text.replace(/\s+/g, " ").trim();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextParagraph, shortQuote } from "../src/context";
+import { contextParagraph, shortQuote, storyQuote } from "../src/context";
 import { longDate, stageLabel, whereLabel } from "../src/labels";
 import { fromCongressGov } from "../src/record";
 import { stageFromRecord } from "../src/stage";
@@ -58,5 +58,24 @@ describe("shortQuote", () => {
     expect(q.length).toBeLessThanOrEqual(281);
     expect(q.endsWith("…")).toBe(true);
     expect(q).not.toMatch(/\s…$/);
+  });
+});
+
+describe("storyQuote", () => {
+  it("quotes a real sentence from the story", () => {
+    expect(storyQuote("Leaders scheduled H.R. 2 for a vote. It passed 220 to 215.", "H.R. 2")).toBe("Leaders scheduled H.R. 2 for a vote. It passed 220 to 215.");
+  });
+
+  it("returns nothing for menu and heading text with no sentence (congress.gov bill page)", () => {
+    expect(storyQuote("Site Feedback\n\nHome > Legislation > 119th Congress > H.R.5408\n\nH.R.5408 - Faster Labor Contracts Act\n119th Congress (2025-2026) | Get alerts", "H.R.5408")).toBeNull();
+  });
+
+  it("does not mistake the dots in a bill number for a sentence end", () => {
+    expect(storyQuote("See H.R. 2 and S. 5 under Rep. Smith", "H.R. 2")).toBeNull();
+  });
+
+  it("counts a sentence that ends in a closing quote or a number", () => {
+    expect(storyQuote("“We will pass H.R. 2,” she said.", "H.R. 2")).not.toBeNull();
+    expect(storyQuote("The vote on H.R. 2 was 220 to 215.", "H.R. 2")).not.toBeNull();
   });
 });

@@ -57,6 +57,11 @@ describe("BillCard", () => {
     expect(screen.getByText(QUOTE)).toBeTruthy();
   });
 
+  it("leaves out 'Found in this story' when there is no story sentence to quote", () => {
+    render(<BillCard result={{ ...card(hr1()), quote: null }} saved={false} onSave={async () => {}} />);
+    expect(screen.queryByText("Found in this story")).toBeNull();
+  });
+
   it("copies the context paragraph and says so", async () => {
     writeText.mockResolvedValue(undefined);
     const record = hr1();

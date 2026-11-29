@@ -11,7 +11,7 @@ import {
   isPlaceholder,
   parsePublishDate,
   resolveDefault,
-  shortQuote,
+  storyQuote,
   stageFromRecord,
   summaryLanguage,
   titleSharesKeyword,
@@ -39,8 +39,9 @@ export interface PipelineDeps {
 }
 
 export type CardResult =
-  // quote: the article sentences that matched. Private text: shown in the panel, never sent or copied (rule 2).
-  | { kind: "card"; record: BillRecord; stage: StageResult; assumed: boolean; votes: Votes; quote: string; language: SummaryLanguage }
+  // quote: the article sentences that matched, or null when the page has no sentence there (a bill page's menus).
+  // Private text: shown in the panel, never sent or copied (rule 2).
+  | { kind: "card"; record: BillRecord; stage: StageResult; assumed: boolean; votes: Votes; quote: string | null; language: SummaryLanguage }
   | { kind: "lookup-error"; billId: string; label: string };
 
 export type PipelineResult =
@@ -124,7 +125,7 @@ export async function runPipeline(page: Page, deps: PipelineDeps): Promise<Pipel
     let result = await attempt(c, first, deps, page.title, false);
     if (result.kind === "no-fit" && assumed) result = await attempt(c, first - (c.jurisdiction === "us" ? 1 : 2), deps, page.title, true);
 
-    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed, votes: result.votes, quote: shortQuote(c.snippet, c.raw), language: summaryLanguage(page.lang) });
+    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed, votes: result.votes, quote: storyQuote(c.quoteSnippet, c.raw), language: summaryLanguage(page.lang) });
     else if (result.kind === "error") cards.push({ kind: "lookup-error", billId: formatBillId({ jurisdiction: c.jurisdiction, congressOrSession: first, type: c.type, number: c.number }), label: displayNumber(c) });
     else dropped += 1;
   }
