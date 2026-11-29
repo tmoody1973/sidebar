@@ -82,16 +82,30 @@ describe("related search failed", () => {
   });
 });
 
+const searchRow = { id: "1", at: 1, task: "Search for related bills", where: "lookup", door: "none", sent: "Search words chosen on your device: landlord tax credits. Sidebar's server then searched Open States." } as const;
+
 describe("panel footer", () => {
-  it("says what was sent, then links to the ledger", () => {
-    render(<PanelFooter rows={[]} keywords={["landlord tax credits"]} />);
+  it("says what was sent, from the ledger rows, then links to the ledger", () => {
+    render(<PanelFooter rows={[searchRow]} />);
     expect(screen.getByText(/Sent from this page: topic keywords only \(landlord tax credits\)\. Article text sent: none\./)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "View privacy ledger" }));
     expect(createTab).toHaveBeenCalledWith({ url: "ledger.html" });
   });
 
-  it("says nothing was sent when nothing was", () => {
-    render(<PanelFooter rows={[]} keywords={[]} />);
+  it("says nothing was sent when no row says otherwise (a story that was not searched)", () => {
+    render(<PanelFooter rows={[]} />);
     expect(screen.getByText(/Nothing has been sent\./)).toBeTruthy();
+    expect(screen.queryByText(/keywords/)).toBeNull();
+  });
+
+  it("still names the keywords when the search failed, because its row was written", () => {
+    render(<PanelFooter rows={[searchRow]} />);
+    expect(screen.getByText(/topic keywords only/)).toBeTruthy();
+  });
+
+  it("while searching, shows only the ledger link", () => {
+    render(<PanelFooter rows={[searchRow]} searching />);
+    expect(screen.queryByText(/Sent from this page|Nothing has been sent/)).toBeNull();
+    expect(screen.getByRole("button", { name: "View privacy ledger" })).toBeTruthy();
   });
 });

@@ -37,7 +37,7 @@ export function StateCard({ title, body, progress, primary, secondary }: {
 }) {
   return (
     <section className="flex flex-col gap-2.5 rounded-xl border border-[#E4E7EC] bg-white p-[18px]">
-      <h2 className="text-base font-semibold leading-snug text-[#101828]">{title}</h2>
+      <h2 className="text-base font-semibold leading-[1.3] text-[#101828]">{title}</h2>
       <p className="text-sm leading-normal text-[#344054]">{body}</p>
       {progress !== undefined && (
         <ProgressBar aria-label="Progress" value={progress}>

@@ -187,7 +187,7 @@ export function App() {
           <Results result={view.result} related={view.related} saved={view.saved} onRetry={() => void read(view.page)} onLookForRelated={() => void lookForRelated()} />
         )}
 
-        {view.kind === "done" && <PanelFooter rows={view.rows} keywords={typeof view.related === "object" && view.related ? (view.related.state === "error" ? [] : view.related.keywords) : []} />}
+        {view.kind === "done" && <PanelFooter rows={view.rows} searching={view.related === "searching"} />}
       </main>
     </div>
   );
@@ -211,10 +211,11 @@ export function Reading({ label }: { label: string }) {
 }
 
 // What left the device from this page (code builds the sentence from the ledger), then the ledger link.
-export function PanelFooter({ rows, keywords }: { rows: readonly LedgerRow[]; keywords: readonly string[] }) {
+// While a related search runs its ledger row is still being written, so the sentence waits.
+export function PanelFooter({ rows, searching = false }: { rows: readonly LedgerRow[]; searching?: boolean }) {
   return (
     <p className="mt-auto border-t border-[#E4E7EC] pt-3 text-xs leading-normal text-[#475467]">
-      {sentSummary(rows, keywords)}{" "}
+      {searching ? null : <>{sentSummary(rows)}{" "}</>}
       <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("ledger.html") })} className="text-[#1F4FD8] underline">
         View privacy ledger
       </button>

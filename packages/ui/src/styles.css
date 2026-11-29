@@ -23,3 +23,8 @@
     animation: none !important;
   }
 }
+
+/* Chrome injects `body { font-family: system-ui }` into extension pages; it beats the html rule, so set it here. */
+body {
+  font-family: var(--font-sans);
+}

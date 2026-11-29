@@ -19,4 +19,8 @@ describe("styles.css fonts", () => {
     expect(css).toMatch(/--font-display:/);
     expect(css).toMatch(/--font-sans:\s*"?Inter/);
   });
+
+  it("sets the body font, which beats Chrome's extension-page default", () => {
+    expect(css).toMatch(/body\s*\{[^}]*font-family:\s*var\(--font-sans\)/);
+  });
 });
