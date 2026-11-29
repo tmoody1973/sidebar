@@ -9,10 +9,10 @@ import { getState } from "./state";
 import type { Votes } from "@sidebar/core";
 
 export type CandidateJurisdiction = "US" | "Wisconsin" | "other state" | "unclear";
+/** The Congress or session is read from the sentences by code (statedSession), not by the model. */
 export interface CandidateCheck {
   isBill: boolean;
   jurisdiction: CandidateJurisdiction;
-  congressOrSession: number | null;
 }
 export type TitleFit = "fits" | "does not fit" | "unsure";
 
@@ -98,37 +98,32 @@ async function voteMany<L extends string>(
 // before any text (2026-11-29), so five numbers asked one by one took ~10.5 s. Each reference keeps its own
 // sentences; the headline and dateline are given once. The headline often names the state when the sentences
 // do not (B1: "AB 722" alone read as "other state").
-const CANDIDATE_SCHEMA = Schema.object({
-  properties: {
-    isBill: Schema.boolean(),
-    jurisdiction: Schema.enumString({ enum: [...JURISDICTIONS] }),
-    congressOrSession: Schema.integer(),
-  },
-  optionalProperties: ["congressOrSession"],
-});
-const NOT_A_BILL: CandidateCheck = { isBill: false, jurisdiction: "unclear", congressOrSession: null };
-
-function toCandidateCheck(raw: unknown): CandidateCheck {
-  const parsed = raw as { isBill?: unknown; jurisdiction?: unknown; congressOrSession?: unknown } | null | undefined;
-  if (!parsed || typeof parsed.isBill !== "boolean" || !JURISDICTIONS.includes(parsed.jurisdiction as CandidateJurisdiction)) return NOT_A_BILL;
-  const n = parsed.congressOrSession;
-  return {
-    isBill: parsed.isBill,
-    jurisdiction: parsed.jurisdiction as CandidateJurisdiction,
-    congressOrSession: typeof n === "number" && Number.isInteger(n) && n > 0 ? n : null,
-  };
-}
+// One list of kinds, one per reference, in order. Probes on B2 (5 refs, 2026-11-29): this list 2.7–2.8 s and AB 38
+// read as Wisconsin 3/3; a numbered field per reference 3.7 s but AB 38 read as "not a bill" 3/3; an object with
+// isBill, jurisdiction and session per reference 7.1–7.3 s.
+const KINDS = ["US bill", "Wisconsin bill", "other state bill", "not a bill", "unclear"] as const;
+const KIND_TO_CHECK: Record<(typeof KINDS)[number], CandidateCheck> = {
+  "US bill": { isBill: true, jurisdiction: "US" },
+  "Wisconsin bill": { isBill: true, jurisdiction: "Wisconsin" },
+  "other state bill": { isBill: true, jurisdiction: "other state" },
+  "not a bill": { isBill: false, jurisdiction: "unclear" },
+  unclear: { isBill: true, jurisdiction: "unclear" },
+};
+const NOT_A_BILL: CandidateCheck = { isBill: false, jurisdiction: "unclear" };
 
 export async function checkCandidates(input: { items: { raw: string; snippet: string }[]; dateline?: string; headline?: string }): Promise<CandidateCheck[]> {
-  if (input.items.length === 0) return [];
+  const n = input.items.length;
+  if (n === 0) return [];
   const { config } = getState();
-  const keys = input.items.map((_, k) => `ref${k + 1}`);
-  const model = onDeviceModel(aiRef!, Schema.object({ properties: Object.fromEntries(keys.map((k) => [k, CANDIDATE_SCHEMA])) }));
+  const model = onDeviceModel(aiRef!, Schema.object({ properties: { kinds: Schema.array({ items: Schema.enumString({ enum: [...KINDS] }), minItems: n, maxItems: n }) } }));
   const headline = input.headline ? `HEADLINE: ${input.headline.slice(0, 200)}\n` : "";
   const refs = input.items.map((c, k) => `REFERENCE ${k + 1}: ${c.raw}\nSENTENCES ${k + 1}:\n${c.snippet}`).join("\n\n");
-  const prompt = `${config.promptCheckCandidate}\n\n${headline}DATELINE: ${input.dateline ?? "none"}\n\n${refs}\n\nAnswer for each REFERENCE as ref1, ref2 and so on.`;
-  const parsed = parseJson(await runOnDevice(model, prompt, "Check bill numbers in context", "private"));
-  return keys.map((k) => toCandidateCheck(parsed?.[k]));
+  const prompt = `${config.promptCheckCandidate}\n\n${headline}DATELINE: ${input.dateline ?? "none"}\n\n${refs}\n\nAnswer with a list of kinds, one per REFERENCE, in order.`;
+  const kinds = parseJson(await runOnDevice(model, prompt, "Check bill numbers in context", "private"))?.kinds;
+  return input.items.map((_, k) => {
+    const kind = Array.isArray(kinds) ? kinds[k] : undefined;
+    return KINDS.includes(kind) ? KIND_TO_CHECK[kind as (typeof KINDS)[number]] : NOT_A_BILL;
+  });
 }
 
 // The summary matters: titles like "DEFIANCE Act of 2025" say nothing about the subject (2026-11-28 test:

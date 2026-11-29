@@ -17,7 +17,7 @@ describe("runPipeline: Wisconsin", () => {
     const result = await runPipeline(
       { title: "Budget fight", text, published: "2025-06-10T09:00:00Z" },
       {
-        ...batched({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "Wisconsin" as const, congressOrSession: null })), checkTitleFit: vi.fn(async () => ({ fit: "fits" as const, votes: { agree: 2, asked: 2 } })) }),
+        ...batched({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "Wisconsin" as const })), checkTitleFit: vi.fn(async () => ({ fit: "fits" as const, votes: { agree: 2, asked: 2 } })) }),
         lookupBill,
         online: true,
         now: NOW,
@@ -34,7 +34,7 @@ describe("runPipeline: Wisconsin", () => {
     });
     await runPipeline(
       { title: "Budget fight", text, published: "2025-06-10T09:00:00Z" },
-      { ...batched({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "Wisconsin" as const, congressOrSession: null })), checkTitleFit: vi.fn(async () => ({ fit: "fits" as const, votes: { agree: 2, asked: 2 } })) }), lookupBill, online: true, now: NOW },
+      { ...batched({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "Wisconsin" as const })), checkTitleFit: vi.fn(async () => ({ fit: "fits" as const, votes: { agree: 2, asked: 2 } })) }), lookupBill, online: true, now: NOW },
     );
     expect(lookupBill.mock.calls.map((c) => c[0])).toEqual(["wi-2025-ab-50", "wi-2023-ab-50"]);
   });
@@ -45,7 +45,7 @@ describe("runPipeline: uncertain 'Senate Bill N'", () => {
     const lookupBill = vi.fn(async (_id: string): Promise<never> => Promise.reject(Object.assign(new Error("nf"), { code: "functions/not-found" })));
     await runPipeline(
       { title: "Senate", text: `The Senate approved Senate Bill 761 by a wide margin in Washington. ${"Members spoke for hours about the measure and its cost. ".repeat(4)}`, published: "2026-03-02T09:00:00Z" },
-      { ...batched({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: null })), checkTitleFit: vi.fn(async () => ({ fit: "fits" as const, votes: { agree: 2, asked: 2 } })) }), lookupBill, online: true, now: NOW },
+      { ...batched({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const })), checkTitleFit: vi.fn(async () => ({ fit: "fits" as const, votes: { agree: 2, asked: 2 } })) }), lookupBill, online: true, now: NOW },
     );
     expect(lookupBill.mock.calls[0]?.[0]).toBe("us-119-s-761");
   });

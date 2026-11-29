@@ -18,15 +18,15 @@ beforeEach(() => {
 
 describe("private door", () => {
   it("checkCandidates asks once for every reference and keeps the order", async () => {
-    respond(JSON.stringify({ ref1: { isBill: true, jurisdiction: "US", congressOrSession: 118 }, ref2: { isBill: false, jurisdiction: "unclear" } }));
+    respond(JSON.stringify({ kinds: ["US bill", "not a bill"] }));
     const checks = await ai.checkCandidates({
       items: [{ raw: "H.R. 2", snippet: "In 2023 the House passed H.R. 2." }, { raw: "S. 5", snippet: "Section S. 5 of the report." }],
       dateline: "May 11, 2023",
       headline: "House passes border bill",
     });
     expect(checks).toEqual([
-      { isBill: true, jurisdiction: "US", congressOrSession: 118 },
-      { isBill: false, jurisdiction: "unclear", congressOrSession: null },
+      { isBill: true, jurisdiction: "US" },
+      { isBill: false, jurisdiction: "unclear" },
     ]);
     expect(generateContent).toHaveBeenCalledTimes(1);
     const prompt = String(generateContent.mock.calls[0]![0]);
@@ -40,23 +40,36 @@ describe("private door", () => {
   });
 
   it("hands Chrome an answer format with no 'nullable' (it changed answers, 2026-11-29)", async () => {
-    respond(JSON.stringify({ ref1: { isBill: true, jurisdiction: "US" } }));
+    respond(JSON.stringify({ kinds: ["US bill"] }));
     await ai.checkCandidates({ items: [{ raw: "H.R. 2", snippet: "x" }] });
     const params = (getGenerativeModel.mock.calls.at(-1) as unknown[])[1] as { onDeviceParams: { promptOptions: { responseConstraint: unknown } } };
     expect(JSON.stringify(params.onDeviceParams.promptOptions.responseConstraint)).not.toContain("nullable");
   });
 
-  it("checkCandidates makes only a garbled reference 'not a bill'", async () => {
-    respond(JSON.stringify({ ref1: { isBill: true, jurisdiction: "Wisconsin", congressOrSession: 2025 }, ref2: { isBill: "yes" } }));
-    expect(await ai.checkCandidates({ items: [{ raw: "AB 1", snippet: "a" }, { raw: "AB 2", snippet: "b" }] })).toEqual([
-      { isBill: true, jurisdiction: "Wisconsin", congressOrSession: 2025 },
-      { isBill: false, jurisdiction: "unclear", congressOrSession: null },
+  it("checkCandidates makes only a garbled or missing entry 'not a bill'", async () => {
+    respond(JSON.stringify({ kinds: ["Wisconsin bill", 7] }));
+    const two = [{ raw: "AB 1", snippet: "a" }, { raw: "AB 2", snippet: "b" }];
+    expect(await ai.checkCandidates({ items: two })).toEqual([
+      { isBill: true, jurisdiction: "Wisconsin" },
+      { isBill: false, jurisdiction: "unclear" },
     ]);
+    respond(JSON.stringify({ kinds: ["other state bill"] })); // a list too short
+    expect(await ai.checkCandidates({ items: two })).toEqual([
+      { isBill: true, jurisdiction: "other state" },
+      { isBill: false, jurisdiction: "unclear" },
+    ]);
+  });
+
+  it("checkCandidates asks for one list with exactly one kind per reference", async () => {
+    respond(JSON.stringify({ kinds: ["US bill", "US bill", "unclear"] }));
+    expect((await ai.checkCandidates({ items: [{ raw: "H.R. 1", snippet: "a" }, { raw: "H.R. 2", snippet: "b" }, { raw: "H.R. 3", snippet: "c" }] }))[2]).toEqual({ isBill: true, jurisdiction: "unclear" });
+    const params = (getGenerativeModel.mock.calls.at(-1) as unknown[])[1] as { onDeviceParams: { promptOptions: { responseConstraint: unknown } } };
+    expect(JSON.stringify(params.onDeviceParams.promptOptions.responseConstraint)).toContain('"minItems":3,"maxItems":3');
   });
 
   it("checkCandidates treats a malformed answer as not a bill, for every reference", async () => {
     respond("not json");
-    expect(await ai.checkCandidates({ items: [{ raw: "H.R. 2", snippet: "x" }] })).toEqual([{ isBill: false, jurisdiction: "unclear", congressOrSession: null }]);
+    expect(await ai.checkCandidates({ items: [{ raw: "H.R. 2", snippet: "x" }] })).toEqual([{ isBill: false, jurisdiction: "unclear" }]);
   });
 
   it("checkCandidates sends nothing for an empty list", async () => {
@@ -131,13 +144,13 @@ describe("private door", () => {
   });
 
   it("checkCandidates shows the model the article headline when there is one", async () => {
-    respond(JSON.stringify({ ref1: { isBill: true, jurisdiction: "Wisconsin" } }));
+    respond(JSON.stringify({ kinds: ["Wisconsin bill"] }));
     await ai.checkCandidates({ items: [{ raw: "AB 722", snippet: "That bill, AB 722, would regulate data centers." }], headline: "Assembly passes GOP bill to regulate data centers in Wisconsin" });
     expect(String(generateContent.mock.calls[0]![0])).toContain("HEADLINE: Assembly passes GOP bill to regulate data centers in Wisconsin");
   });
 
   it("throws and records a cloud row if the SDK reports the call ran in the cloud", async () => {
-    respond(JSON.stringify({ ref1: { isBill: true, jurisdiction: "US", congressOrSession: null } }), "in_cloud");
+    respond(JSON.stringify({ kinds: ["US bill"] }), "in_cloud");
     await expect(ai.checkCandidates({ items: [{ raw: "H.R. 2", snippet: "x" }] })).rejects.toThrow(/cloud/);
     const [row] = await ledger.list();
     expect(row).toMatchObject({ where: "cloud", door: "private" });

@@ -5,12 +5,12 @@ import type { CandidateCheck, TitleFit } from "@sidebar/ai";
 import {
   displayNumber,
   hasKeywords,
-  ordinal,
   findBillCandidates,
   formatBillId,
   isPlaceholder,
   parsePublishDate,
   resolveDefault,
+  statedSession,
   storyQuote,
   stageFromRecord,
   summaryLanguage,
@@ -108,12 +108,6 @@ function matchJurisdiction(c: Candidate, said: CandidateCheck["jurisdiction"]): 
   return null;
 }
 
-// A Congress or session the model names is trusted only if the sentences actually say it.
-function plausible(c: Candidate, n: number | null): n is number {
-  if (n === null) return false;
-  if (c.jurisdiction === "us") return n >= 93 && n <= 130 && c.snippet.includes(ordinal(n));
-  return n >= 1990 && n <= 2100 && n % 2 === 1 && c.snippet.includes(String(n));
-}
 
 export async function runPipeline(page: Page, deps: PipelineDeps): Promise<PipelineResult> {
   if (page.text.trim().length < MIN_TEXT) return { state: "unreadable" };
@@ -132,7 +126,8 @@ export async function runPipeline(page: Page, deps: PipelineDeps): Promise<Pipel
       dropped += 1;
       return;
     }
-    confirmed.push({ c, stated: plausible(c, check.congressOrSession) ? check.congressOrSession : null });
+    // The session comes from the sentences, read by code (statedSession); null uses the story's date.
+    confirmed.push({ c, stated: statedSession(c.snippet, c.jurisdiction) });
   });
 
   if (!deps.online) return { state: "offline", found: confirmed.map(({ c }) => displayNumber(c)) };

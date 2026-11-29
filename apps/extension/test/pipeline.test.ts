@@ -19,7 +19,7 @@ type OneByOne = { checkCandidate: OneCandidate; checkTitleFit: OneFit };
 
 function deps(over: Partial<PipelineDeps & OneByOne> = {}): PipelineDeps & OneByOne {
   const one: OneByOne = {
-    checkCandidate: over.checkCandidate ?? vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: null })),
+    checkCandidate: over.checkCandidate ?? vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const })),
     checkTitleFit: over.checkTitleFit ?? vi.fn(async () => ({ fit: "fits" as const, votes: { agree: 2, asked: 2 } })),
   };
   return {
@@ -40,7 +40,7 @@ const spikeArticle = { title: "House GOP border bill", text: pad("Republicans pu
 
 describe("runPipeline", () => {
   it("never shows the 119th Congress H.R. 2 placeholder; retries the previous Congress", async () => {
-    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: null })) });
+    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const })) });
     const result = await runPipeline({ ...spikeArticle, published: undefined }, d);
     expect(result.state).toBe("results");
     if (result.state !== "results") return;
@@ -73,14 +73,14 @@ describe("runPipeline", () => {
   });
 
   it("drops a candidate the model places in another state, without a lookup", async () => {
-    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "other state" as const, congressOrSession: null })) });
+    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "other state" as const })) });
     const result = await runPipeline({ title: "CA", text: pad("California lawmakers revisited AB 5, the gig worker law, on Monday.") }, d);
     expect(result).toMatchObject({ state: "results", cards: [], dropped: 1 });
     expect(d.lookupBill).not.toHaveBeenCalled();
   });
 
   it("drops a candidate whose jurisdiction disagrees with its pattern", async () => {
-    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "Wisconsin" as const, congressOrSession: null })) });
+    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "Wisconsin" as const })) });
     const result = await runPipeline(spikeArticle, d);
     expect(result).toMatchObject({ state: "results", cards: [], dropped: 1 });
   });
@@ -120,22 +120,22 @@ describe("runPipeline", () => {
     expect(d.lookupBill).not.toHaveBeenCalled();
   });
 
-  it("uses the Congress the model reads from the text when stated", async () => {
-    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: 118 })) });
-    await runPipeline({ ...spikeArticle, published: "2026-01-01" }, d);
-    expect(d.lookupBill).toHaveBeenCalledWith("us-118-hr-2");
+  it("uses a Wisconsin session the sentences state, read by code", async () => {
+    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "Wisconsin" as const })) });
+    await runPipeline({ title: "x", text: pad("In the 2023 legislative session, Assembly Bill 50 failed in the Senate."), published: "2026-01-01" }, d);
+    expect(vi.mocked(d.lookupBill).mock.calls[0]?.[0]).toBe("wi-2023-ab-50");
   });
 });
 
 describe("runPipeline: review fixes", () => {
-  it("trusts a Congress the model names only if the sentences say it", async () => {
-    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: 117 })) });
-    await runPipeline({ ...spikeArticle, published: "2026-01-01" }, d);
+  it("falls back to the story date when the sentences state no Congress", async () => {
+    const d = deps();
+    await runPipeline({ title: "x", text: pad("Republicans pushed H.R. 2 through the House."), published: "2026-01-01" }, d);
     expect(vi.mocked(d.lookupBill).mock.calls[0]?.[0]).toBe("us-119-hr-2");
   });
 
   it("uses a Congress written in the sentences, without the date fallback", async () => {
-    const d = deps({ checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: 118 })) });
+    const d = deps();
     const text = pad("In the 118th Congress, Republicans pushed H.R. 2 through the House.");
     await runPipeline({ title: "x", text, published: "2026-01-01" }, d);
     expect(vi.mocked(d.lookupBill).mock.calls.map((c) => c[0])).toEqual(["us-118-hr-2"]);
@@ -191,7 +191,7 @@ describe("runPipeline: older-session fallback needs a shared topic word", () => 
 
   it("rejects a previous-session bill the model calls a fit when no topic word is shared", async () => {
     const d = deps({
-      checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "Wisconsin" as const, congressOrSession: null })),
+      checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "Wisconsin" as const })),
       checkTitleFit: vi.fn(async (input: { officialTitle: string }) => ({ fit: input.officialTitle.includes("truancy") ? ("fits" as const) : ("does not fit" as const), votes: { agree: 2, asked: 2 } })),
       lookupBill: vi.fn(async (id: string) => (id === "wi-2023-ab-1027" ? truancy : record({ billId: id, title: "Relating to: sharing FoodShare data with the federal government.", otherTitles: [] }))),
     });
