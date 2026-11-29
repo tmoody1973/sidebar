@@ -1,3 +1,5 @@
+import type { DocketEntry } from "@sidebar/ui";
+
 // Sign-in pieces for the website, written against injected functions so they can be tested.
 
 const EXPIRED = "This link has expired. Open your docket from the extension again.";
@@ -23,11 +25,49 @@ export async function consumePass(
 export function linkGoogleMessage(error: unknown): string | null {
   const code = (error as { code?: string })?.code;
   if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return null;
-  if (code === "auth/credential-already-in-use") return "That Google account already has a Sidebar docket. Your bills here are unchanged; nothing was lost.";
   return "Could not sign in with Google. Try again.";
 }
 
 // A pass (custom token) sign-in is not marked anonymous, so check for an actual Google link.
 export function hasGoogle(user: { isAnonymous?: boolean; providerData: { providerId: string }[] } | null): boolean {
   return user?.providerData.some((p) => p.providerId === "google.com") ?? false;
+}
+
+const SIGNED_IN = "Signed in with Google. ";
+const plural = (n: number) => (n === 1 ? "1 saved bill" : `${n} saved bills`);
+
+// The Google account already exists, so link failed. Read this browser's docket FIRST (we are still the
+// temporary user, the only one who may read it), sign in to Google, then copy over bills it does not have.
+export async function moveIntoGoogleAccount(deps: {
+  listTemp(): Promise<DocketEntry[]>;
+  signIn(): Promise<string>;
+  listGoogle(uid: string): Promise<DocketEntry[]>;
+  copy(uid: string, entry: DocketEntry): Promise<void>;
+}): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
+  const temp = await deps.listTemp().catch(() => null);
+  let uid: string;
+  try {
+    uid = await deps.signIn();
+  } catch {
+    return { ok: false, message: "Could not sign in with Google. Try again." };
+  }
+  if (!temp) return { ok: true, message: `${SIGNED_IN}The bills saved in this browser could not be read, so none were copied.` };
+  // If the Google docket cannot be read, copy everything anyway: the rules refuse to overwrite an existing entry.
+  const have = await deps.listGoogle(uid).then((list) => new Set(list.map((e) => e.billId))).catch(() => null);
+  const todo = have ? temp.filter((e) => !have.has(e.billId)) : temp;
+  if (todo.length === 0) return { ok: true, message: `${SIGNED_IN}This is the docket saved with your Google account.` };
+  const results = await Promise.allSettled(todo.map((e) => deps.copy(uid, e)));
+  const copied = results.filter((r) => r.status === "fulfilled").length;
+  if (!have) {
+    return { ok: true, message: copied > 0
+      ? `${SIGNED_IN}The bills saved in this browser were added to your Google docket where they were missing.`
+      : `${SIGNED_IN}The docket saved with your Google account could not be read, so none of the bills from this browser were copied.` };
+  }
+  if (copied === 0) return { ok: true, message: `${SIGNED_IN}The ${plural(todo.length)} from this browser could not be copied.` };
+  return {
+    ok: true,
+    message: copied === todo.length
+      ? `${SIGNED_IN}${plural(copied)} from this browser came with you.`
+      : `${SIGNED_IN}${copied} of ${plural(todo.length)} from this browser came with you. The others could not be copied.`,
+  };
 }

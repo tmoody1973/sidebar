@@ -1,11 +1,11 @@
 import "@sidebar/ui/styles.css";
 import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, type User } from "firebase/auth";
+import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, signInWithCredential, type User } from "firebase/auth";
 import { cloudReason, getModelStatus, summarizeOfficial, summarizeOfficialHybrid } from "@sidebar/ai";
 import type { BillRecord } from "@sidebar/core";
-import { BillPage, DocketPage, LedgerPage, listDocket, localStorageConsent, markSeen, type CloudOption } from "@sidebar/ui";
-import { consumePass, hasGoogle, linkGoogleMessage } from "./auth";
+import { BillPage, copyEntry, DocketPage, LedgerPage, listDocket, localStorageConsent, markSeen, type CloudOption } from "@sidebar/ui";
+import { consumePass, hasGoogle, linkGoogleMessage, moveIntoGoogleAccount } from "./auth";
 import { auth, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
 
 const path = location.pathname;
@@ -61,6 +61,26 @@ function App() {
     });
   }, []);
 
+  // Bumped after a Google sign-in finishes copying, so the docket list reloads for the new account.
+  const [docketVersion, setDocketVersion] = useState(0);
+
+  // Google is already attached to another Sidebar account: sign in to it and bring this browser's bills along.
+  const signInToExistingGoogle = async (error: unknown) => {
+    const credential = GoogleAuthProvider.credentialFromError(error as Parameters<typeof GoogleAuthProvider.credentialFromError>[0]);
+    const result = await moveIntoGoogleAccount({
+      listTemp: async () => listDocket(db, await ensureSignedIn(), ledger),
+      signIn: async () => {
+        if (!credential) throw new Error("No Google credential in the error");
+        await ledger.append({ task: "Sign in with Google", where: "account", door: "none", sent: "Google sign-in request (existing account)" });
+        return (await signInWithCredential(auth, credential)).user.uid;
+      },
+      listGoogle: (uid) => listDocket(db, uid, ledger),
+      copy: (uid, entry) => copyEntry(db, uid, entry, ledger),
+    });
+    setMessage(result.message);
+    if (result.ok) setDocketVersion((v) => v + 1);
+  };
+
   const google = async () => {
     if (!auth.currentUser) return;
     try {
@@ -68,11 +88,14 @@ function App() {
       await linkWithPopup(auth.currentUser, new GoogleAuthProvider());
       setMessage("Signed in with Google. Your docket now follows your Google account.");
     } catch (error) {
-      setMessage(linkGoogleMessage(error));
+      if ((error as { code?: string })?.code === "auth/credential-already-in-use") await signInToExistingGoogle(error);
+      else setMessage(linkGoogleMessage(error));
     }
   };
 
-  const loadEntries = useCallback(async () => listDocket(db, await ensureSignedIn(), ledger), []);
+  // A new key per account and per finished copy makes DocketPage reload its list.
+  const docketKey = `${user?.uid ?? ""}:${docketVersion}`;
+  const loadEntries = useCallback(async () => listDocket(db, await ensureSignedIn(), ledger), [docketKey]);
   const onLoaded = useCallback(async (record: BillRecord) => {
     try {
       await markSeen(db, await ensureSignedIn(), record);
