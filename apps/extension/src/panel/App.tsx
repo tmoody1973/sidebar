@@ -11,6 +11,7 @@ import { findRelated, type RelatedResult } from "./related";
 import { RelatedBills } from "./RelatedBills";
 import { NoNumberPrompt } from "./NoNumberPrompt";
 import { readActivePage } from "./readPage";
+import { useOnReconnect } from "./useOnReconnect";
 
 type View =
   | { kind: "idle" }
@@ -132,6 +133,12 @@ export function App() {
     const more = (await ledger.list()).filter((r) => r.at >= since);
     setView((v) => (v.kind === "done" && v.page === page ? { ...v, related, rows: [...v.rows, ...more] } : v));
   };
+
+  // The offline card promises "Status lookups will run when you reconnect": read the same page again when the network returns.
+  // A running read or a different page means the view is no longer the offline result for the current page, so the hook is inactive.
+  useOnReconnect(view.kind === "done" && view.result.state === "offline" && currentPage.current === view.page, () => {
+    if (view.kind === "done") void read(view.page);
+  });
 
   const modelReady = status === "available";
 
