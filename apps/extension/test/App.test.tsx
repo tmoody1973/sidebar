@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Renders the real App. Mocks sit at module boundaries only (Firebase, the on-device model, reading the tab,
 // the docket store); sentSummary, runPipeline, findRelated, Results and PanelFooter are the real ones.
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLedger, fromCongressGov, lookupSent, memoryStore, searchSent, type BillRecord } from "@sidebar/core";
 import { fixture } from "../../../packages/core/test/load";
@@ -150,5 +150,40 @@ describe("App footer", () => {
     const main = container.querySelector("main")!;
     expect(main.className).toContain("px-5 py-4");
     expect(main.className).not.toMatch(/(^|\s)p-5(\s|$)/);
+  });
+});
+
+describe("header, footer links and the Read button", () => {
+  const SECONDARY_CLASSES = ["border-[#D0D5DD]", "bg-white", "text-[#101828]"];
+  const isSecondary = (b: HTMLElement) => b.className.includes("button--secondary") && SECONDARY_CLASSES.every((c) => b.className.includes(c));
+
+  it("before a read: the header holds no links; the footer has both links and the ledger; Read is the primary button", async () => {
+    render(<App />);
+    const read = await screen.findByRole("button", { name: "Read this article" });
+    const header = screen.getByRole("banner");
+    expect(within(header).queryByRole("button", { name: "Open my docket" })).toBeNull();
+    expect(within(header).queryByRole("button", { name: "Open on the web" })).toBeNull();
+    const foot = screen.getByRole("contentinfo");
+    for (const name of ["Open my docket", "Open on the web", "View privacy ledger"]) {
+      const b = within(foot).getByRole("button", { name });
+      expect(b.className).toContain("min-h-11");
+    }
+    expect(read.className).toContain("button--primary");
+    expect(isSecondary(read)).toBe(false);
+  });
+
+  it("after a finished one-bill read: the sentence, one ledger link, both links; Read turns secondary; docket opens its tab", async () => {
+    lookupWrites(async () => hr1());
+    await readArticle();
+    expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+    const foot = screen.getByRole("contentinfo");
+    expect(foot.textContent).toContain(BILL_ONLY);
+    expect(screen.getAllByRole("button", { name: "View privacy ledger" })).toHaveLength(1);
+    expect(within(foot).getByRole("button", { name: "Open on the web" })).toBeTruthy();
+    const read = screen.getByRole("button", { name: "Read this article" });
+    expect(isSecondary(read)).toBe(true);
+    expect(read.className).not.toContain("button--primary");
+    fireEvent.click(within(foot).getByRole("button", { name: "Open my docket" }));
+    expect(chrome.tabs.create).toHaveBeenCalledWith({ url: "docket.html" });
   });
 });

@@ -5,7 +5,7 @@ import { MEMBERS_US, sentSummary, timed, type LedgerRow } from "@sidebar/core";
 import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, searchRelated, startFirebase } from "../firebase";
 import { BillCard, LookupErrorCard } from "./BillCard";
-import { StateCard } from "./StateCard";
+import { SECONDARY_BUTTON, StateCard } from "./StateCard";
 import { runPipeline, type Page, type PipelineResult } from "./pipeline";
 import { findRelated, type RelatedResult } from "./related";
 import { RelatedBills } from "./RelatedBills";
@@ -156,19 +156,13 @@ export function App() {
   });
 
   const modelReady = status === "available";
+  // Filled until a read has produced something; after that, reading again is not the screen's main action.
+  const readIsSecondary = view.kind === "failed" || (view.kind === "done" && view.result.state !== "unreadable");
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-[#101828]">
       <header className="flex items-center justify-between gap-2 border-b border-[#E4E7EC] bg-white px-5 py-4">
-        <div className="flex items-center gap-3">
-          <h1 className="font-display text-[18px] font-semibold">Sidebar</h1>
-          <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("docket.html") })} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">
-            Open my docket
-          </button>
-          <button type="button" onClick={() => void openOnTheWeb().catch((error: unknown) => console.error("Open on the web failed", error))} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">
-            Open on the web
-          </button>
-        </div>
+        <h1 className="font-display text-[18px] font-semibold">Sidebar</h1>
         <ModelStatusChip status={status} />
       </header>
 
@@ -198,7 +192,7 @@ export function App() {
         )}
 
         {modelReady && view.kind !== "reading" && (
-          <Button className="min-h-11 rounded-lg text-sm font-semibold" onPress={() => void read()}>Read this article</Button>
+          <Button variant={readIsSecondary ? "secondary" : "primary"} className={readIsSecondary ? SECONDARY_BUTTON : "min-h-11 rounded-lg text-sm font-semibold"} onPress={() => void read()}>Read this article</Button>
         )}
 
         {view.kind === "reading" && <Reading label="Reading this article on your device…" />}
@@ -212,7 +206,7 @@ export function App() {
           />
         )}
 
-        {view.kind === "done" && <PanelFooter rows={view.rows} searching={view.related === "searching"} />}
+        <PanelFooter rows={view.kind === "done" ? view.rows : null} searching={view.kind === "done" && view.related === "searching"} />
       </main>
     </div>
   );
@@ -235,16 +229,34 @@ export function Reading({ label }: { label: string }) {
   );
 }
 
+const FOOTER_LINK = "inline-flex min-h-11 items-center text-xs text-[#1F4FD8] underline";
+
 // What left the device from this page (code builds the sentence from the ledger), then the ledger link.
 // While a related search runs its ledger row is still being written, so the sentence waits.
-export function PanelFooter({ rows, searching = false }: { rows: readonly LedgerRow[]; searching?: boolean }) {
+export function PanelFooter({ rows = null, searching = false }: { rows?: readonly LedgerRow[] | null; searching?: boolean }) {
+  const ledger = (
+    <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("ledger.html") })} className={FOOTER_LINK}>
+      View privacy ledger
+    </button>
+  );
   return (
-    <p className="mt-auto border-t border-[#E4E7EC] pt-3 text-xs leading-normal text-[#475467]">
-      {searching ? null : <>{sentSummary(rows)}{" "}</>}
-      <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("ledger.html") })} className="text-[#1F4FD8] underline">
-        View privacy ledger
-      </button>
-    </p>
+    <footer role="contentinfo" className="mt-auto flex flex-col border-t border-[#E4E7EC] pt-3 text-xs leading-normal text-[#475467]">
+      {rows && (
+        <p>
+          {searching ? null : <>{sentSummary(rows)}{" "}</>}
+          {ledger}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-x-4">
+        <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("docket.html") })} className={FOOTER_LINK}>
+          Open my docket
+        </button>
+        <button type="button" onClick={() => void openOnTheWeb().catch((error: unknown) => console.error("Open on the web failed", error))} className={FOOTER_LINK}>
+          Open on the web
+        </button>
+        {!rows && ledger}
+      </div>
+    </footer>
   );
 }
 
