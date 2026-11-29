@@ -33,7 +33,7 @@ function useCardSummary(text: string | null, label: string, language: SummaryLan
         // Too long, or the on-device model is not ready: show no AI text rather than anything else.
         if (!(error instanceof TooLongError || error instanceof OnDeviceUnavailableError)) console.error("Card summary failed", error);
       }
-      if (live) settled.current?.();
+      settled.current?.(); // also after unmount: the request ran and wrote its ledger row, so the footer must hear about it
     })();
     return () => {
       live = false;

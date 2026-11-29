@@ -9,7 +9,7 @@ import { fixture } from "../../../packages/core/test/load";
 // A slow CI runner can exceed the 1000 ms default of findBy*/waitFor. Vitest isolates each file (default), so this does not leak.
 configure({ asyncUtilTimeout: 5000 });
 
-const hoisted = vi.hoisted(() => ({ ledger: null as unknown as ReturnType<typeof createLedger> }));
+const hoisted = vi.hoisted(() => ({ ledger: null as unknown as ReturnType<typeof createLedger>, store: null as unknown as ReturnType<typeof memoryStore> }));
 
 vi.mock("@sidebar/ai", () => ({
   checkCandidates: vi.fn(), checkTitleFits: vi.fn(), findIssues: vi.fn(), getModelStatus: vi.fn(), judgeRelatedMany: vi.fn(),
@@ -61,7 +61,8 @@ async function readArticle() {
 }
 
 beforeEach(() => {
-  hoisted.ledger = createLedger(memoryStore());
+  hoisted.store = memoryStore();
+  hoisted.ledger = createLedger(hoisted.store);
   setOnLine(true);
   vi.mocked(ai.getModelStatus).mockResolvedValue("available" as never);
   vi.mocked(ai.warmUp).mockResolvedValue(undefined as never);
@@ -97,9 +98,11 @@ describe("App footer", () => {
     expect(footer().textContent).toContain("Nothing has been sent.");
     fireEvent.click(look);
     expect(await screen.findByText("Looking for related bills…")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Read this article" })).toBeNull(); // a second read mid-search would mix the rows
     expect(footer().textContent).toBe("View privacy ledger");
     await act(async () => finish([]));
     expect(await screen.findByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Read this article" })).toBeTruthy();
     expect(footer().textContent).toContain("Sent from this page: topic keywords only (rent increase notice). Article text sent: none.");
   });
 
@@ -145,6 +148,65 @@ describe("App footer", () => {
     await readArticle();
     expect(await screen.findByText("A short cloud summary.")).toBeTruthy();
     await vi.waitFor(() => expect(footer().textContent).toContain(`${BILL_ONLY} The public summary was sent to the cloud.`), { timeout: 5000 });
+  });
+
+  it("a lookup another Sidebar page wrote to the shared store after the read began is not counted as sent from this page", async () => {
+    const other = createLedger(hoisted.store);
+    lookupWrites(async () => {
+      await other.append({ task: "Fetch official record", where: "lookup", door: "none", sent: lookupSent("S. 5, 119th Congress", "Congress.gov") });
+      return hr1();
+    });
+    await readArticle();
+    expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+    expect(footer().textContent).toContain(BILL_ONLY);
+    expect(footer().textContent).not.toContain("S. 5");
+  });
+
+  describe("a cloud summary still running when the view moves on", () => {
+    const TWO_BILLS = { title: "House passes two bills", text: pad("The House passed H.R. 1 and H.R. 2 on Thursday after a long night of votes."), published: "2025-07-04T10:00:00Z" };
+    let finish: () => void;
+    beforeEach(() => {
+      const ai2 = ai;
+      vi.mocked(ai2.cloudReason).mockReturnValueOnce("no-model" as never).mockReturnValue(null as never);
+      vi.mocked(ai2.summarizeOfficial).mockResolvedValue({ text: "Device summary.", where: "on-device" } as never);
+      vi.mocked(ai2.summarizeOfficialHybrid).mockImplementation((() =>
+        new Promise((resolve) => {
+          finish = () => {
+            void hoisted.ledger.append({ task: "Summarize official text", where: "cloud", door: "public", sent: "Public bill summary text" }).then(() => resolve({ text: "A short cloud summary.", where: "cloud" }));
+          };
+        })) as never);
+      (globalThis as { chrome: { storage: unknown } }).chrome.storage = { local: { get: async () => ({ cloudConsent: "always" }) } };
+      vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+    const CLOUD = "The public summary was sent to the cloud.";
+
+    it("Retry re-reads the same page: when the request settles the footer says it went to the cloud", async () => {
+      lookupWrites(async () => hr1()); // replaced below: H.R. 2 fails so Retry exists
+      vi.mocked(fb.lookupBill).mockImplementation(async (id: string) => {
+        await hoisted.ledger.append({ task: "Fetch official record", where: "lookup", door: "none", sent: lookupSent(id.endsWith("1") ? "H.R. 1, 119th Congress" : "H.R. 2, 119th Congress", "Congress.gov") });
+        if (!id.endsWith("1")) throw Object.assign(new Error("deadline exceeded"), { code: "functions/deadline-exceeded" });
+        return { ...hr1(), summaryText: "Official summary text." };
+      });
+      vi.mocked(readActivePage).mockResolvedValue(TWO_BILLS);
+      await readArticle();
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy(); // the second read is on screen
+      await act(async () => finish());
+      await vi.waitFor(() => expect(footer().textContent).toContain(CLOUD));
+    });
+
+    it("the reader read a different page: the late summary does not touch that page's footer", async () => {
+      lookupWrites(async () => ({ ...hr1(), summaryText: "Official summary text." }));
+      await readArticle();
+      await vi.waitFor(() => expect(ai.summarizeOfficialHybrid).toHaveBeenCalled());
+      vi.mocked(readActivePage).mockResolvedValue(NO_NUMBER_STORY);
+      fireEvent.click(await screen.findByRole("button", { name: "Read this article" }));
+      await screen.findByRole("button", { name: "Look for related bills" });
+      await act(async () => finish());
+      await new Promise((r) => setTimeout(r, 50));
+      expect(footer().textContent).toContain("Nothing has been sent.");
+      expect(footer().textContent).not.toContain(CLOUD);
+    });
   });
 
   it("uses the mockup's content padding: 16 px top and bottom, 20 px sides", async () => {

@@ -179,6 +179,21 @@ describe("BillCard summary settled", () => {
     error.mockRestore();
   });
 
+  it("still calls it when the card unmounted while the request ran, and sets no state afterwards", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    let finish: (v: unknown) => void = () => {};
+    const pending = new Promise((resolve) => (finish = resolve));
+    const settled = await withSummary(() => pending);
+    const ai = await import("@sidebar/ai");
+    await vi.waitFor(() => expect(ai.summarizeOfficial).toHaveBeenCalled());
+    cleanup(); // the card is gone, its request is still running
+    finish({ text: "Too late.", where: "on-device" });
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Too late.")).toBeNull();
+    expect(error).not.toHaveBeenCalled(); // no React warning, no logged failure
+    error.mockRestore();
+  });
+
   it("does not call it when the card asks for no summary", async () => {
     const onSummarySettled = vi.fn();
     render(<BillCard result={card(hr1())} saved={false} onSave={async () => {}} onSummarySettled={onSummarySettled} />);

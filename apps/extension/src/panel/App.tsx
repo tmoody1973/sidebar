@@ -23,6 +23,7 @@ type View =
 // No bill card at all (no number, or none matched): look for related bills instead.
 const needsRelated = (r: PipelineResult) => r.state === "empty" || (r.state === "results" && r.cards.length === 0);
 
+// ponytail: an operation of this panel still running when the reader reads another article can land in the new article's rows; upgrade: tag each ledger row with the read that started it.
 // The rows already shown, then any ledger row written since `since` that is not among them (order kept, nothing dropped).
 const withNewRows = (rows: readonly LedgerRow[], all: readonly LedgerRow[], since: number): LedgerRow[] => {
   const known = new Set(rows.map((r) => r.id));
@@ -98,7 +99,7 @@ export function App() {
       const result = await timed("pipeline", () => runPipeline(page, { checkCandidates, checkTitleFits, lookupBill, online: navigator.onLine, now: new Date() }));
       // Stories with no bill number: the related search waits for the reader's click (NoNumberPrompt).
       const related = null;
-      const rows = withNewRows(earlier?.rows ?? [], await ledger.list(), since);
+      const rows = withNewRows(earlier?.rows ?? [], await ledger.mine(), since);
       const hasCards = navigator.onLine && result.state === "results" && result.cards.some((c) => c.kind === "card");
       let saved = new Set<string>();
       if (hasCards) {
@@ -139,14 +140,15 @@ export function App() {
       console.error("Finding related bills failed", error);
       related = { state: "error" };
     }
-    const more = (await ledger.list()).filter((r) => r.at >= since);
-    setView((v) => (v.kind === "done" && v.page === page ? { ...v, related, rows: [...v.rows, ...more] } : v));
+    const mine = await ledger.mine();
+    setView((v) => (v.kind === "done" && v.page === page ? { ...v, related, rows: withNewRows(v.rows, mine, since) } : v));
   };
 
   // A card's summary finished: a cloud summary writes its ledger row after the read, so pick up new rows for this view.
-  const refreshRows = async () => {
-    const all = await ledger.list();
-    setView((v) => (v.kind === "done" ? { ...v, rows: withNewRows(v.rows, all, v.since) } : v));
+  // Only for the page whose card settled: a late summary must not change another page's footer.
+  const refreshRows = async (page: Page) => {
+    const mine = await ledger.mine();
+    setView((v) => (v.kind === "done" && v.page === page ? { ...v, rows: withNewRows(v.rows, mine, v.since) } : v));
   };
 
   // The offline card promises "Status lookups will run when you reconnect": read the same page again when the network returns.
@@ -191,7 +193,7 @@ export function App() {
           </Message>
         )}
 
-        {modelReady && view.kind !== "reading" && (
+        {modelReady && view.kind !== "reading" && !(view.kind === "done" && view.related === "searching") && (
           <Button variant={readIsSecondary ? "secondary" : "primary"} className={`min-h-11 rounded-lg text-sm font-semibold${readIsSecondary ? ` ${SECONDARY_COLOURS}` : ""}`} onPress={() => void read()}>Read this article</Button>
         )}
 
@@ -202,7 +204,7 @@ export function App() {
         {view.kind === "done" && (
           <Results
             result={view.result} related={view.related} saved={view.saved} onRetry={() => void read(view.page)} onLookForRelated={() => void lookForRelated()}
-            onSummarySettled={() => void refreshRows().catch((error: unknown) => console.error("Could not refresh the ledger rows", error))}
+            onSummarySettled={() => void refreshRows(view.page).catch((error: unknown) => console.error("Could not refresh the ledger rows", error))}
           />
         )}
 
@@ -279,7 +281,7 @@ function OfflineCard({ found }: { found: string[] }) {
 // Whether Results renders a filled button for these inputs. Keep in step with the branches of Results below.
 export function resultsHavePrimary(result: PipelineResult, related: RelatedResult | "searching" | null, online: boolean): boolean {
   if (related === null && needsRelated(result) && online) return true; // Look for related bills
-  if (related === "searching") return true; // no button yet; Read is not the main action mid-search
+  if (related === "searching") return false; // only the loading line (Read is hidden too)
   if (related) return related.state === "error"; // Retry; related bills and "none" show no filled button
   if (result.state === "offline") return true; // Show what was found
   if (result.state === "results") return result.cards.length > 0; // Save to docket / Retry

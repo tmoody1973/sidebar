@@ -140,7 +140,7 @@ describe("resultsHavePrimary mirrors which Results branches render a filled butt
   const table: [string, unknown, unknown, boolean, boolean][] = [
     ["no number, online: Look for related bills", { state: "empty" }, null, true, true],
     ["bills found but none matched, online: prompt", { state: "results", cards: [], dropped: 1 }, null, true, true],
-    ["related search running", { state: "empty" }, "searching", true, true],
+    ["related search running: only the loading line (Read is hidden)", { state: "empty" }, "searching", true, false],
     ["related search failed: Retry", { state: "empty" }, err, true, true],
     ["related bills listed: links only", { state: "empty" }, rel, true, false],
     ["related none", { state: "empty" }, none, true, false],
