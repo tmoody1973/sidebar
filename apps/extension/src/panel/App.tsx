@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, ProgressBar, Skeleton } from "@heroui/react";
+import { Button, Skeleton } from "@heroui/react";
 import { checkCandidates, checkTitleFits, findIssues, getModelStatus, judgeRelatedMany, OnDeviceUnavailableError, prepareModel, warmUp, type ModelStatus } from "@sidebar/ai";
 import { MEMBERS_US, sentSummary, timed, type LedgerRow } from "@sidebar/core";
 import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, searchRelated, startFirebase } from "../firebase";
 import { BillCard, LookupErrorCard } from "./BillCard";
+import { NoModelStates } from "./NoModelStates";
 import { SECONDARY_COLOURS, StateCard } from "./StateCard";
 import { runPipeline, type Page, type PipelineResult } from "./pipeline";
 import { findRelated, type RelatedResult } from "./related";
@@ -43,6 +44,7 @@ function Message({ title, body, children }: { title: string; body: string; child
 export function App() {
   const [status, setStatus] = useState<ModelStatus | "preparing" | "checking">("checking");
   const [progress, setProgress] = useState(0);
+  const [waiting, setWaiting] = useState(false);
   const [view, setView] = useState<View>({ kind: "idle" });
   // The page the panel currently shows. A related search for any other page is refused: a click that lands
   // just as a new Read starts must not send the previous story's search words.
@@ -173,28 +175,12 @@ export function App() {
       </header>
 
       <main className="flex flex-1 flex-col gap-3.5 px-5 py-4">
-        {status === "no-interface" && (
-          <Message title="Sidebar needs Google Chrome" body="The on-device model is only available in Google Chrome on a desktop or laptop. Open this page in Google Chrome to use Sidebar. Nothing has been sent." />
-        )}
-        {status === "unavailable" && (
-          <Message title="This computer cannot run the on-device model" body="Sidebar reads articles only on your device, so it cannot read them on this computer. Nothing has been sent." />
-        )}
-        {status === "downloadable" && (
-          <Message title="Get the on-device model" body="Sidebar reads articles with a model that runs on this computer. It downloads once (about 4 GB) and takes a few minutes.">
-            <Button className="min-h-11" onPress={getModel}>Get the on-device model</Button>
-          </Message>
-        )}
-        {(status === "downloading" || status === "preparing") && (
-          <Message
-            title={status === "preparing" ? "Getting the model ready" : `The on-device model is downloading${progress > 0 ? ` (${Math.round(progress * 100)}%)` : ""}`}
-            body={status === "preparing" ? "This takes a minute or two after the download." : "This happens once. You can keep reading while it downloads."}
-          >
-            <ProgressBar aria-label="Model download" value={Math.round(progress * 100)}>
-              <ProgressBar.Track>
-                <ProgressBar.Fill />
-              </ProgressBar.Track>
-            </ProgressBar>
-          </Message>
+        {(status === "no-interface" || status === "unavailable" || status === "downloadable" || status === "downloading" || status === "preparing") && (
+          // cloudReady stays off until the cloud reading flow is wired (next task); onUseCloud is not reachable until then.
+          <NoModelStates
+            status={status} progress={progress} mode="device-first" consentNever={false} waiting={waiting} cloudReady={false}
+            onGetModel={() => void getModel()} onWait={() => setWaiting(true)} onUseCloud={() => undefined}
+          />
         )}
 
         {modelReady && view.kind !== "reading" && !(view.kind === "done" && view.related === "searching") && (

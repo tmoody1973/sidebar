@@ -1,4 +1,4 @@
-import { Button, ProgressBar, buttonVariants } from "@heroui/react";
+import { Button, buttonVariants } from "@heroui/react";
 
 // One message card, as in mockups/States.dc.html: title, body, optional progress bar, a primary action and an optional secondary.
 // A button with an href is a real link (opens in a new tab); the caller renders any footer sentence at the bottom of the panel.
@@ -34,6 +34,7 @@ function Action({ action, variant }: { action: StateAction; variant: "primary" |
 export function StateCard({ title, body, progress, primary, secondary }: {
   title: string;
   body: string;
+  /** Download progress as a whole percent (0 to 100). */
   progress?: number;
   primary?: StateAction;
   secondary?: StateAction;
@@ -43,11 +44,9 @@ export function StateCard({ title, body, progress, primary, secondary }: {
       <h2 className="text-base font-semibold leading-[1.3] text-[#101828]">{title}</h2>
       <p className="text-sm leading-normal text-[#344054]">{body}</p>
       {progress !== undefined && (
-        <ProgressBar aria-label="Progress" value={progress}>
-          <ProgressBar.Track className="h-2 rounded">
-            <ProgressBar.Fill />
-          </ProgressBar.Track>
-        </ProgressBar>
+        <div role="img" aria-label={`Download ${progress} percent complete`} className="h-2 overflow-hidden rounded bg-[#E4E7EC]">
+          <div className="h-full bg-[#1F4FD8]" style={{ width: `${progress}%` }} />
+        </div>
       )}
       {primary && <Action action={primary} variant="primary" />}
       {secondary && <Action action={secondary} variant="secondary" />}

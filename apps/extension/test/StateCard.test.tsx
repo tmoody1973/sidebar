@@ -13,7 +13,7 @@ describe("StateCard", () => {
     expect(screen.getByText("Body text.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show what was found" }));
     expect(onPress).toHaveBeenCalledOnce();
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
   });
 
   it("renders a secondary link that opens in a new tab, and a progress bar when asked", () => {
@@ -28,7 +28,7 @@ describe("StateCard", () => {
     expect(link.getAttribute("href")).toBe("https://www.congress.gov/bill/119th-congress/house-bill/5408");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toContain("noopener");
-    expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Download 62 percent complete" })).toBeTruthy();
   });
 
   it("leaves the primary colours to HeroUI, so hover and pressed states work (button and link)", () => {
