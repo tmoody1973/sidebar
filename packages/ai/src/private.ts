@@ -19,7 +19,6 @@ const JURISDICTIONS: readonly CandidateJurisdiction[] = ["US", "Wisconsin", "oth
 const FITS: readonly TitleFit[] = ["fits", "does not fit", "unsure"];
 const JUDGMENTS = ["same policy", "same broad area only", "different"] as const;
 
-let candidateModel: GenerativeModel | null = null;
 let issuesModel: GenerativeModel | null = null;
 let aiRef: AI | null = null;
 
@@ -32,17 +31,6 @@ function onDeviceModel(ai: AI, responseConstraint: unknown): GenerativeModel {
 
 export function createPrivateModels(ai: AI): void {
   aiRef = ai;
-  candidateModel = onDeviceModel(
-    ai,
-    Schema.object({
-      properties: {
-        isBill: Schema.boolean(),
-        jurisdiction: Schema.enumString({ enum: [...JURISDICTIONS] }),
-        congressOrSession: Schema.integer(),
-      },
-      optionalProperties: ["congressOrSession"],
-    }),
-  );
   issuesModel = onDeviceModel(
     ai,
     Schema.object({
@@ -88,23 +76,41 @@ async function vote<L extends string>(labels: readonly L[], key: string, prompt:
   return { label: winner, agree: winner ? answers.filter((a) => a === winner).length : 1, asked: 3 };
 }
 
-// The headline often names the state when the sentences do not (B1: "AB 722" alone read as "other state").
-export async function checkCandidate(input: { raw: string; snippet: string; dateline?: string; headline?: string }): Promise<CandidateCheck> {
-  const { config } = getState();
-  const headline = input.headline ? `HEADLINE: ${input.headline.slice(0, 200)}\n` : "";
-  const prompt = `${config.promptCheckCandidate}\n\n${headline}SENTENCES:\n${input.snippet}\n\nDATELINE: ${input.dateline ?? "none"}\nREFERENCE: ${input.raw}`;
-  const text = await runOnDevice(candidateModel!, prompt, `Check ${input.raw} in context`, "private");
-  const parsed = parseJson(text);
-  const jurisdiction = parsed?.jurisdiction;
-  if (!parsed || typeof parsed.isBill !== "boolean" || !JURISDICTIONS.includes(jurisdiction as CandidateJurisdiction)) {
-    return { isBill: false, jurisdiction: "unclear", congressOrSession: null };
-  }
+// One ask for every number in the story: Chrome answers on-device prompts one at a time and each costs ~0.9 s
+// before any text (2026-11-29), so five numbers asked one by one took ~10.5 s. Each reference keeps its own
+// sentences; the headline and dateline are given once. The headline often names the state when the sentences
+// do not (B1: "AB 722" alone read as "other state").
+const CANDIDATE_SCHEMA = Schema.object({
+  properties: {
+    isBill: Schema.boolean(),
+    jurisdiction: Schema.enumString({ enum: [...JURISDICTIONS] }),
+    congressOrSession: Schema.integer(),
+  },
+  optionalProperties: ["congressOrSession"],
+});
+const NOT_A_BILL: CandidateCheck = { isBill: false, jurisdiction: "unclear", congressOrSession: null };
+
+function toCandidateCheck(raw: unknown): CandidateCheck {
+  const parsed = raw as { isBill?: unknown; jurisdiction?: unknown; congressOrSession?: unknown } | null | undefined;
+  if (!parsed || typeof parsed.isBill !== "boolean" || !JURISDICTIONS.includes(parsed.jurisdiction as CandidateJurisdiction)) return NOT_A_BILL;
   const n = parsed.congressOrSession;
   return {
     isBill: parsed.isBill,
-    jurisdiction: jurisdiction as CandidateJurisdiction,
+    jurisdiction: parsed.jurisdiction as CandidateJurisdiction,
     congressOrSession: typeof n === "number" && Number.isInteger(n) && n > 0 ? n : null,
   };
+}
+
+export async function checkCandidates(input: { items: { raw: string; snippet: string }[]; dateline?: string; headline?: string }): Promise<CandidateCheck[]> {
+  if (input.items.length === 0) return [];
+  const { config } = getState();
+  const keys = input.items.map((_, k) => `ref${k + 1}`);
+  const model = onDeviceModel(aiRef!, Schema.object({ properties: Object.fromEntries(keys.map((k) => [k, CANDIDATE_SCHEMA])) }));
+  const headline = input.headline ? `HEADLINE: ${input.headline.slice(0, 200)}\n` : "";
+  const refs = input.items.map((c, k) => `REFERENCE ${k + 1}: ${c.raw}\nSENTENCES ${k + 1}:\n${c.snippet}`).join("\n\n");
+  const prompt = `${config.promptCheckCandidate}\n\n${headline}DATELINE: ${input.dateline ?? "none"}\n\n${refs}\n\nAnswer for each REFERENCE as ref1, ref2 and so on.`;
+  const parsed = parseJson(await runOnDevice(model, prompt, "Check bill numbers in context", "private"));
+  return keys.map((k) => toCandidateCheck(parsed?.[k]));
 }
 
 // The summary matters: titles like "DEFIANCE Act of 2025" say nothing about the subject (2026-11-28 test:

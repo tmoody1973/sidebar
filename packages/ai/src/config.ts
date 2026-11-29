@@ -15,8 +15,8 @@ export interface AiConfig {
 
 export const DEFAULT_AI_CONFIG: AiConfig = {
   promptCheckCandidate:
-    "You check whether a reference in a news article is a piece of legislation. " +
-    "Answer only from the sentences given. isBill: true only if REFERENCE is a bill or resolution. " +
+    "You check whether references in a news article are pieces of legislation. Judge each REFERENCE on its own, " +
+    "from its own SENTENCES and the headline and dateline. isBill: true only if that REFERENCE is a bill or resolution. " +
     "jurisdiction: 'US' for the U.S. Congress, 'Wisconsin' for the Wisconsin Legislature, " +
     "'other state' for any other state, 'unclear' if you cannot tell. " +
     "congressOrSession: the Congress number (for example 118) or the Wisconsin session start year (for example 2025) " +

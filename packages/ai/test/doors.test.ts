@@ -17,18 +17,44 @@ beforeEach(() => {
 });
 
 describe("private door", () => {
-  it("checkCandidate returns the parsed check and logs an on-device row", async () => {
-    respond(JSON.stringify({ isBill: true, jurisdiction: "US", congressOrSession: 118 }));
-    const check = await ai.checkCandidate({ raw: "H.R. 2", snippet: "In 2023 the House passed H.R. 2.", dateline: "May 11, 2023" });
-    expect(check).toEqual({ isBill: true, jurisdiction: "US", congressOrSession: 118 });
+  it("checkCandidates asks once for every reference and keeps the order", async () => {
+    respond(JSON.stringify({ ref1: { isBill: true, jurisdiction: "US", congressOrSession: 118 }, ref2: { isBill: false, jurisdiction: "unclear" } }));
+    const checks = await ai.checkCandidates({
+      items: [{ raw: "H.R. 2", snippet: "In 2023 the House passed H.R. 2." }, { raw: "S. 5", snippet: "Section S. 5 of the report." }],
+      dateline: "May 11, 2023",
+      headline: "House passes border bill",
+    });
+    expect(checks).toEqual([
+      { isBill: true, jurisdiction: "US", congressOrSession: 118 },
+      { isBill: false, jurisdiction: "unclear", congressOrSession: null },
+    ]);
+    expect(generateContent).toHaveBeenCalledTimes(1);
+    const prompt = String(generateContent.mock.calls[0]![0]);
+    expect(prompt).toContain("REFERENCE 1: H.R. 2");
+    expect(prompt).toContain("REFERENCE 2: S. 5");
+    expect(prompt.split("In 2023 the House passed H.R. 2.").length).toBe(2);
+    expect(prompt.split("HEADLINE: House passes border bill").length).toBe(2);
+    expect(prompt.split("DATELINE: May 11, 2023").length).toBe(2);
     const [row] = await ledger.list();
     expect(row).toMatchObject({ where: "on-device", door: "private", sent: "Nothing" });
-    expect(String(generateContent.mock.calls[0]![0])).toContain("In 2023 the House passed H.R. 2.");
   });
 
-  it("treats a malformed answer as not a bill", async () => {
+  it("checkCandidates makes only a garbled reference 'not a bill'", async () => {
+    respond(JSON.stringify({ ref1: { isBill: true, jurisdiction: "Wisconsin", congressOrSession: 2025 }, ref2: { isBill: "yes" } }));
+    expect(await ai.checkCandidates({ items: [{ raw: "AB 1", snippet: "a" }, { raw: "AB 2", snippet: "b" }] })).toEqual([
+      { isBill: true, jurisdiction: "Wisconsin", congressOrSession: 2025 },
+      { isBill: false, jurisdiction: "unclear", congressOrSession: null },
+    ]);
+  });
+
+  it("checkCandidates treats a malformed answer as not a bill, for every reference", async () => {
     respond("not json");
-    expect(await ai.checkCandidate({ raw: "H.R. 2", snippet: "x" })).toEqual({ isBill: false, jurisdiction: "unclear", congressOrSession: null });
+    expect(await ai.checkCandidates({ items: [{ raw: "H.R. 2", snippet: "x" }] })).toEqual([{ isBill: false, jurisdiction: "unclear", congressOrSession: null }]);
+  });
+
+  it("checkCandidates sends nothing for an empty list", async () => {
+    expect(await ai.checkCandidates({ items: [] })).toEqual([]);
+    expect(generateContent).not.toHaveBeenCalled();
   });
 
   it("checkTitleFit settles in two calls when both agree, showing the answers in rotated order", async () => {
@@ -72,9 +98,9 @@ describe("private door", () => {
     await expect(ai.checkTitleFit({ snippet: "x", officialTitle: "y" })).rejects.toBeInstanceOf(ai.OnDeviceUnavailableError);
   });
 
-  it("checkCandidate shows the model the article headline when there is one", async () => {
-    respond(JSON.stringify({ isBill: true, jurisdiction: "Wisconsin" }));
-    await ai.checkCandidate({ raw: "AB 722", snippet: "That bill, AB 722, would regulate data centers.", headline: "Assembly passes GOP bill to regulate data centers in Wisconsin" });
+  it("checkCandidates shows the model the article headline when there is one", async () => {
+    respond(JSON.stringify({ ref1: { isBill: true, jurisdiction: "Wisconsin" } }));
+    await ai.checkCandidates({ items: [{ raw: "AB 722", snippet: "That bill, AB 722, would regulate data centers." }], headline: "Assembly passes GOP bill to regulate data centers in Wisconsin" });
     expect(String(generateContent.mock.calls[0]![0])).toContain("HEADLINE: Assembly passes GOP bill to regulate data centers in Wisconsin");
   });
 
@@ -88,8 +114,8 @@ describe("private door", () => {
   });
 
   it("throws and records a cloud row if the SDK reports the call ran in the cloud", async () => {
-    respond(JSON.stringify({ isBill: true, jurisdiction: "US", congressOrSession: null }), "in_cloud");
-    await expect(ai.checkCandidate({ raw: "H.R. 2", snippet: "x" })).rejects.toThrow(/cloud/);
+    respond(JSON.stringify({ ref1: { isBill: true, jurisdiction: "US", congressOrSession: null } }), "in_cloud");
+    await expect(ai.checkCandidates({ items: [{ raw: "H.R. 2", snippet: "x" }] })).rejects.toThrow(/cloud/);
     const [row] = await ledger.list();
     expect(row).toMatchObject({ where: "cloud", door: "private" });
     expect((await ledger.totals()).articleTextSent).toBe(1);
