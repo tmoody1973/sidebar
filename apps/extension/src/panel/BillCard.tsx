@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Card, Link } from "@heroui/react";
+import { Button, Card } from "@heroui/react";
 import { cloudReason, getModelStatus, OnDeviceUnavailableError, summarizeOfficial, summarizeOfficialHybrid, TooLongError } from "@sidebar/ai";
 import { contextParagraph, longDate, officialSite, referralCommittee, stageBar, stageLabel, whereLabel, type SummaryLanguage } from "@sidebar/core";
 import { Badge, chromeStorageConsent, decideSummary, useOptimisticSave } from "@sidebar/ui";
@@ -56,7 +56,7 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
   const linkClass = "min-h-11 px-0 text-xs font-medium text-[#1F4FD8] underline";
   return (
     <Card className="gap-3 rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-none">
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
         <h2 className="font-display text-xl font-semibold text-[#101828]">{record.displayNumber}</h2>
         <span className="text-xs text-[#475467]">{whereLabel(record)}</span>
       </div>
@@ -99,15 +99,15 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
       )}
       {summary && <p className="text-sm leading-normal text-[#344054]">{summary.text}</p>}
       {assumed && <p className="text-xs text-[#475467]">Sidebar matched this bill by the story’s date. Check the official record.</p>}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <Badge kind={summary ? (summary.where === "cloud" ? "cloud" : "on-device") : "lookup"} />
-        <span className="flex gap-4">
+        <span className="flex flex-wrap gap-x-4">
           <Button variant="ghost" className={linkClass} onPress={() => void copy()}>
             Copy context
           </Button>
-          <Link href={record.officialUrl} target="_blank" rel="noreferrer" className={`${linkClass} inline-flex items-center`}>
+          <a href={record.officialUrl} target="_blank" rel="noreferrer" className={`${linkClass} inline-flex items-center`}>
             Official record
-          </Link>
+          </a>
         </span>
       </div>
       {copied && <p role="status" className="text-xs text-[#475467]">{copied}</p>}

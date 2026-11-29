@@ -23,4 +23,10 @@ describe("styles.css fonts", () => {
   it("sets the body font, which beats Chrome's extension-page default", () => {
     expect(css).toMatch(/body\s*\{[^}]*font-family:\s*var\(--font-sans\)/);
   });
+
+  it("sets HeroUI's accent to the mockups' blue inside @layer theme", () => {
+    const layer = /@layer theme\s*\{[\s\S]*?:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(layer).toMatch(/--accent:\s*#1F4FD8/i);
+    expect(layer).toMatch(/--accent-foreground:\s*#FFFFFF/i);
+  });
 });

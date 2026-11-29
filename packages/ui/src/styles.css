@@ -7,6 +7,14 @@
 @import "tailwindcss";
 @import "@heroui/styles";
 
+/* HeroUI's default accent is a pale blue; every mockup primary button is this blue with white text. */
+@layer theme {
+  :root {
+    --accent: #1F4FD8;
+    --accent-foreground: #FFFFFF;
+  }
+}
+
 @theme {
   --font-sans: Inter, system-ui, sans-serif;
   --font-display: "Space Grotesk", sans-serif;

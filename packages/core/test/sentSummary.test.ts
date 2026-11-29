@@ -34,8 +34,14 @@ describe("sentSummary", () => {
     expect(sentSummary([{ ...lookup("H.R. 5408"), where: "account" }, { ...lookup("S. 1"), where: "on-device" }])).toBe("Nothing has been sent."));
   it("ignores other tasks", () =>
     expect(sentSummary([{ ...lookup("S. 1"), task: "Something else" }])).toBe("Nothing has been sent."));
-  it("member IDs after the keywords are not keywords", () =>
-    expect(sentSummary([search("rent increase notice", " Member IDs: F000454.")])).toBe("Sent from this page: topic keywords only (rent increase notice). Article text sent: none."));
+  it("one lawmaker ID", () =>
+    expect(sentSummary([search("rent increase notice", " Member IDs: F000454.")])).toBe("Sent from this page: topic keywords (rent increase notice) and 1 lawmaker ID. Article text sent: none."));
+  it("lawmaker IDs count distinct across searches", () =>
+    expect(sentSummary([search("a", " Member IDs: F000454, D000563."), search("b", " Member IDs: F000454.")])).toBe("Sent from this page: topic keywords (a, b) and 2 lawmaker IDs. Article text sent: none."));
+  it("bill number, keywords and a lawmaker ID", () =>
+    expect(sentSummary([lookup("S. 1"), search("a, b", " Member IDs: F000454.")])).toBe("Sent from this page: the bill number, topic keywords (a, b) and 1 lawmaker ID. Article text sent: none."));
+  it("two bill numbers, keywords and two lawmaker IDs", () =>
+    expect(sentSummary([lookup("S. 1"), lookup("H.R. 2"), search("a, b", " Member IDs: F000454, D000563.")])).toBe("Sent from this page: 2 bill numbers, topic keywords (a, b) and 2 lawmaker IDs. Article text sent: none."));
   it("several searches: keywords in first-seen order, no repeats", () =>
     expect(sentSummary([search("a b, c"), search("c, d")])).toBe("Sent from this page: topic keywords only (a b, c, d). Article text sent: none."));
   it("no search row means no keywords", () =>

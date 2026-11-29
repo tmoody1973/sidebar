@@ -176,7 +176,7 @@ export function App() {
         )}
 
         {modelReady && view.kind !== "reading" && (
-          <Button className="min-h-11" onPress={() => void read()}>Read this article</Button>
+          <Button className="min-h-11 rounded-lg text-sm font-semibold" onPress={() => void read()}>Read this article</Button>
         )}
 
         {view.kind === "reading" && <Reading label="Reading this article on your device…" />}
