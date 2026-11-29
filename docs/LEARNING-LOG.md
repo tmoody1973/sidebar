@@ -92,3 +92,11 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 - **Now believe:** Every sentence on a screen is a claim to test, not decoration. For each one that describes behaviour or what was sent, perform it and compare. Where the words and the product disagree, change the product to match, or change the words to stay true.
 
 **In my words:**
+
+## 2026-11-29 — "Sign in with Google" was never signing anyone in
+
+- **Expected:** The Google button on the website signed a reader in to their account. It had worked when tested, so sign-in was treated as done.
+- **Happened:** It worked once and then failed for good. The button attached the Google account to the temporary account each browser session starts with, and a Google account can be attached only once. The first test passed because it was the first time. My first guess at the cause was wrong: I suspected a key restriction I had tested earlier that day, and the settings showed it had never been applied. The browser console showed security warnings that looked like the cause and were noise. What settled it was the list of accounts: one Google account attached the day before, and a brand-new temporary account created the minute the sign-in failed.
+- **Now believe:** "It worked when I tried it" proves the first time only. Anything about accounts gets tried a second time, from a clean browser, before it counts as working. And when something breaks, check the suspect against the facts before fixing it: the first two explanations here were both wrong, and both were cheap to rule out.
+
+**In my words:**
