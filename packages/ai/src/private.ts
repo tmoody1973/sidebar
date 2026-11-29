@@ -63,17 +63,33 @@ function rotate<T>(xs: readonly T[], r: number): T[] {
   return [...xs.slice(k), ...xs.slice(0, k)];
 }
 
-async function vote<L extends string>(labels: readonly L[], key: string, prompt: string, task: string): Promise<{ label: L | null } & Votes> {
-  const answers: (L | null)[] = [];
+// One vote per item, all items in each ask. Two agreeing answers settle an item; a third ask covers only the
+// unsettled ones; no majority returns null. keyPrefix names each item's answer field (item1, bill1, ...).
+async function voteMany<L extends string>(
+  labels: readonly L[],
+  count: number,
+  keyPrefix: string,
+  buildPrompt: (open: number[], order: readonly L[]) => string,
+  task: string,
+): Promise<{ label: L | null; votes: Votes }[]> {
+  const answers: (L | null)[][] = Array.from({ length: count }, () => []);
+  const settled = (a: (L | null)[]) => a.length >= 2 && a[0] != null && a[0] === a[1];
   for (let r = 0; r < 3; r++) {
+    const open = answers.map((_, i) => i).filter((i) => r < 2 || !settled(answers[i]!));
+    if (open.length === 0) break;
     const order = rotate(labels, r);
-    const model = onDeviceModel(aiRef!, Schema.object({ properties: { [key]: Schema.enumString({ enum: order }) } }));
-    const raw = parseJson(await runOnDevice(model, `${prompt}\n\nAnswer with one of: ${order.join(" / ")}`, `${task} (ask ${r + 1} of up to 3, answers rotated)`, "private"))?.[key];
-    answers.push(labels.includes(raw as L) ? (raw as L) : null);
-    if (r === 1 && answers[0] != null && answers[0] === answers[1]) return { label: answers[0], agree: 2, asked: 2 };
+    const keys = open.map((_, k) => `${keyPrefix}${k + 1}`);
+    const model = onDeviceModel(aiRef!, Schema.object({ properties: Object.fromEntries(keys.map((k) => [k, Schema.enumString({ enum: [...order] })])) }));
+    const parsed = parseJson(await runOnDevice(model, buildPrompt(open, order), `${task} (ask ${r + 1} of up to 3, answers rotated)`, "private"));
+    open.forEach((i, k) => {
+      const a = parsed?.[keys[k]!];
+      answers[i]!.push(labels.includes(a as L) ? (a as L) : null);
+    });
   }
-  const winner = labels.find((l) => answers.filter((a) => a === l).length >= 2) ?? null;
-  return { label: winner, agree: winner ? answers.filter((a) => a === winner).length : 1, asked: 3 };
+  return answers.map((a) => {
+    const winner = labels.find((l) => a.filter((x) => x === l).length >= 2) ?? null;
+    return { label: winner, votes: { agree: winner ? a.filter((x) => x === winner).length : 1, asked: a.length } };
+  });
 }
 
 // One ask for every number in the story: Chrome answers on-device prompts one at a time and each costs ~0.9 s
@@ -117,13 +133,17 @@ export async function checkCandidates(input: { items: { raw: string; snippet: st
 // title only -> unsure 3/3; with the summary's start -> fits 3/3, wrong bill -> does not fit 3/3).
 const SUMMARY_CHARS = 600;
 
-export async function checkTitleFit(input: { snippet: string; officialTitle: string; officialSummary?: string | null }): Promise<{ fit: TitleFit } & { votes: Votes }> {
+export async function checkTitleFits(items: { snippet: string; officialTitle: string; officialSummary?: string | null }[]): Promise<{ fit: TitleFit; votes: Votes }[]> {
+  if (items.length === 0) return [];
   const { config } = getState();
-  const summary = input.officialSummary?.slice(0, SUMMARY_CHARS);
-  const prompt = `${config.promptTitleFit}\n\nSENTENCES:\n${input.snippet}\n\nOFFICIAL TITLE: ${input.officialTitle}${summary ? `\nOFFICIAL SUMMARY (start): ${summary}` : ""}`;
+  const block = (i: number, k: number) => {
+    const it = items[i]!;
+    const summary = it.officialSummary?.slice(0, SUMMARY_CHARS);
+    return `ITEM ${k + 1}\nSENTENCES ${k + 1}:\n${it.snippet}\nOFFICIAL TITLE ${k + 1}: ${it.officialTitle}${summary ? `\nOFFICIAL SUMMARY (start): ${summary}` : ""}`;
+  };
   // A card is the last step before a reader sees a bill, so "fits" needs a majority of rotated asks.
-  const v = await vote(FITS, "fit", prompt, "Check the official title fits");
-  return { fit: v.label ?? "unsure", votes: { agree: v.agree, asked: v.asked } };
+  const results = await voteMany(FITS, items.length, "item", (open, order) => `${config.promptTitleFit}\n\n${open.map(block).join("\n\n")}\n\nFor each ITEM, answer with one of: ${order.join(" / ")}`, "Check the official titles fit");
+  return results.map((v) => ({ fit: v.label ?? "unsure", votes: v.votes }));
 }
 
 // ---- Stories with no bill number (Phase 2.1). Code finds real bills; the model only reads the story and ranks.
@@ -174,30 +194,13 @@ export async function findIssues(input: { headline: string; text: string }): Pro
 export type RelatedJudgment = (typeof JUDGMENTS)[number];
 type Judged = { judgment: RelatedJudgment; votes: Votes };
 
-const settled = (a: (RelatedJudgment | null)[]) => a.length >= 2 && a[0] != null && a[0] === a[1];
-
-function tally(a: (RelatedJudgment | null)[]): Judged {
-  const winner = JUDGMENTS.find((l) => a.filter((x) => x === l).length >= 2) ?? null;
-  return { judgment: winner ?? "different", votes: { agree: winner ? a.filter((x) => x === winner).length : 1, asked: a.length } };
-}
-
 export async function judgeRelatedMany(input: { headline: string; text: string; titles: string[] }): Promise<Judged[]> {
+  if (input.titles.length === 0) return [];
   const { config } = getState();
   const story = `HEADLINE: ${input.headline.slice(0, 200)}\nSTORY: ${input.text.slice(0, RANK_STORY_CHARS)}`;
-  const answers: (RelatedJudgment | null)[][] = input.titles.map(() => []);
-  for (let r = 0; r < 3; r++) {
-    const open = input.titles.map((_, i) => i).filter((i) => r < 2 || !settled(answers[i]!));
-    if (open.length === 0) break;
-    const order = rotate(JUDGMENTS, r);
-    const keys = open.map((_, k) => `bill${k + 1}`);
-    const model = onDeviceModel(aiRef!, Schema.object({ properties: Object.fromEntries(keys.map((k) => [k, Schema.enumString({ enum: [...order] })])) }));
+  const results = await voteMany(JUDGMENTS, input.titles.length, "bill", (open, order) => {
     const list = open.map((i, k) => `BILL ${k + 1}: ${input.titles[i]}`).join("\n");
-    const prompt = `${config.promptJudgeRelated}\n\n${story}\n\n${list}\n\nFor each BILL, answer with one of: ${order.join(" / ")}`;
-    const parsed = parseJson(await runOnDevice(model, prompt, `Judge related bills (ask ${r + 1} of up to 3, answers rotated)`, "private"));
-    open.forEach((i, k) => {
-      const a = parsed?.[keys[k]!];
-      answers[i]!.push(JUDGMENTS.includes(a as RelatedJudgment) ? (a as RelatedJudgment) : null);
-    });
-  }
-  return answers.map(tally);
+    return `${config.promptJudgeRelated}\n\n${story}\n\n${list}\n\nFor each BILL, answer with one of: ${order.join(" / ")}`;
+  }, "Judge related bills");
+  return results.map((v) => ({ judgment: v.label ?? "different", votes: v.votes }));
 }

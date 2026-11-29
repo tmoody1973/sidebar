@@ -9,7 +9,7 @@ import { setState } from "./state";
 
 export { DEFAULT_AI_CONFIG, type AiConfig } from "./config";
 export { assertOnDeviceReady, getModelStatus, OnDeviceUnavailableError, warmUp, type ModelStatus } from "./guard";
-export { checkCandidates, checkTitleFit, findIssues, judgeRelatedMany, type CandidateCheck, type Issues, type Lawmaker, type RelatedJudgment, type TitleFit } from "./private";
+export { checkCandidates, checkTitleFits, findIssues, judgeRelatedMany, type CandidateCheck, type Issues, type Lawmaker, type RelatedJudgment, type TitleFit } from "./private";
 export { cloudReason, summarizeOfficial, summarizeOfficialHybrid, TooLongError } from "./public";
 
 let anyModel: GenerativeModel | null = null;
