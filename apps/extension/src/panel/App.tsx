@@ -11,20 +11,21 @@ import { MIN_TEXT, runPipeline, type Page, type PipelineResult } from "./pipelin
 import { findRelated, type RelatedResult } from "./related";
 import { articleTextSent, Reading, Results, resultsHavePrimary, type Via } from "./Results";
 import { readActivePage } from "./readPage";
+import { articleKey, mergeArticle, refreshArticle, rowsFor, startArticle, type ArticleKey, type ArticleRows } from "./articleRows";
 import { useOnReconnect } from "./useOnReconnect";
 import { SettingsCard, useCloudSettings } from "./Settings";
 
 export { Reading, Results, resultsHavePrimary } from "./Results";
 
+// article: the key of the article a view is about. What was sent for it lives in the panel's per-article rows
+// (articleRows.ts), never in the view, so every card and the footer read one source.
 type View =
   | { kind: "idle" }
   | { kind: "reading"; via: Via }
-  // since: when the first read of this page started; rows: what this page has written to the ledger since then.
-  // rows null: a cloud step whose ledger rows could not be read; the footer then makes no claim at all.
-  | { kind: "done"; page: Page; result: PipelineResult; related: RelatedResult | "searching" | null; relatedVia: Via; since: number; rows: LedgerRow[] | null; saved: Set<string>; via: Via }
-  | { kind: "failed"; message: string }
-  // An approved cloud read that could not start (offline at Send) or did not finish. rows: what it wrote to the ledger.
-  | { kind: "cloud-failed"; offline: boolean; rows: LedgerRow[] | null };
+  | { kind: "done"; page: Page; article: ArticleKey; result: PipelineResult; related: RelatedResult | "searching" | null; relatedVia: Via; saved: Set<string>; via: Via }
+  | { kind: "failed"; message: string; article?: ArticleKey }
+  // An approved cloud read that could not start (offline at Send) or did not finish.
+  | { kind: "cloud-failed"; offline: boolean; article: ArticleKey };
 
 // The consent card on screen. key: a new card per consent, so a latched card is never reused.
 // page: the article this consent is for, read when the card opened; Send reads this page, never the active tab again.
@@ -36,13 +37,6 @@ const NO_MODEL = new Set(["no-interface", "unavailable", "downloadable", "downlo
 
 // The ledger rows, or null when they cannot be read (logged).
 const readRows = () => ledger.mine().catch((error: unknown) => (console.error("Could not read the ledger rows", error), null));
-
-// ponytail: an operation of this panel still running when the reader reads another article can land in the new article's rows; upgrade: tag each ledger row with the read that started it.
-// The rows already shown, then any ledger row written since `since` that is not among them (order kept, nothing dropped).
-const withNewRows = (rows: readonly LedgerRow[], all: readonly LedgerRow[], since: number): LedgerRow[] => {
-  const known = new Set(rows.map((r) => r.id));
-  return [...rows, ...all.filter((r) => r.at >= since && !known.has(r.id))];
-};
 
 function Message({ title, body, children }: { title: string; body: string; children?: React.ReactNode }) {
   return (
@@ -60,6 +54,8 @@ export function App() {
   const [waiting, setWaiting] = useState(false);
   const [view, setView] = useState<View>({ kind: "idle" });
   const [consent, setConsent] = useState<Consent | null>(null);
+  // What this panel has sent for each article since it opened (articleRows.ts).
+  const [articles, setArticles] = useState<ArticleRows>(() => new Map());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { mode, consentNever, saveFailed, setMode } = useCloudSettings();
   const consentKey = useRef(0);
@@ -106,17 +102,25 @@ export function App() {
   };
 
   // Reads the open tab; Retry passes the same page back so a different tab is never read by mistake.
-  // Reading the same page again (Retry, reconnect) keeps what the earlier read sent: the footer must never claim less.
+  // What any read sent is added to its article's rows, which are kept for the panel's lifetime: the footer never claims less.
   // With an approval it reads in the cloud: that approval covers this one read and is finished in every path.
   const read = async (samePage?: Page, approval?: CloudApproval) => {
     const via: Via = approval ? "cloud" : "device";
-    const earlier = samePage && view.kind === "done" && view.page === samePage ? view : null;
+    const from = Date.now();
+    let article: ArticleKey | null = null;
+    const begin = (page: Page) => {
+      article = articleKey(page);
+      const key = article;
+      setArticles((m) => startArticle(m, key, from));
+      return key;
+    };
     currentPage.current = null;
     setView({ kind: "reading", via });
-    const since = earlier?.since ?? Date.now();
+    if (samePage) begin(samePage);
     try {
       await timed("start Firebase", startFirebase);
       const page = samePage ?? (await timed("read page", readActivePage));
+      const key = begin(page);
       const reader = approval ? cloudReader(approval) : { checkCandidates, checkTitleFits };
       const result = await timed("pipeline", () => runPipeline(page, { ...reader, lookupBill, online: navigator.onLine, now: new Date() }));
       // The offline card promises lookups on reconnect, which would be a second cloud read without a click: report it as unfinished.
@@ -125,7 +129,7 @@ export function App() {
       const related = null;
       // A device read that cannot read the ledger fails as before; a cloud read shows its result and a footer that claims nothing.
       const mine = approval ? await readRows() : await ledger.mine();
-      const rows = mine && withNewRows(earlier?.rows ?? [], mine, since);
+      setArticles((m) => mergeArticle(m, key, mine, { from, cloud: !!approval }));
       const hasCards = navigator.onLine && result.state === "results" && result.cards.some((c) => c.kind === "card");
       let saved = new Set<string>();
       if (hasCards) {
@@ -136,18 +140,20 @@ export function App() {
         }
       }
       currentPage.current = page;
-      setView({ kind: "done", page, result, related, relatedVia: "device", since, rows, saved, via });
+      setView({ kind: "done", page, article: key, result, related, relatedVia: "device", saved, via });
     } catch (error) {
-      if (approval) {
+      const key: ArticleKey | null = article;
+      if (approval && key !== null) {
         console.error("The cloud read did not finish", error);
         const mine = await readRows();
-        setView({ kind: "cloud-failed", offline: false, rows: mine && withNewRows(earlier?.rows ?? [], mine, since) });
+        setArticles((m) => mergeArticle(m, key, mine, { from, cloud: true }));
+        setView({ kind: "cloud-failed", offline: false, article: key });
       } else if (error instanceof OnDeviceUnavailableError) {
         setStatus(error.status);
         setView({ kind: "idle" });
       } else {
         console.error("Reading the article failed", error);
-        setView({ kind: "failed", message: UNREADABLE });
+        setView({ kind: "failed", message: UNREADABLE, ...(key !== null && { article: key }) });
       }
     } finally {
       if (approval) finishCloudStep(approval);
@@ -159,12 +165,13 @@ export function App() {
   const lookForRelated = async (approval?: CloudApproval) => {
     try {
       if (view.kind !== "done" || currentPage.current !== view.page) return;
-      const { page } = view;
+      const { page, article: key } = view;
       if (approval && !navigator.onLine) {
         setView({ ...view, related: { state: "error" }, relatedVia: "device" }); // nothing was sent; Retry asks again
         return;
       }
-      const since = Date.now();
+      const from = Date.now();
+      setArticles((m) => startArticle(m, key, from));
       setView({ ...view, related: "searching", relatedVia: approval ? "cloud" : "device" });
       const reader = approval ? cloudReader(approval) : { findIssues, judgeRelatedMany };
       let related: RelatedResult;
@@ -181,25 +188,22 @@ export function App() {
         console.error("Finding related bills failed", error);
         related = { state: "error" };
       }
-      // A ledger that cannot be read must not strand the view on "searching". A device search then keeps the rows already
-      // shown (the footer may omit this search's words; the ledger itself has them). A cloud search shows no sentence at all,
+      // A ledger that cannot be read must not strand the view on "searching". A device search then keeps the article's rows
+      // (the footer may omit this search's words; the ledger itself has them). A cloud search leaves no claim at all,
       // so the footer can never say less article text was sent than was.
       const mine = await readRows();
-      setView((v) => {
-        if (v.kind !== "done" || v.page !== page) return v;
-        const rows = mine ? withNewRows(v.rows ?? [], mine, v.rows ? since : v.since) : approval ? null : v.rows;
-        return { ...v, related, rows };
-      });
+      setArticles((m) => mergeArticle(m, key, mine, { from, cloud: !!approval }));
+      setView((v) => (v.kind === "done" && v.page === page ? { ...v, related } : v));
     } finally {
       if (approval) finishCloudStep(approval);
     }
   };
 
-  // A card's summary finished: a cloud summary writes its ledger row after the read, so pick up new rows for this view.
-  // Only for the page whose card settled: a late summary must not change another page's footer.
-  const refreshRows = async (page: Page) => {
+  // A card's summary finished: a cloud summary writes its ledger row after the read, so add it to that card's article,
+  // even if the reader has moved on; another article's rows are left alone.
+  const refreshRows = async (key: ArticleKey) => {
     const mine = await ledger.mine();
-    setView((v) => (v.kind === "done" && v.page === page ? { ...v, rows: withNewRows(v.rows ?? [], mine, v.since) } : v));
+    setArticles((m) => refreshArticle(m, key, mine));
   };
 
   // The offline card promises "Status lookups will run when you reconnect": read the same page again when the network returns.
@@ -224,7 +228,11 @@ export function App() {
     try {
       const page = await timed("read page", readActivePage);
       // A page the pipeline would call unreadable gets no card either: there is nothing to approve.
-      if (page.text.trim().length < MIN_TEXT) throw new Error("Too little text on the page");
+      if (page.text.trim().length < MIN_TEXT) {
+        currentPage.current = null;
+        setView({ kind: "failed", message: UNREADABLE, article: articleKey(page) });
+        return;
+      }
       openConsent("read", page);
     } catch (error) {
       console.error("Could not read the page for the cloud consent", error);
@@ -251,13 +259,14 @@ export function App() {
 
   // Offline at the moment of Send: finish the approval at once and send nothing (decision 10).
   const sendRead = (approval: CloudApproval, page: Page) => {
-    // A re-read of this page keeps what it already sent; a new page has sent nothing (an empty list, not "unknown").
-    const earlierRows = view.kind === "done" && view.page === page ? view.rows : [];
     setConsent(null);
     setWaiting(false);
     if (!navigator.onLine) {
       finishCloudStep(approval);
-      setView({ kind: "cloud-failed", offline: true, rows: earlierRows });
+      // Nothing is sent now; the card and the footer still say what this article sent before (its rows).
+      const key = articleKey(page);
+      setArticles((m) => startArticle(m, key, Date.now()));
+      setView({ kind: "cloud-failed", offline: true, article: key });
       return;
     }
     void read(page, approval);
@@ -270,6 +279,9 @@ export function App() {
   const canSearch = modelReady || cloudOffered;
   const topIsSecondary = view.kind === "done" && resultsHavePrimary(view.result, view.related, navigator.onLine, canSearch);
   const retryCloud = (label: string) => (cloudOffered ? { label, onPress: () => void openReadConsent() } : undefined);
+  // The article the screen is about: the open consent card's, else the view's. Its rows feed the cards and the footer.
+  const shownArticle = card ? articleKey(card.page) : view.kind === "done" || view.kind === "cloud-failed" || view.kind === "failed" ? view.article : undefined;
+  const shownRows = rowsFor(articles, shownArticle);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-[#101828]">
@@ -310,7 +322,7 @@ export function App() {
 
             {view.kind === "cloud-failed" &&
               (view.offline ? (
-                <StateCard title="You are offline" body={`The cloud model needs a connection, and the on-device model is not ready on this computer. ${articleTextSent(view.rows) ? "Nothing more has been sent." : "Nothing has been sent."}`} primary={retryCloud("Retry")} />
+                <StateCard title="You are offline" body={`The cloud model needs a connection, and the on-device model is not ready on this computer. ${articleTextSent(shownRows) ? "Nothing more has been sent." : "Nothing has been sent."}`} primary={retryCloud("Retry")} />
               ) : (
                 <StateCard title="The cloud read did not finish" body="Sidebar could not finish reading this article with the cloud model. The privacy ledger shows what was sent." primary={retryCloud("Try again")} />
               ))}
@@ -318,12 +330,12 @@ export function App() {
             {view.kind === "done" && (
               <Results
                 result={view.result} related={view.related} saved={view.saved} canSearch={canSearch}
-                articleSent={articleTextSent(view.rows)}
+                articleSent={articleTextSent(shownRows)}
                 searchVia={view.related === null || view.related === "searching" ? (cloudOffered ? "cloud" : "device") : view.relatedVia}
                 // Decision 4b: re-reading a cloud read asks again; with the model or without the cloud, it is a device read.
                 onRetry={() => (view.via === "cloud" && cloudOffered ? void openReadConsent(view.page) : void read(view.page))}
                 onLookForRelated={() => (cloudOffered ? openConsent("related", view.page) : void lookForRelated())}
-                onSummarySettled={() => void refreshRows(view.page).catch((error: unknown) => console.error("Could not refresh the ledger rows", error))}
+                onSummarySettled={() => void refreshRows(view.article).catch((error: unknown) => console.error("Could not refresh the ledger rows", error))}
               />
             )}
           </>
@@ -332,7 +344,7 @@ export function App() {
         {settingsOpen && <SettingsCard mode={mode ?? "device-first"} saveFailed={saveFailed} onChange={setMode} onDone={() => setSettingsOpen(false)} />}
 
         <PanelFooter
-          rows={view.kind === "done" || view.kind === "cloud-failed" ? view.rows : null} searching={view.kind === "done" && view.related === "searching"}
+          rows={shownRows} searching={view.kind === "done" && view.related === "searching"}
           settingsOpen={settingsOpen} onSettings={() => setSettingsOpen((open) => !open)}
         />
       </main>

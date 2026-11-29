@@ -15,6 +15,7 @@ vi.mock("../src/firebase", () => ({
 }));
 
 const { Reading, Results, PanelFooter, resultsHavePrimary } = await import("../src/panel/App");
+const { articleTextSent } = await import("../src/panel/Results");
 
 const createTab = vi.fn();
 beforeEach(() => {
@@ -101,6 +102,19 @@ describe("related search failed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onLookForRelated).toHaveBeenCalledOnce();
   });
+});
+
+describe("articleTextSent: the ledger's own rule for private text that left the device", () => {
+  const r = (over: Record<string, unknown>) => ({ id: "x", at: 1, task: "t", sent: "s", ...over }) as never;
+  it.each([
+    ["no rows", [], false],
+    ["a lookup row", [r({ where: "lookup", door: "none" })], false],
+    ["a public summary in the cloud", [r({ where: "cloud", door: "public" })], false],
+    ["a private on-device call", [r({ where: "on-device", door: "private" })], false],
+    ["an approved (grouped) cloud call", [r({ where: "cloud", door: "private", group: "g" })], true],
+    ["an unexpected ungrouped cloud call (fail closed)", [r({ where: "cloud", door: "private" })], true],
+  ])("%s", (_n, rows, expected) => expect(articleTextSent(rows as never)).toBe(expected));
+  it("rows that could not be read (null) count as sent", () => expect(articleTextSent(null)).toBe(true));
 });
 
 describe("related bills: where they were checked", () => {
