@@ -27,7 +27,14 @@ export function ArticleCloudConsent({ step, onSend, onStay }: { step: "read" | "
     if (sent.current) return;
     sent.current = true;
     setDone(true);
-    onSend(approveCloudStep(step, body));
+    try {
+      onSend(approveCloudStep(step, body));
+    } catch (error) {
+      // Nothing started: release the latch so the reader is not left on a dead card.
+      console.error("Could not start the cloud step", error);
+      sent.current = false;
+      setDone(false);
+    }
   };
   const stay = () => {
     if (!sent.current) onStay();

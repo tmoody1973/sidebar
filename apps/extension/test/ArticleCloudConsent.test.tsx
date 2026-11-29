@@ -54,6 +54,40 @@ describe("ArticleCloudConsent", () => {
     expect(onStay).not.toHaveBeenCalled();
   });
 
+  it("a Send whose onSend throws releases the latch: the card stays usable and the error is logged", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onSend = vi.fn(() => {
+      throw new Error("boom");
+    });
+    const onStay = vi.fn();
+    render(<ArticleCloudConsent step="read" onSend={onSend} onStay={onStay} />);
+    const send = screen.getByRole("button", { name: "Send article text" });
+    fireEvent.click(send);
+    expect(error).toHaveBeenCalled();
+    expect(send.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Stay on-device" }));
+    expect(onStay).toHaveBeenCalledTimes(1);
+    fireEvent.click(send);
+    expect(approve).toHaveBeenCalledTimes(2);
+    error.mockRestore();
+  });
+
+  it("a Send whose approval cannot be minted releases the latch", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    approve.mockImplementationOnce(() => {
+      throw new Error("no crypto");
+    });
+    const onSend = vi.fn();
+    render(<ArticleCloudConsent step="read" onSend={onSend} onStay={vi.fn()} />);
+    const send = screen.getByRole("button", { name: "Send article text" });
+    fireEvent.click(send);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(send.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(send);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+
   it("is a labelled region", () => {
     render(<ArticleCloudConsent step="read" onSend={vi.fn()} onStay={vi.fn()} />);
     expect(screen.getByRole("region", { name: "Use the cloud for this article?" })).toBeTruthy();
