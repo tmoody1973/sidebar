@@ -1,0 +1,22 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+
+describe("styles.css fonts", () => {
+  it("bundles Inter 400/500/600 and Space Grotesk 500/600 and names no remote font host", () => {
+    for (const f of [
+      "@fontsource/inter/400.css",
+      "@fontsource/inter/500.css",
+      "@fontsource/inter/600.css",
+      "@fontsource/space-grotesk/500.css",
+      "@fontsource/space-grotesk/600.css",
+    ]) {
+      expect(css).toContain(`@import "${f}"`);
+    }
+    expect(css).not.toContain("fonts.googleapis.com");
+    expect(css).not.toContain("fonts.gstatic.com");
+    expect(css).toMatch(/--font-display:/);
+    expect(css).toMatch(/--font-sans:\s*"?Inter/);
+  });
+});
