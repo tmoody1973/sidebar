@@ -99,6 +99,14 @@ describe("everything else", () => {
     await assertFails(getDoc(doc(anon, "users/u1/docket/us-119-hr-1")));
   });
 
+  it("the server-only member bill cache is closed to every client", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "memberBills/F000454-119"), { bills: [], fetchedAt: 1 });
+    });
+    await assertFails(getDoc(doc(u1(), "memberBills/F000454-119")));
+    await assertFails(setDoc(doc(u1(), "memberBills/F000454-119"), { bills: [], fetchedAt: 2 }));
+  });
+
   it("unknown collections are denied", async () => {
     await assertFails(setDoc(doc(u1(), "notes/n1"), { text: "x" }));
     await assertFails(getDoc(doc(u1(), "notes/n1")));

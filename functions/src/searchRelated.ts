@@ -3,6 +3,7 @@
 
 import { HttpsError } from "firebase-functions/https";
 import { billIdFromGovinfo, congressForDate, wiSessionForDate } from "@sidebar/core";
+import { warn } from "firebase-functions/logger";
 import { getJson, type FetchJson } from "./upstream";
 
 export interface RelatedDeps {
@@ -10,6 +11,8 @@ export interface RelatedDeps {
   fetchJson: FetchJson;
   now: () => Date;
   allowFetch: (uid: string) => boolean;
+  /** Each member's current-Congress sponsored bills, shared by all readers (public data). Key: `${memberId}-${congress}`. */
+  memberCache: { get(key: string): Promise<{ bills: RelatedBill[]; fetchedAt: number } | null>; set(key: string, value: { bills: RelatedBill[]; fetchedAt: number }): Promise<void> };
 }
 export interface RelatedBill {
   billId: string;
@@ -22,6 +25,10 @@ const MAX_RESULTS = 20;
 const PER_MEMBER = 10;
 const KEYWORD = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,39}$/u; // no quotes, colons or parentheses: nothing that changes a search query
 const MEMBER_ID = /^[A-Z]\d{6}$/;
+// Congress.gov member lists sometimes hang (2026-11-29: a 10 s timeout, then the retry, made the first search 32.7 s).
+// A stored list skips the request; a stuck first attempt is dropped after 4 s and the retry gets the full 10 s.
+const MEMBER_CACHE_MS = 24 * 3_600_000;
+const FIRST_ATTEMPT = { firstAttemptMs: 4000 };
 
 function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] } {
   const d = (data ?? {}) as { jurisdiction?: unknown; keywords?: unknown; memberIds?: unknown };
@@ -36,9 +43,19 @@ function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; 
 }
 
 async function memberBills(d: RelatedDeps, memberId: string, congress: number): Promise<RelatedBill[]> {
+  const key = `${memberId}-${congress}`;
+  // A cache that fails must never block the search: fall back to Congress.gov.
+  const cached = await d.memberCache.get(key).catch(() => null);
+  if (cached && d.now().getTime() - cached.fetchedAt < MEMBER_CACHE_MS) return cached.bills;
+  const bills = await fetchMemberBills(d, memberId, congress);
+  await d.memberCache.set(key, { bills, fetchedAt: d.now().getTime() }).catch((error: unknown) => warn("Member cache write failed", { key, error: String(error) }));
+  return bills;
+}
+
+async function fetchMemberBills(d: RelatedDeps, memberId: string, congress: number): Promise<RelatedBill[]> {
   const url = `https://api.congress.gov/v3/member/${memberId}/sponsored-legislation?format=json&limit=250&api_key=${encodeURIComponent(d.keys.congress)}`;
   type Item = { congress?: number; type?: string; number?: string; title?: string; latestAction?: { actionDate?: string } };
-  const items = ((await getJson(d.fetchJson, url)) as { sponsoredLegislation?: Item[] } | null)?.sponsoredLegislation ?? [];
+  const items = ((await getJson(d.fetchJson, url, undefined, FIRST_ATTEMPT)) as { sponsoredLegislation?: Item[] } | null)?.sponsoredLegislation ?? [];
   return items
     .filter((i) => i.congress === congress && i.type && i.number && i.title)
     .sort((a, b) => (b.latestAction?.actionDate ?? "").localeCompare(a.latestAction?.actionDate ?? ""))
@@ -50,7 +67,7 @@ async function govinfo(d: RelatedDeps, keywords: string[], congress: number, joi
   const query = `collection:BILLS AND congress:${congress} AND (${keywords.map((k) => `"${k}"`).join(` ${join} `)})`;
   const body = JSON.stringify({ query, pageSize: 25, offsetMark: "*", sorts: [{ field: "score", sortOrder: "DESC" }] });
   const url = `https://api.govinfo.gov/search?api_key=${encodeURIComponent(d.keys.congress)}`;
-  const res = (await getJson(d.fetchJson, url, { method: "POST", headers: { "Content-Type": "application/json" }, body })) as { results?: { packageId?: string; title?: string }[] } | null;
+  const res = (await getJson(d.fetchJson, url, { method: "POST", headers: { "Content-Type": "application/json" }, body }, FIRST_ATTEMPT)) as { results?: { packageId?: string; title?: string }[] } | null;
   return (res?.results ?? []).flatMap((r) => {
     const billId = r.packageId ? billIdFromGovinfo(r.packageId) : null;
     return billId && r.title ? [{ billId, title: r.title, sponsorId: null }] : [];
@@ -63,7 +80,7 @@ async function openStates(d: RelatedDeps, keywords: string[], session: number): 
   url.searchParams.set("session", String(session));
   url.searchParams.set("q", keywords.join(" "));
   url.searchParams.set("per_page", "20");
-  const res = (await getJson(d.fetchJson, url.toString(), { headers: { "X-API-KEY": d.keys.openStates } })) as { results?: { identifier?: string; title?: string }[] } | null;
+  const res = (await getJson(d.fetchJson, url.toString(), { headers: { "X-API-KEY": d.keys.openStates } }, FIRST_ATTEMPT)) as { results?: { identifier?: string; title?: string }[] } | null;
   return (res?.results ?? []).flatMap((r) => {
     const m = /^(AB|SB|AJR|SJR)\s?(\d+)$/.exec(r.identifier ?? "");
     return m && r.title ? [{ billId: `wi-${session}-${m[1]!.toLowerCase()}-${m[2]}`, title: r.title, sponsorId: null }] : [];

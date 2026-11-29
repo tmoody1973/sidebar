@@ -17,6 +17,7 @@ function deps(over: Partial<RelatedDeps> = {}): RelatedDeps {
     keys: { congress: "CONGRESS-KEY-123", openStates: "OS-KEY-456" },
     now: () => NOW,
     allowFetch: () => true,
+    memberCache: { get: vi.fn(async () => null), set: vi.fn(async () => {}) },
     fetchJson: vi.fn(async (url: string) => {
       if (url.includes("/sponsored-legislation")) return { status: 200, body: sponsored };
       if (url.includes("api.govinfo.gov/search")) return { status: 200, body: govinfo };
@@ -27,6 +28,47 @@ function deps(over: Partial<RelatedDeps> = {}): RelatedDeps {
   };
 }
 const call = (d: RelatedDeps, data: unknown) => searchRelatedHandler(data, "user-1", d);
+
+const HOUR = 3_600_000;
+const memberCalls = (d: RelatedDeps) => vi.mocked(d.fetchJson).mock.calls.filter((c) => c[0].includes("/sponsored-legislation"));
+const US = { jurisdiction: "us", keywords: ["financial"], memberIds: ["F000454"] };
+const CACHED = [{ billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", sponsorId: "F000454" }];
+
+describe("searchRelatedHandler: member list cache", () => {
+  it("uses a member's stored list for up to 24 hours without asking Congress.gov", async () => {
+    const d = deps({ memberCache: { get: vi.fn(async () => ({ bills: CACHED, fetchedAt: NOW.getTime() - 23 * HOUR })), set: vi.fn(async () => {}) } });
+    const r = await call(d, US);
+    expect(r[0]).toEqual(CACHED[0]);
+    expect(memberCalls(d)).toHaveLength(0);
+    expect(d.memberCache.get).toHaveBeenCalledWith("F000454-119");
+  });
+
+  it("fetches and stores a missing list: current-Congress bills only, with the fetch time", async () => {
+    const d = deps();
+    await call(d, US);
+    expect(memberCalls(d)).toHaveLength(1);
+    expect(d.memberCache.set).toHaveBeenCalledWith("F000454-119", { bills: CACHED, fetchedAt: NOW.getTime() });
+  });
+
+  it("fetches again when the stored list is older than 24 hours", async () => {
+    const d = deps({ memberCache: { get: vi.fn(async () => ({ bills: [], fetchedAt: NOW.getTime() - 25 * HOUR })), set: vi.fn(async () => {}) } });
+    expect((await call(d, US))[0]).toEqual(CACHED[0]);
+    expect(memberCalls(d)).toHaveLength(1);
+  });
+
+  it("still searches when the cache cannot be read or written", async () => {
+    const d = deps({ memberCache: { get: vi.fn(async () => { throw new Error("firestore down"); }), set: vi.fn(async () => { throw new Error("firestore down"); }) } });
+    expect((await call(d, US))[0]).toEqual(CACHED[0]);
+  });
+
+  it("gives each search source a 4 s first attempt", async () => {
+    const d = deps();
+    await call(d, US);
+    const inits = vi.mocked(d.fetchJson).mock.calls.map((c) => c[1]?.timeoutMs);
+    expect(inits.length).toBeGreaterThan(1);
+    expect(inits.every((t) => t === 4000)).toBe(true);
+  });
+});
 
 describe("searchRelatedHandler", () => {
   it("merges the member's current bills with the keyword search, one entry per bill", async () => {
