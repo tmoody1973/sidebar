@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Skeleton } from "@heroui/react";
 import { changedSince, longDate, stageFromRecord, stageLabel, whereLabel, type BillRecord } from "@sidebar/core";
 import type { DocketEntry } from "./data";
@@ -16,19 +16,29 @@ export interface DocketPageProps {
 export function DocketPage({ loadEntries, lookupBill, billHref }: DocketPageProps) {
   const [view, setView] = useState<View>({ kind: "loading" });
 
+  // Only the newest load may update the page; a slower, superseded one (or one after unmount) is dropped.
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++latest.current;
     setView({ kind: "loading" });
     try {
       const entries = await loadEntries();
       const records = await Promise.allSettled(entries.map((e) => lookupBill(e.billId)));
+      if (mine !== latest.current) return;
       setView({ kind: "ready", rows: entries.map((entry, i) => ({ entry, record: records[i]?.status === "fulfilled" ? records[i].value : null })) });
     } catch (error) {
+      if (mine !== latest.current) return;
       console.error("Docket load failed", error);
       setView({ kind: "error" });
     }
   }, [loadEntries, lookupBill]);
 
-  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    void load();
+    return () => {
+      latest.current += 1;
+    };
+  }, [load]);
 
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-5 px-6 py-8 text-[#101828]">
