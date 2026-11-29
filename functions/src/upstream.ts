@@ -15,12 +15,19 @@ export type FetchJson = (url: string, init?: FetchInit) => Promise<FetchResult>;
 
 const TIMEOUT_MS = 10_000;
 
+// Retry-After is either seconds or an HTTP date (RFC 9110). Anything else, or a time already past: no hint.
+export function retryAfterMs(header: string | null, now: number): number | undefined {
+  if (!header) return undefined;
+  const ms = /^\d+$/.test(header.trim()) ? Number(header) * 1000 : Date.parse(header) - now;
+  return ms > 0 ? ms : undefined;
+}
+
 export const realFetchJson: FetchJson = async (url, init) => {
   const { timeoutMs = TIMEOUT_MS, ...rest } = init ?? {};
   const res = await fetch(url, { ...rest, signal: AbortSignal.timeout(timeoutMs) });
   const body: unknown = res.ok ? await res.json() : null;
-  const retryAfter = Number(res.headers.get("retry-after"));
-  return { status: res.status, body, ...(res.status === 429 && retryAfter > 0 ? { retryAfterMs: retryAfter * 1000 } : {}) };
+  const wait = res.status === 429 ? retryAfterMs(res.headers.get("retry-after"), Date.now()) : undefined;
+  return { status: res.status, body, ...(wait ? { retryAfterMs: wait } : {}) };
 };
 
 export type FetchText = (url: string) => Promise<string>;

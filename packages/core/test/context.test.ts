@@ -74,6 +74,24 @@ describe("storyQuote", () => {
     expect(storyQuote("See H.R. 2 and S. 5 under Rep. Smith", "H.R. 2")).toBeNull();
   });
 
+  it("counts a sentence that ends in an acronym (PR #6 review)", () => {
+    expect(storyQuote("The House passed H.R. 815 to fund NASA.", "H.R. 815")).toBe("The House passed H.R. 815 to fund NASA.");
+  });
+
+  it("needs the sentence to be in the block that holds the bill number, not a neighbouring one (PR #6 review)", () => {
+    expect(storyQuote("Other news.\n\nH.R. 815 — Energy Act\n\nSubscribe", "H.R. 815")).toBeNull();
+  });
+
+  it("leaves bylines and headings around the sentence out of the quote", () => {
+    expect(storyQuote("LegalClarity Team\n\nPublished Apr 1, 2026\n\nThe Act, designated as H.R. 22 in the 118th Congress, would bar oil sales to China.\n\nRelated Articles", "H.R. 22")).toBe(
+      "The Act, designated as H.R. 22 in the 118th Congress, would bar oil sales to China.",
+    );
+  });
+
+  it("keeps neighbouring paragraphs that are sentences", () => {
+    expect(storyQuote("The House acted on the law.\n\nH.R. 815 would extend the program.", "H.R. 815")).toBe("The House acted on the law. H.R. 815 would extend the program.");
+  });
+
   it("counts a sentence that ends in a closing quote or a number", () => {
     expect(storyQuote("“We will pass H.R. 2,” she said.", "H.R. 2")).not.toBeNull();
     expect(storyQuote("The vote on H.R. 2 was 220 to 215.", "H.R. 2")).not.toBeNull();

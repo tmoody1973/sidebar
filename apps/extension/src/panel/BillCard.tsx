@@ -96,7 +96,7 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
             <Badge kind={summary.where === "cloud" ? "cloud" : "on-device"} />
           </div>
         )}
-        {assumed && <p className="text-xs text-[#475467]">The story did not say which Congress or session; Sidebar matched it by date. Check the official record.</p>}
+        {assumed && <p className="text-xs text-[#475467]">Sidebar matched this bill by the story’s date. Check the official record.</p>}
       </Card.Content>
       <Card.Footer className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-x-4">

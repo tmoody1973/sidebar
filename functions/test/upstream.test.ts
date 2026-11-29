@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const warn = vi.fn();
 vi.mock("firebase-functions/logger", () => ({ warn }));
-const { getJson } = await import("../src/upstream");
+const { getJson, retryAfterMs } = await import("../src/upstream");
 
 const URL_WITH_KEY = "https://api.congress.gov/v3/member/F000454/sponsored-legislation?format=json&api_key=SECRET-KEY-1";
 
@@ -60,4 +60,11 @@ describe("getJson", () => {
     expect(JSON.stringify(warn.mock.calls)).toContain("503");
     expect(JSON.stringify(warn.mock.calls)).not.toContain("SECRET-KEY");
   });
+});
+
+describe("retryAfterMs: both forms of the Retry-After header (PR #6 review)", () => {
+  const NOW = Date.parse("2026-11-29T18:00:00Z");
+  it("reads seconds", () => expect(retryAfterMs("4", NOW)).toBe(4000));
+  it("reads an HTTP date", () => expect(retryAfterMs("Sun, 29 Nov 2026 18:00:05 GMT", NOW)).toBe(5000));
+  it.each([null, "", "soon", "0", "-3", "Sun, 29 Nov 2026 17:59:00 GMT"])("gives nothing for %s", (h) => expect(retryAfterMs(h, NOW)).toBeUndefined());
 });
