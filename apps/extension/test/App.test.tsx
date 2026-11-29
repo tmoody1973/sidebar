@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 // Renders the real App. Mocks sit at module boundaries only (Firebase, the on-device model, reading the tab,
 // the docket store); sentSummary, runPipeline, findRelated, Results and PanelFooter are the real ones.
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLedger, fromCongressGov, lookupSent, memoryStore, searchSent, type BillRecord } from "@sidebar/core";
 import { fixture } from "../../../packages/core/test/load";
+
+// A slow CI runner can exceed the 1000 ms default of findBy*/waitFor. Vitest isolates each file (default), so this does not leak.
+configure({ asyncUtilTimeout: 5000 });
 
 const hoisted = vi.hoisted(() => ({ ledger: null as unknown as ReturnType<typeof createLedger> }));
 
@@ -125,7 +128,7 @@ describe("App footer", () => {
     act(() => {
       window.dispatchEvent(new Event("online"));
     });
-    expect(screen.getByText(LOADING)).toBeTruthy();
+    expect(await screen.findByText(LOADING)).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
     expect(readActivePage).toHaveBeenCalledTimes(1); // the same page, not whatever tab is open now
     expect(footer().textContent).toContain(BILL_ONLY);
@@ -141,7 +144,7 @@ describe("App footer", () => {
     (globalThis as { chrome: { storage: unknown } }).chrome.storage = { local: { get: async () => ({ cloudConsent: "always" }) } };
     await readArticle();
     expect(await screen.findByText("A short cloud summary.")).toBeTruthy();
-    await vi.waitFor(() => expect(footer().textContent).toContain(`${BILL_ONLY} The public summary was sent to the cloud.`));
+    await vi.waitFor(() => expect(footer().textContent).toContain(`${BILL_ONLY} The public summary was sent to the cloud.`), { timeout: 5000 });
   });
 
   it("uses the mockup's content padding: 16 px top and bottom, 20 px sides", async () => {
