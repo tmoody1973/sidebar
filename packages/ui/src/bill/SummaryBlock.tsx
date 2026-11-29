@@ -16,7 +16,8 @@ type State =
   | { kind: "ask"; reason: "too-long" | "no-model" }
   | { kind: "too-long" }
   | { kind: "none" }
-  | { kind: "unavailable" };
+  | { kind: "unavailable" }
+  | { kind: "cloud-failed" };
 
 // Summary ladder (spec 7.3): 1 on-device when it fits; 2 too long or no on-device model -> consent, then the
 // public official summary in the cloud (hybrid); 4 the official link always. Without `cloud`, steps 1 and 4 only.
@@ -36,7 +37,7 @@ export function SummaryBlock({ text, officialUrl, summarize, label = "this bill"
       .then((r) => isLive() && setState({ kind: "done", text: r.text, where: r.where }))
       .catch((error: unknown) => {
         console.error("Cloud summary failed", error);
-        if (isLive()) setState({ kind: "unavailable" });
+        if (isLive()) setState({ kind: "cloud-failed" });
       });
   };
 
@@ -97,6 +98,7 @@ export function SummaryBlock({ text, officialUrl, summarize, label = "this bill"
       {state.kind === "done" && <p className="text-[15px] leading-relaxed text-[#344054]">{state.text}</p>}
       {state.kind === "too-long" && <p className="text-sm text-[#344054]">This bill's official summary is too long to summarize on your device.</p>}
       {state.kind === "none" && <p className="text-sm text-[#344054]">No official summary is available yet.</p>}
+      {state.kind === "cloud-failed" && <p className="text-sm text-[#344054]">The cloud summary is not available right now. The official summary is linked below.</p>}
       <p className="text-[13px] text-[#475467]">{link}</p>
     </section>
   );

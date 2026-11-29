@@ -80,6 +80,12 @@ describe("SummaryBlock", () => {
       expect(await screen.findByText("This bill's official summary is too long to summarize on your device.")).toBeTruthy();
     });
 
+    it("tells the reader when the cloud summary fails, instead of going silent", async () => {
+      const c = cloud({ consent: memoryConsent("always"), hybrid: vi.fn(async () => Promise.reject(new Error("429"))) });
+      render(<SummaryBlock text="x" officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
+      expect(await screen.findByText("The cloud summary is not available right now. The official summary is linked below.")).toBeTruthy();
+    });
+
     it("goes straight to the cloud when the reader chose always, and never asks", async () => {
       const c = cloud({ consent: memoryConsent("always"), reason: vi.fn(async () => "no-model" as const) });
       render(<SummaryBlock text="x" officialUrl={URL} summarize={vi.fn()} label="AB 840" cloud={c} />);

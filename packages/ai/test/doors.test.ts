@@ -161,6 +161,16 @@ describe("public door", () => {
     expect(String(generateContent.mock.calls.at(-1)![0])).not.toContain("y".repeat(200_001));
   });
 
+  it("hybrid: a refused cloud request still writes a ledger row saying what left the device", async () => {
+    generateContent.mockRejectedValueOnce(new Error("[429] prepayment credits are depleted"));
+    await expect(ai.summarizeOfficialHybrid({ text: "x".repeat(30_000), length: "page", label: "H.R. 1" })).rejects.toThrow();
+    expect((await ledger.list())[0]).toMatchObject({
+      where: "cloud",
+      door: "public",
+      sent: "Public official summary of H.R. 1 (30000 characters). The cloud model returned an error; no summary came back.",
+    });
+  });
+
   it("cloudReason says when the device path cannot do it", () => {
     expect(ai.cloudReason({ textLength: 30_000, modelStatus: "available" })).toBe("too-long");
     expect(ai.cloudReason({ textLength: 500, modelStatus: "unavailable" })).toBe("no-model");
