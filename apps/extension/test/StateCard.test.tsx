@@ -30,4 +30,16 @@ describe("StateCard", () => {
     expect(link.getAttribute("rel")).toContain("noopener");
     expect(screen.getByRole("progressbar")).toBeTruthy();
   });
+
+  it("leaves the primary colours to HeroUI, so hover and pressed states work (button and link)", () => {
+    render(<StateCard title="t" body="b" primary={{ label: "Retry", onPress: () => {} }} />);
+    const button = screen.getByRole("button", { name: "Retry" });
+    expect(button.className).toContain("button--primary");
+    expect(button.className).not.toMatch(/bg-\[#|text-white/);
+    cleanup();
+    render(<StateCard title="t" body="b" primary={{ label: "Open", href: "https://example.org/" }} />);
+    const link = screen.getByRole("link", { name: "Open" });
+    expect(link.className).toContain("button--primary");
+    expect(link.className).not.toMatch(/bg-\[#|text-white/);
+  });
 });

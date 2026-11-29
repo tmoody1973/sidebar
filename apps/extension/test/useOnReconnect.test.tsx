@@ -1,11 +1,36 @@
 // @vitest-environment jsdom
 import { renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useOnReconnect } from "../src/panel/useOnReconnect";
 
 const goOnline = () => window.dispatchEvent(new Event("online"));
 
+const setOnLine = (value: boolean) => Object.defineProperty(navigator, "onLine", { value, configurable: true });
+beforeEach(() => setOnLine(false)); // still offline when the hook turns on, unless a test says otherwise
+
 describe("useOnReconnect", () => {
+  it("runs once on activation if the network is already back", () => {
+    setOnLine(true);
+    const run = vi.fn();
+    renderHook(() => useOnReconnect(true, run));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the online event if still offline on activation", () => {
+    const run = vi.fn();
+    renderHook(() => useOnReconnect(true, run));
+    expect(run).not.toHaveBeenCalled();
+    goOnline();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not run on activation while inactive, even online", () => {
+    setOnLine(true);
+    const run = vi.fn();
+    renderHook(() => useOnReconnect(false, run));
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("runs once per online event while active", () => {
     const run = vi.fn();
     renderHook(() => useOnReconnect(true, run));

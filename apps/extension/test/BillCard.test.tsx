@@ -133,10 +133,57 @@ describe("BillCard", () => {
     expect(screen.getByRole("link", { name: "Official record" })).toBeTruthy();
   });
 
-  it("keeps Save to docket as the only filled button", () => {
+  it("keeps Save to docket as the only filled button, with HeroUI's own colours (hover and pressed work)", () => {
     const { container } = show(hr1());
-    const filled = [...container.querySelectorAll("button")].filter((b) => !b.className.includes("underline") && !b.className.includes("border"));
+    const filled = [...container.querySelectorAll("button")].filter((b) => b.className.includes("button--primary"));
     expect(filled.map((b) => b.textContent)).toEqual(["Save to docket"]);
+    expect(filled[0]!.className).not.toMatch(/bg-\[#|text-white/);
+  });
+
+  it("sets Official record and Copy context at weight 400, Details at 500 (mockup)", () => {
+    show(hr1());
+    for (const el of [screen.getByRole("link", { name: "Official record" }), screen.getByRole("button", { name: "Copy context" })]) {
+      expect(el.className).toContain("font-normal");
+      expect(el.className).not.toContain("font-medium");
+    }
+    expect(screen.getByRole("button", { name: "Details" }).className).toContain("font-medium");
+  });
+});
+
+describe("BillCard summary settled", () => {
+  const withSummary = async (summarize: () => Promise<unknown>) => {
+    const ai = await import("@sidebar/ai");
+    vi.mocked(ai.getModelStatus).mockResolvedValue("available" as never);
+    vi.mocked(ai.cloudReason).mockReturnValue(null as never);
+    vi.mocked(ai.summarizeOfficial).mockImplementation(summarize as never);
+    (globalThis as Record<string, unknown>).chrome = { ...(globalThis as { chrome: object }).chrome, storage: { local: { get: async () => ({}) } } };
+    const onSummarySettled = vi.fn();
+    render(<BillCard result={card({ ...hr1(), summaryText: "Official summary text." })} saved={false} onSave={async () => {}} onSummarySettled={onSummarySettled} />);
+    return onSummarySettled;
+  };
+
+  it("calls onSummarySettled once after the summary resolves", async () => {
+    const settled = await withSummary(async () => ({ text: "A short plain summary.", where: "on-device" }));
+    expect(await screen.findByText("A short plain summary.")).toBeTruthy();
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(settled).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls onSummarySettled once when the summary fails", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const settled = await withSummary(async () => {
+      throw new Error("model crashed");
+    });
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+    error.mockRestore();
+  });
+
+  it("does not call it when the card asks for no summary", async () => {
+    const onSummarySettled = vi.fn();
+    render(<BillCard result={card(hr1())} saved={false} onSave={async () => {}} onSummarySettled={onSummarySettled} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onSummarySettled).not.toHaveBeenCalled();
   });
 });
 

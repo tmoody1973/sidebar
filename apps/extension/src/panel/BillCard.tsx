@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Card } from "@heroui/react";
 import { cloudReason, getModelStatus, OnDeviceUnavailableError, summarizeOfficial, summarizeOfficialHybrid, TooLongError } from "@sidebar/ai";
 import { contextParagraph, longDate, officialSite, referralCommittee, stageBar, stageLabel, whereLabel, type SummaryLanguage } from "@sidebar/core";
@@ -9,8 +9,11 @@ import { StateCard } from "./StateCard";
 
 // Card summary: on the device when it can; in the cloud only if the reader chose "always" for public
 // summaries (the consent card lives on the Details page, so the card keeps one primary action).
-function useCardSummary(text: string | null, label: string, language: SummaryLanguage): { text: string; where: "on-device" | "cloud" } | null {
+// `onSettled` runs once the request finishes either way, so the panel can re-read the ledger rows it wrote.
+function useCardSummary(text: string | null, label: string, language: SummaryLanguage, onSettled?: () => void): { text: string; where: "on-device" | "cloud" } | null {
   const [summary, setSummary] = useState<{ text: string; where: "on-device" | "cloud" } | null>(null);
+  const settled = useRef(onSettled);
+  settled.current = onSettled;
   useEffect(() => {
     if (!text) return;
     let live = true;
@@ -30,6 +33,7 @@ function useCardSummary(text: string | null, label: string, language: SummaryLan
         // Too long, or the on-device model is not ready: show no AI text rather than anything else.
         if (!(error instanceof TooLongError || error instanceof OnDeviceUnavailableError)) console.error("Card summary failed", error);
       }
+      if (live) settled.current?.();
     })();
     return () => {
       live = false;
@@ -38,9 +42,14 @@ function useCardSummary(text: string | null, label: string, language: SummaryLan
   return summary;
 }
 
-export function BillCard({ result, saved, onSave }: { result: Extract<CardResult, { kind: "card" }>; saved: boolean; onSave: () => Promise<void> }) {
+export function BillCard({ result, saved, onSave, onSummarySettled }: {
+  result: Extract<CardResult, { kind: "card" }>;
+  saved: boolean;
+  onSave: () => Promise<void>;
+  onSummarySettled?: () => void;
+}) {
   const { record, stage, assumed } = result;
-  const summary = useCardSummary(record.summaryText, record.displayNumber, result.language);
+  const summary = useCardSummary(record.summaryText, record.displayNumber, result.language, onSummarySettled);
   const save = useOptimisticSave(onSave, saved);
   const committee = referralCommittee(record.actions);
   const [copied, setCopied] = useState<string | null>(null);
@@ -53,7 +62,7 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
     }
   };
   const bar = stageBar(record, stage);
-  const linkClass = "min-h-11 px-0 text-xs font-medium text-[#1F4FD8] underline";
+  const linkClass = "min-h-11 px-0 text-xs font-normal text-[#1F4FD8] underline";
   return (
     <Card className="gap-3 rounded-xl border border-[#E4E7EC] bg-white p-4 shadow-none">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
@@ -112,7 +121,7 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
       </div>
       {copied && <p role="status" className="text-xs text-[#475467]">{copied}</p>}
       <div className="flex gap-2">
-        <Button variant="primary" className="h-11 min-h-11 flex-1 rounded-lg bg-[#1F4FD8] text-sm font-semibold text-white" isDisabled={save.state === "saved"} onPress={() => void save.save()}>
+        <Button variant="primary" className="h-11 min-h-11 flex-1 rounded-lg text-sm font-semibold" isDisabled={save.state === "saved"} onPress={() => void save.save()}>
           {save.state === "saved" ? "Saved" : "Save to docket"}
         </Button>
         <Button variant="ghost" className="h-11 min-h-11 px-3 text-sm font-medium text-[#1F4FD8] underline" onPress={() => void chrome.tabs.create({ url: chrome.runtime.getURL(`bill.html?id=${encodeURIComponent(record.billId)}`) })}>

@@ -16,11 +16,18 @@ import { useOnReconnect } from "./useOnReconnect";
 type View =
   | { kind: "idle" }
   | { kind: "reading" }
-  | { kind: "done"; page: Page; result: PipelineResult; related: RelatedResult | "searching" | null; rows: LedgerRow[]; saved: Set<string> }
+  // since: when the first read of this page started; rows: what this page has written to the ledger since then.
+  | { kind: "done"; page: Page; result: PipelineResult; related: RelatedResult | "searching" | null; since: number; rows: LedgerRow[]; saved: Set<string> }
   | { kind: "failed"; message: string };
 
 // No bill card at all (no number, or none matched): look for related bills instead.
 const needsRelated = (r: PipelineResult) => r.state === "empty" || (r.state === "results" && r.cards.length === 0);
+
+// The rows already shown, then any ledger row written since `since` that is not among them (order kept, nothing dropped).
+const withNewRows = (rows: readonly LedgerRow[], all: readonly LedgerRow[], since: number): LedgerRow[] => {
+  const known = new Set(rows.map((r) => r.id));
+  return [...rows, ...all.filter((r) => r.at >= since && !known.has(r.id))];
+};
 
 function Message({ title, body, children }: { title: string; body: string; children?: React.ReactNode }) {
   return (
@@ -79,17 +86,19 @@ export function App() {
   };
 
   // Reads the open tab; Retry passes the same page back so a different tab is never read by mistake.
+  // Reading the same page again (Retry, reconnect) keeps what the earlier read sent: the footer must never claim less.
   const read = async (samePage?: Page) => {
+    const earlier = samePage && view.kind === "done" && view.page === samePage ? view : null;
     currentPage.current = null;
     setView({ kind: "reading" });
-    const since = Date.now();
+    const since = earlier?.since ?? Date.now();
     try {
       await timed("start Firebase", startFirebase);
       const page = samePage ?? (await timed("read page", readActivePage));
       const result = await timed("pipeline", () => runPipeline(page, { checkCandidates, checkTitleFits, lookupBill, online: navigator.onLine, now: new Date() }));
       // Stories with no bill number: the related search waits for the reader's click (NoNumberPrompt).
       const related = null;
-      const rows = (await ledger.list()).filter((r) => r.at >= since);
+      const rows = withNewRows(earlier?.rows ?? [], await ledger.list(), since);
       const hasCards = navigator.onLine && result.state === "results" && result.cards.some((c) => c.kind === "card");
       let saved = new Set<string>();
       if (hasCards) {
@@ -100,7 +109,7 @@ export function App() {
         }
       }
       currentPage.current = page;
-      setView({ kind: "done", page, result, related, rows, saved });
+      setView({ kind: "done", page, result, related, since, rows, saved });
     } catch (error) {
       if (error instanceof OnDeviceUnavailableError) {
         setStatus(error.status);
@@ -134,6 +143,12 @@ export function App() {
     setView((v) => (v.kind === "done" && v.page === page ? { ...v, related, rows: [...v.rows, ...more] } : v));
   };
 
+  // A card's summary finished: a cloud summary writes its ledger row after the read, so pick up new rows for this view.
+  const refreshRows = async () => {
+    const all = await ledger.list();
+    setView((v) => (v.kind === "done" ? { ...v, rows: withNewRows(v.rows, all, v.since) } : v));
+  };
+
   // The offline card promises "Status lookups will run when you reconnect": read the same page again when the network returns.
   // A running read or a different page means the view is no longer the offline result for the current page, so the hook is inactive.
   useOnReconnect(view.kind === "done" && view.result.state === "offline" && currentPage.current === view.page, () => {
@@ -157,7 +172,7 @@ export function App() {
         <ModelStatusChip status={status} />
       </header>
 
-      <main className="flex flex-1 flex-col gap-3.5 p-5">
+      <main className="flex flex-1 flex-col gap-3.5 px-5 py-4">
         {status === "no-interface" && (
           <Message title="Sidebar needs Google Chrome" body="The on-device model is only available in Google Chrome on a desktop or laptop. Open this page in Google Chrome to use Sidebar. Nothing has been sent." />
         )}
@@ -191,7 +206,10 @@ export function App() {
         {view.kind === "failed" && <Message title="Sidebar could not read this page" body={view.message} />}
 
         {view.kind === "done" && (
-          <Results result={view.result} related={view.related} saved={view.saved} onRetry={() => void read(view.page)} onLookForRelated={() => void lookForRelated()} />
+          <Results
+            result={view.result} related={view.related} saved={view.saved} onRetry={() => void read(view.page)} onLookForRelated={() => void lookForRelated()}
+            onSummarySettled={() => void refreshRows().catch((error: unknown) => console.error("Could not refresh the ledger rows", error))}
+          />
         )}
 
         {view.kind === "done" && <PanelFooter rows={view.rows} searching={view.related === "searching"} />}
@@ -209,7 +227,7 @@ const BARS = [
 export function Reading({ label }: { label: string }) {
   return (
     <div className="flex flex-col gap-3" aria-busy="true">
-      <p className="text-[13px] text-[#344054]">{label}</p>
+      <p role="status" className="text-[13px] text-[#344054]">{label}</p>
       <div aria-hidden="true" className="flex flex-col gap-3 rounded-xl border border-[#E4E7EC] bg-white p-4">
         {BARS.map((c) => <Skeleton key={c} data-skeleton-bar="" className={c} />)}
       </div>
@@ -238,21 +256,22 @@ function OfflineCard({ found }: { found: string[] }) {
       <StateCard
         title="You are offline"
         body={`Sidebar can still read this article on your device. It found ${n} bill${n === 1 ? "" : "s"}. Status lookups will run when you reconnect.`}
-        primary={{ label: "Show what was found", onPress: () => setShown(true) }}
+        primary={{ label: "Show what was found", onPress: () => setShown(true), expanded: shown }}
       />
       {shown && (n === 0 ? <p className="text-sm text-[#344054]">No bill numbers were found.</p> : <ul className="flex flex-col gap-1 text-sm font-medium">{found.map((f) => <li key={f}>{f}</li>)}</ul>)}
     </>
   );
 }
 
-export function Results({ result, related, saved, onRetry, onLookForRelated }: {
+export function Results({ result, related, saved, onRetry, onLookForRelated, onSummarySettled }: {
   result: PipelineResult;
   related: RelatedResult | "searching" | null;
   saved: Set<string>;
   onRetry: () => void;
   onLookForRelated: () => void;
+  onSummarySettled?: () => void;
 }) {
-  if (related === null && needsRelated(result) && navigator.onLine) return <NoNumberPrompt onSearch={onLookForRelated} />;
+  if (related === null && needsRelated(result) && navigator.onLine) return <NoNumberPrompt onSearch={onLookForRelated} lookedUp={result.state === "results"} />;
   if (related === "searching") return <Reading label="Looking for related bills…" />;
   if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} />;
   if (related?.state === "none") {
@@ -280,7 +299,7 @@ export function Results({ result, related, saved, onRetry, onLookForRelated }: {
       <p className="text-[13px] font-semibold">{result.cards.length === 1 ? "1 bill found in this article" : `${result.cards.length} bills found in this article`}</p>
       {result.cards.map((card) =>
         card.kind === "card" ? (
-          <BillCard key={card.record.billId} result={card} saved={saved.has(card.record.billId)} onSave={async () => saveBill(db, await ensureSignedIn(), card.record, ledger)} />
+          <BillCard key={card.record.billId} result={card} saved={saved.has(card.record.billId)} onSave={async () => saveBill(db, await ensureSignedIn(), card.record, ledger)} onSummarySettled={onSummarySettled} />
         ) : <LookupErrorCard key={card.billId} billId={card.billId} label={card.label} onRetry={onRetry} />,
       )}
     </div>

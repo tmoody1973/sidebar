@@ -6,10 +6,12 @@ export interface StateAction {
   label: string;
   onPress?: () => void;
   href?: string;
+  /** For a button that shows or hides content: its aria-expanded value. */
+  expanded?: boolean;
 }
 
 const SIZE = "min-h-11 w-full rounded-lg text-sm font-semibold";
-const PRIMARY = `${SIZE} bg-[#1F4FD8] text-white`;
+const PRIMARY = SIZE; // colours come from HeroUI's primary variant (--accent), so hover and pressed still show
 const SECONDARY = `${SIZE} border border-[#D0D5DD] bg-white text-[#101828]`;
 
 function Action({ action, variant }: { action: StateAction; variant: "primary" | "secondary" }) {
@@ -22,7 +24,7 @@ function Action({ action, variant }: { action: StateAction; variant: "primary" |
     );
   }
   return (
-    <Button variant={variant} className={extra} onPress={action.onPress}>
+    <Button variant={variant} className={extra} onPress={action.onPress} aria-expanded={action.expanded}>
       {action.label}
     </Button>
   );

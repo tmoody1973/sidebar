@@ -35,6 +35,11 @@ describe("loading", () => {
     expect(screen.getByText("Reading this article on your device…")).toBeTruthy();
     expect(container.querySelectorAll("[data-skeleton-bar]")).toHaveLength(7);
   });
+
+  it("announces the reading line as a status", () => {
+    render(<Reading label="Looking for related bills…" />);
+    expect(screen.getByRole("status").textContent).toBe("Looking for related bills…");
+  });
 });
 
 describe("offline", () => {
@@ -43,7 +48,9 @@ describe("offline", () => {
     expect(screen.getByRole("heading", { name: "You are offline" })).toBeTruthy();
     expect(screen.getByText("Sidebar can still read this article on your device. It found 2 bills. Status lookups will run when you reconnect.")).toBeTruthy();
     expect(screen.queryByText("H.R. 1234")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show what was found" }).getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Show what was found" }));
+    expect(screen.getByRole("button", { name: "Show what was found" }).getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("H.R. 1234")).toBeTruthy();
     expect(screen.getByText("S. 55")).toBeTruthy();
   });
@@ -51,6 +58,20 @@ describe("offline", () => {
   it("uses the singular for one bill", () => {
     show({ result: { state: "offline", found: ["H.R. 1234"] } });
     expect(screen.getByText(/It found 1 bill\. Status/)).toBeTruthy();
+  });
+});
+
+describe("no number found, or none matched", () => {
+  it("a story with no number keeps today's copy", () => {
+    show({ result: { state: "empty" } });
+    expect(screen.getByText(/Nothing has left your device\./)).toBeTruthy();
+  });
+
+  it("numbers looked up but none matched: the prompt does not say nothing left the device", () => {
+    show({ result: { state: "results", cards: [], dropped: 0 } });
+    expect(screen.getByText("Sidebar found possible bill numbers but could not match any to an official record, so none is shown.")).toBeTruthy();
+    expect(screen.queryByText(/Nothing has left your device/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Look for related bills" })).toBeTruthy();
   });
 });
 
