@@ -1,0 +1,30 @@
+# Typecheck, unit tests and every package's build, on each push and on pull requests into main.
+# Not run here: the Firestore rules tests (pnpm test:rules), which need the Firebase emulator and Java.
+name: CI
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      # Installs pnpm (version from package.json "packageManager"), Node, and runs a frozen-lockfile install.
+      - name: Install pnpm, Node and dependencies
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          runtime: node@26
+          cache: true
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Unit tests
+        run: pnpm test
+      - name: Build extension, web app and Cloud Functions
+        run: pnpm -r build
