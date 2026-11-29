@@ -2,7 +2,7 @@
 // (access is controlled by Auth, Firestore rules and App Check). Data API keys live only in Functions.
 
 import { DEFAULT_AI_CONFIG, initAi, type AiConfig } from "@sidebar/ai";
-import { chromeStorageStore, createLedger, displayNumber, ordinal, parseBillId, type BillRecord } from "@sidebar/core";
+import { chromeStorageStore, createLedger, displayNumber, ordinal, parseBillId, timed, type BillRecord } from "@sidebar/core";
 import { initializeApp } from "firebase/app";
 import { CustomProvider, initializeAppCheck } from "firebase/app-check";
 import { getAuth, signInAnonymously } from "firebase/auth/web-extension";
@@ -28,7 +28,7 @@ export const app = initializeApp(firebaseConfig);
 initializeAppCheck(app, {
   provider: new CustomProvider({
     getToken: () =>
-      fetchAppCheckToken(
+      timed("App Check token", () => fetchAppCheckToken(
         async () => {
           await ensureSignedIn();
           return auth.currentUser!.getIdToken();
@@ -37,7 +37,7 @@ initializeAppCheck(app, {
         async () => {
           await ledger.append({ task: "Get an App Check token", where: "account", door: "none", sent: "Your anonymous sign-in token, to Sidebar's server (proves requests come from this extension)" });
         },
-      ),
+      )),
   }),
   isTokenAutoRefreshEnabled: false,
 });
@@ -126,8 +126,8 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
   if (!parts) throw new Error(`Not a valid bill ID: ${billId}`);
   const label = parts.jurisdiction === "us" ? `${displayNumber(parts)}, ${ordinal(parts.congressOrSession)} Congress` : `${displayNumber(parts)}, Wisconsin ${parts.congressOrSession}`;
   const source = parts.jurisdiction === "us" ? "Congress.gov" : "Open States";
-  await ledger.append({ task: "Fetch official record", where: "lookup", door: "none", sent: `Bill number: ${label}. Sidebar's server then asked ${source} for this bill.` });
-  return (await lookupBillCallable({ billId })).data;
+  await timed(`ledger: lookup ${billId}`, () => ledger.append({ task: "Fetch official record", where: "lookup", door: "none", sent: `Bill number: ${label}. Sidebar's server then asked ${source} for this bill.` }));
+  return (await timed(`server: lookup ${billId}`, () => lookupBillCallable({ billId }))).data;
 }
 
 // Stories with no bill number: only search words chosen on the device and member IDs are sent (rule 5 row).
