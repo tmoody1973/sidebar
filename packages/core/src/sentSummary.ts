@@ -1,0 +1,17 @@
+// One plain sentence for the panel footer: what left the device from this page, built from ledger rows.
+
+interface Row { task: string; where: string; sent: string }
+
+export function sentSummary(rows: readonly Row[], keywords: readonly string[]): string {
+  const numbers = new Set<string>();
+  for (const r of rows) {
+    if (r.task !== "Fetch official record" || r.where === "account" || r.where === "on-device") continue;
+    const m = /^Bill number: ([^,]+),/.exec(r.sent);
+    if (m) numbers.add(m[1]!);
+  }
+  const bill = numbers.size === 1 ? "the bill number" : `${numbers.size} bill numbers`;
+  const list = `(${keywords.join(", ")})`;
+  if (numbers.size === 0 && keywords.length === 0) return "Nothing has been sent.";
+  const what = numbers.size && keywords.length ? `${bill} and topic keywords ${list}` : numbers.size ? `${bill} only` : `topic keywords only ${list}`;
+  return `Sent from this page: ${what}. Article text sent: none.`;
+}
