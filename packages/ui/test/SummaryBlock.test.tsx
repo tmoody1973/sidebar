@@ -53,7 +53,7 @@ describe("SummaryBlock", () => {
 
     it("asks before sending anything, naming what would be sent", async () => {
       const c = cloud();
-      render(<SummaryBlock text="x".repeat(30) officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
+      render(<SummaryBlock text={"x".repeat(30)} officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
       expect(await screen.findByText("Summarize in the cloud?")).toBeTruthy();
       expect(screen.getByText(/the public official summary of H\.R\. 1 — not the article you are reading —/)).toBeTruthy();
       expect(screen.getByText(/too long for your device/)).toBeTruthy();
@@ -62,7 +62,7 @@ describe("SummaryBlock", () => {
 
     it("summarizes in the cloud after consent, shows the Cloud badge, and remembers when asked to", async () => {
       const c = cloud();
-      render(<SummaryBlock text="x".repeat(30) officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
+      render(<SummaryBlock text={"x".repeat(30)} officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
       fireEvent.click(await screen.findByRole("checkbox", { name: "Remember my choice" }));
       fireEvent.click(screen.getByRole("button", { name: "Summarize in the cloud" }));
       expect(await screen.findByText("Cuts taxes and changes Medicaid.")).toBeTruthy();
@@ -73,7 +73,7 @@ describe("SummaryBlock", () => {
 
     it("keeps everything on the device when the reader says so, and sends nothing", async () => {
       const c = cloud();
-      render(<SummaryBlock text="x".repeat(30) officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
+      render(<SummaryBlock text={"x".repeat(30)} officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
       fireEvent.click(await screen.findByRole("button", { name: "Keep everything on this device" }));
       expect(c.consent.set).toHaveBeenCalledWith("never");
       expect(c.hybrid).not.toHaveBeenCalled();
