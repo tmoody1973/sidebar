@@ -14,6 +14,18 @@ export async function saveBill(db: Firestore, uid: string, r: BillRecord, ledger
   await setDoc(doc(db, path(uid, r.billId)), { billId: r.billId, savedAt: serverTimestamp(), ...lastSeenOf(r) });
 }
 
+// Copies one saved bill into another account's docket (used when a reader signs in to an existing Google account).
+// Only the bill ID is new information to that account; the two last-seen fields are public record text.
+export async function copyEntry(db: Firestore, uid: string, entry: DocketEntry, ledger: Ledger): Promise<void> {
+  await ledger.append({ task: "Save to docket", where: "account", door: "none", sent: `Bill ID: ${entry.billId}` });
+  await setDoc(doc(db, path(uid, entry.billId)), {
+    billId: entry.billId,
+    savedAt: serverTimestamp(),
+    lastSeenActionDate: entry.lastSeenActionDate,
+    lastSeenActionText: entry.lastSeenActionText,
+  });
+}
+
 export async function removeBill(db: Firestore, uid: string, billId: string, ledger: Ledger): Promise<void> {
   await ledger.append({ task: "Remove from docket", where: "account", door: "none", sent: `Bill ID: ${billId}` });
   await deleteDoc(doc(db, path(uid, billId)));
