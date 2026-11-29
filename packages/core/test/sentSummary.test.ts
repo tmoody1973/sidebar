@@ -98,6 +98,14 @@ describe("cloud summaries", () => {
   it("a cloud summary only", () => expect(sentSummary([cloud])).toBe("Sent from this page: nothing. The public summary was sent to the cloud."));
   it("an on-device summary row adds nothing", () =>
     expect(sentSummary([{ ...cloud, where: "on-device" }])).toBe("Nothing has been sent."));
-  it("a cloud row through another door is not the public summary", () =>
-    expect(sentSummary([{ ...cloud, door: "private" }])).toBe("Nothing has been sent."));
+  // Fails closed: the proper wording for consented cloud article reads comes with that feature.
+  it("a private-door cloud row fails closed", () =>
+    expect(sentSummary([{ ...cloud, door: "private" }])).toBe("Sent from this page: see the privacy ledger."));
+  it("a cloud row with door none, or no door, fails closed", () => {
+    expect(sentSummary([{ ...cloud, door: "none" }])).toBe("Sent from this page: see the privacy ledger.");
+    const { door: _door, ...noDoor } = cloud;
+    expect(sentSummary([noDoor])).toBe("Sent from this page: see the privacy ledger.");
+  });
+  it("an on-device row is unaffected by its door", () =>
+    expect(sentSummary([{ ...cloud, where: "on-device", door: "private" }])).toBe("Nothing has been sent."));
 });

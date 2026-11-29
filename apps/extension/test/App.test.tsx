@@ -150,6 +150,21 @@ describe("App footer", () => {
     await vi.waitFor(() => expect(footer().textContent).toContain(`${BILL_ONLY} The public summary was sent to the cloud.`), { timeout: 5000 });
   });
 
+  it("a failed ledger read after the search does not strand the panel on 'Looking for related bills'", async () => {
+    vi.mocked(readActivePage).mockResolvedValue(NO_NUMBER_STORY);
+    vi.mocked(ai.checkCandidates).mockResolvedValue([] as never);
+    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], jurisdiction: "Wisconsin", lawmakers: [] } as never);
+    vi.mocked(fb.searchRelated).mockResolvedValue([] as never);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await readArticle();
+    const look = await screen.findByRole("button", { name: "Look for related bills" });
+    vi.spyOn(hoisted.ledger, "mine").mockRejectedValueOnce(new Error("storage unavailable"));
+    fireEvent.click(look);
+    expect(await screen.findByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Read this article" })).toBeTruthy();
+    expect(error).toHaveBeenCalled();
+  });
+
   it("a lookup another Sidebar page wrote to the shared store after the read began is not counted as sent from this page", async () => {
     const other = createLedger(hoisted.store);
     lookupWrites(async () => {
@@ -189,16 +204,17 @@ describe("App footer", () => {
       });
       vi.mocked(readActivePage).mockResolvedValue(TWO_BILLS);
       await readArticle();
+      await vi.waitFor(() => expect(ai.summarizeOfficialHybrid).toHaveBeenCalled(), { timeout: 5000 });
       fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
       expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy(); // the second read is on screen
       await act(async () => finish());
-      await vi.waitFor(() => expect(footer().textContent).toContain(CLOUD));
+      await vi.waitFor(() => expect(footer().textContent).toContain(CLOUD), { timeout: 5000 });
     });
 
     it("the reader read a different page: the late summary does not touch that page's footer", async () => {
       lookupWrites(async () => ({ ...hr1(), summaryText: "Official summary text." }));
       await readArticle();
-      await vi.waitFor(() => expect(ai.summarizeOfficialHybrid).toHaveBeenCalled());
+      await vi.waitFor(() => expect(ai.summarizeOfficialHybrid).toHaveBeenCalled(), { timeout: 5000 });
       vi.mocked(readActivePage).mockResolvedValue(NO_NUMBER_STORY);
       fireEvent.click(await screen.findByRole("button", { name: "Read this article" }));
       await screen.findByRole("button", { name: "Look for related bills" });

@@ -23,6 +23,8 @@ const CLOUD = " The public summary was sent to the cloud.";
 const SEE_LEDGER = "Sent from this page: see the privacy ledger.";
 
 export function sentSummary(rows: readonly Row[]): string {
+  // Fails closed on any cloud row that is not the public summary; the proper wording for consented cloud article reads comes with that feature.
+  if (rows.some((r) => r.where === "cloud" && r.door !== "public")) return SEE_LEDGER;
   const numbers = new Set<string>();
   const ids = new Set<string>();
   const words = new Set<string>(); // keywords come from the search rows themselves, so the sentence cannot disagree with the ledger

@@ -140,7 +140,11 @@ export function App() {
       console.error("Finding related bills failed", error);
       related = { state: "error" };
     }
-    const mine = await ledger.mine();
+    // A failed read must not strand the view on "searching": keep the rows already shown (an empty addition claims no more than was sent).
+    const mine = await ledger.mine().catch((error: unknown) => {
+      console.error("Could not read the ledger rows", error);
+      return [];
+    });
     setView((v) => (v.kind === "done" && v.page === page ? { ...v, related, rows: withNewRows(v.rows, mine, since) } : v));
   };
 
