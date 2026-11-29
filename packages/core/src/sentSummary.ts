@@ -1,7 +1,7 @@
 // One plain sentence for the panel footer: what left the device from this page, built from ledger rows.
 // The ledger text for lookups and searches is written here too, so the sentence and the rows cannot drift apart.
 
-interface Row { task: string; where: string; door?: string; sent: string }
+interface Row { task: string; where: string; door?: string; group?: string; sent: string }
 
 const LOOKUP = "Fetch official record";
 const SEARCH = "Search for related bills";
@@ -21,10 +21,13 @@ const SEARCH_RE = /^Search words chosen on your device: (.+?)\.(?: Member IDs: (
 
 const CLOUD = " The public summary was sent to the cloud.";
 const SEE_LEDGER = "Sent from this page: see the privacy ledger.";
+const APPROVED = "Article text sent: yes, to the cloud with your approval.";
 
 export function sentSummary(rows: readonly Row[]): string {
-  // Fails closed on any cloud row that is not the public summary; the proper wording for consented cloud article reads comes with that feature.
-  if (rows.some((r) => r.where === "cloud" && r.door !== "public")) return SEE_LEDGER;
+  // An approved cloud step is a grouped private cloud row. Any other non-public cloud row fails closed.
+  const isApproved = (r: Row) => r.where === "cloud" && r.door === "private" && !!r.group;
+  if (rows.some((r) => r.where === "cloud" && r.door !== "public" && !isApproved(r))) return SEE_LEDGER;
+  const approved = rows.some(isApproved);
   const numbers = new Set<string>();
   const ids = new Set<string>();
   const words = new Set<string>(); // keywords come from the search rows themselves, so the sentence cannot disagree with the ledger
@@ -44,10 +47,14 @@ export function sentSummary(rows: readonly Row[]): string {
   const keywords = [...words];
   const bill = numbers.size === 1 ? "the bill number" : `${numbers.size} bill numbers`;
   const list = `(${keywords.join(", ")})`;
+  if (approved && numbers.size === 0 && keywords.length === 0) return `Sent from this page: article text, to the cloud with your approval.${cloud}`;
   if (numbers.size === 0 && keywords.length === 0) return cloud ? `Sent from this page: nothing.${cloud}` : "Nothing has been sent.";
   const lawmakers = `${ids.size} lawmaker ID${ids.size === 1 ? "" : "s"}`;
   let what: string;
   if (ids.size > 0) what = `${numbers.size ? `${bill}, ` : ""}topic keywords ${list} and ${lawmakers}`;
-  else what = numbers.size && keywords.length ? `${bill} and topic keywords ${list}` : numbers.size ? `${bill} only` : `topic keywords only ${list}`;
-  return `Sent from this page: ${what}. Article text sent: none.${cloud}`;
+  else {
+    const only = approved ? "" : " only"; // "only" would contradict an approved article read
+    what = numbers.size && keywords.length ? `${bill} and topic keywords ${list}` : numbers.size ? `${bill}${only}` : approved ? `topic keywords ${list}` : `topic keywords only ${list}`;
+  }
+  return `Sent from this page: ${what}. ${approved ? APPROVED : "Article text sent: none."}${cloud}`;
 }

@@ -109,3 +109,33 @@ describe("cloud summaries", () => {
   it("an on-device row is unaffected by its door", () =>
     expect(sentSummary([{ ...cloud, where: "on-device", door: "private" }])).toBe("Nothing has been sent."));
 });
+
+describe("approved cloud reads", () => {
+  const step = { task: "Read article", where: "cloud", door: "private", group: "g1", sent: "Article text" };
+  const A = "Article text sent: yes, to the cloud with your approval.";
+  it("nothing else", () =>
+    expect(sentSummary([step, step])).toBe("Sent from this page: article text, to the cloud with your approval."));
+  it("one bill", () => expect(sentSummary([lookup("H.R. 1"), step])).toBe(`Sent from this page: the bill number. ${A}`));
+  it("three bills", () =>
+    expect(sentSummary([lookup("H.R. 1"), lookup("H.R. 2"), lookup("S. 3"), step])).toBe(`Sent from this page: 3 bill numbers. ${A}`));
+  it("keywords", () => expect(sentSummary([search("a, b"), step])).toBe(`Sent from this page: topic keywords (a, b). ${A}`));
+  it("bill and keywords", () =>
+    expect(sentSummary([lookup("H.R. 1"), search("a, b"), step])).toBe(`Sent from this page: the bill number and topic keywords (a, b). ${A}`));
+  it("keywords and lawmaker IDs", () =>
+    expect(sentSummary([search("a, b", "X1, Y2"), step])).toBe(`Sent from this page: topic keywords (a, b) and 2 lawmaker IDs. ${A}`));
+  it("bill, keywords and lawmaker IDs", () =>
+    expect(sentSummary([lookup("H.R. 1"), search("a, b", "X1"), step])).toBe(
+      `Sent from this page: the bill number, topic keywords (a, b) and 1 lawmaker ID. ${A}`,
+    ));
+  it("the public summary sentence still follows", () =>
+    expect(sentSummary([step, cloud])).toBe("Sent from this page: article text, to the cloud with your approval. The public summary was sent to the cloud."));
+  it("an ungrouped private cloud row still fails closed, even beside an approved step", () => {
+    const { group: _g, ...ungrouped } = step;
+    expect(sentSummary([ungrouped])).toBe("Sent from this page: see the privacy ledger.");
+    expect(sentSummary([step, ungrouped])).toBe("Sent from this page: see the privacy ledger.");
+  });
+  it("a grouped cloud row with another door fails closed", () =>
+    expect(sentSummary([step, { ...step, door: "none" }])).toBe("Sent from this page: see the privacy ledger."));
+  it("an unreadable search row beats an approved step", () =>
+    expect(sentSummary([step, { task: "Search for related bills", where: "lookup", sent: "x" }])).toBe("Sent from this page: see the privacy ledger."));
+});

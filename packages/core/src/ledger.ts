@@ -11,6 +11,8 @@ export interface LedgerRow {
   where: Where;
   door: Door;
   sent: string;
+  // Rows written for one reader-approved cloud step share an id, so the step counts once.
+  group?: string;
 }
 
 export interface LedgerStore {
@@ -76,12 +78,13 @@ export function createLedger(store: LedgerStore) {
     async totals(): Promise<{ onDevice: number; cloud: number; lookups: number; articleTextSent: number }> {
       const rows = await store.read();
       const count = (where: Where) => rows.filter((r) => r.where === where).length;
+      const sentPrivate = rows.filter((r) => r.door === "private" && r.where !== "on-device");
       return {
         onDevice: count("on-device"),
         cloud: count("cloud"),
         lookups: count("lookup"),
-        // Anything that came through the private door and did not stay on the device.
-        articleTextSent: rows.filter((r) => r.door === "private" && r.where !== "on-device").length,
+        // Anything that came through the private door and did not stay on the device: one per approval group, one per ungrouped row.
+        articleTextSent: sentPrivate.filter((r) => !r.group).length + new Set(sentPrivate.flatMap((r) => (r.group ? [r.group] : []))).size,
       };
     },
     clear: (): Promise<void> => store.write([]),
