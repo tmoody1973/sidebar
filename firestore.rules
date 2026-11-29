@@ -1,0 +1,89 @@
+rules_version = '2';
+
+// Sidebar Firestore rules.
+// Privacy promise: the docket holds a bill ID plus three bookkeeping fields,
+// never anything about the article the user was reading.
+// Cloud Functions write `bills` with the Admin SDK, which skips these rules.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Helpers ----------
+
+    function signedIn() {
+      return request.auth != null; // anonymous accounts count
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Whole-string match. Federal: us-{congress}-{type}-{n}. Wisconsin: wi-{session}-{type}-{n}.
+    function isBillId(id) {
+      return id is string
+        && id.matches('^(us-[1-9][0-9]{0,2}-(hr|s|hres|sres|hjres|sjres|hconres|sconres)|wi-(19|20)[0-9]{2}-(ab|sb|ajr|sjr))-[1-9][0-9]{0,4}$');
+    }
+
+    function stringOrNull(v, maxLen) {
+      return v == null || (v is string && v.size() <= maxLen);
+    }
+
+    // Shape check shared by create and update, so an update can't skip validation.
+    function isValidDocketEntry(data, docId) {
+      return data.keys().hasOnly(['billId', 'savedAt', 'lastSeenActionDate', 'lastSeenActionText'])
+        && data.keys().hasAll(['billId', 'savedAt', 'lastSeenActionDate', 'lastSeenActionText'])
+        && data.billId == docId
+        && isBillId(data.billId)
+        && data.savedAt is timestamp
+        && stringOrNull(data.lastSeenActionDate, 10)
+        && stringOrNull(data.lastSeenActionText, 1000);
+    }
+
+    // ---------- users/{uid} ----------
+    // One field: createdAt, stamped by the server clock.
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['createdAt'])
+        && request.resource.data.keys().hasAll(['createdAt'])
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isOwner(uid);
+
+      // ---------- users/{uid}/docket/{billId} ----------
+      // Saved bills. Only the owner can see or change them.
+
+      match /docket/{billId} {
+        allow read, delete: if isOwner(uid);
+
+        allow create: if isOwner(uid)
+          && isValidDocketEntry(request.resource.data, billId)
+          && request.resource.data.savedAt == request.time;
+
+        // Only the "last seen action" fields may change; billId and savedAt stay fixed.
+        allow update: if isOwner(uid)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['lastSeenActionDate', 'lastSeenActionText'])
+          && isValidDocketEntry(request.resource.data, billId)
+          && request.resource.data.billId == resource.data.billId
+          && request.resource.data.savedAt == resource.data.savedAt;
+      }
+    }
+
+    // ---------- bills/{billId} ----------
+    // Shared cache of public bill records. Clients only read it.
+
+    match /bills/{billId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // ---------- Everything else ----------
+    // Firestore already denies anything not matched above. This rule just makes that visible.
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

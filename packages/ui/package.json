@@ -1,0 +1,22 @@
+{
+  "name": "@sidebar/ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./src/styles.css"
+  },
+  "dependencies": {
+    "@heroui/react": "3.2.8",
+    "@heroui/styles": "3.2.8",
+    "@sidebar/ai": "workspace:*",
+    "@sidebar/core": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "firebase": "13.4.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0"
+  }
+}

@@ -1,0 +1,38 @@
+{
+    "bill": {
+        "congress": 119,
+        "introducedDate": "2025-01-03",
+        "legislationUrl": "https://www.congress.gov/bill/119th-congress/house-bill/2",
+        "number": "2",
+        "originChamber": "House",
+        "originChamberCode": "H",
+        "sponsors": [
+            {
+                "bioguideId": "J000299",
+                "district": 4,
+                "firstName": "Mike",
+                "fullName": "Rep. Johnson, Mike [R-LA-4]",
+                "isByRequest": "N",
+                "lastName": "Johnson",
+                "party": "R",
+                "state": "LA",
+                "url": "https://api.congress.gov/v3/member/J000299?format=json"
+            }
+        ],
+        "title": "Reserved for the Speaker.",
+        "titles": {
+            "count": 2,
+            "url": "https://api.congress.gov/v3/bill/119/hr/2/titles?format=json"
+        },
+        "type": "HR",
+        "updateDate": "2026-09-19T23:22:38Z",
+        "updateDateIncludingText": "2026-09-19T23:22:38Z"
+    },
+    "request": {
+        "billNumber": "2",
+        "billType": "hr",
+        "congress": "119",
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

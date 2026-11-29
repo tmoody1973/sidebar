@@ -1,0 +1,15 @@
+{
+  "projects": {
+    "default": "gen-lang-client-0217307669"
+  },
+  "targets": {
+    "gen-lang-client-0217307669": {
+      "hosting": {
+        "web": [
+          "sidebar-law"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

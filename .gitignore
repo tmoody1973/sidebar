@@ -12,3 +12,14 @@ dist/
 .remember/
 .claude/settings.local.json
 firebase-debug.log
+
+# Build output
+lib/
+
+# Installed agent skills (recorded in skills-lock.json)
+.agents/
+.claude/skills/
+
+# Firebase tool output
+*-debug.log
+.firebase/

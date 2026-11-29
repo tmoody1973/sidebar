@@ -1,0 +1,251 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createLedger, memoryStore } from "@sidebar/core";
+import { firebaseAiMock, generateContent, getGenerativeModel, respond, setLanguageModel } from "./fakes";
+
+vi.mock("firebase/ai", () => firebaseAiMock);
+
+const ai = await import("../src/index");
+let ledger = createLedger(memoryStore());
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  ledger = createLedger(memoryStore());
+  ai.initAi({ app: {} as never, ledger });
+  setLanguageModel("available");
+});
+
+describe("private door", () => {
+  it("checkCandidate returns the parsed check and logs an on-device row", async () => {
+    respond(JSON.stringify({ isBill: true, jurisdiction: "US", congressOrSession: 118 }));
+    const check = await ai.checkCandidate({ raw: "H.R. 2", snippet: "In 2023 the House passed H.R. 2.", dateline: "May 11, 2023" });
+    expect(check).toEqual({ isBill: true, jurisdiction: "US", congressOrSession: 118 });
+    const [row] = await ledger.list();
+    expect(row).toMatchObject({ where: "on-device", door: "private", sent: "Nothing" });
+    expect(String(generateContent.mock.calls[0]![0])).toContain("In 2023 the House passed H.R. 2.");
+  });
+
+  it("treats a malformed answer as not a bill", async () => {
+    respond("not json");
+    expect(await ai.checkCandidate({ raw: "H.R. 2", snippet: "x" })).toEqual({ isBill: false, jurisdiction: "unclear", congressOrSession: null });
+  });
+
+  it("checkTitleFit settles in two calls when both agree, showing the answers in rotated order", async () => {
+    respond(JSON.stringify({ fit: "fits" }));
+    respond(JSON.stringify({ fit: "fits" }));
+    expect(await ai.checkTitleFit({ snippet: "border bill", officialTitle: "Secure the Border Act of 2023" })).toEqual({ fit: "fits", votes: { agree: 2, asked: 2 } });
+    expect(generateContent).toHaveBeenCalledTimes(2);
+    expect((await ledger.list()).map((r) => r.task).reverse()).toEqual([
+      "Check the official title fits (ask 1 of up to 3, answers rotated)",
+      "Check the official title fits (ask 2 of up to 3, answers rotated)",
+    ]);
+    const [first, second] = generateContent.mock.calls.map((c) => String(c[0]));
+    expect(first).toContain("fits / does not fit / unsure");
+    expect(second).toContain("does not fit / unsure / fits");
+  });
+
+  it("checkTitleFit asks a third time on a split and takes the majority", async () => {
+    respond(JSON.stringify({ fit: "fits" }));
+    respond(JSON.stringify({ fit: "unsure" }));
+    respond(JSON.stringify({ fit: "fits" }));
+    expect(await ai.checkTitleFit({ snippet: "x", officialTitle: "y" })).toEqual({ fit: "fits", votes: { agree: 2, asked: 3 } });
+    expect(generateContent).toHaveBeenCalledTimes(3);
+  });
+
+  it("checkTitleFit treats no majority, or a malformed answer, as unsure", async () => {
+    respond(JSON.stringify({ fit: "fits" }));
+    respond(JSON.stringify({ fit: "does not fit" }));
+    respond("not json");
+    expect(await ai.checkTitleFit({ snippet: "x", officialTitle: "y" })).toEqual({ fit: "unsure", votes: { agree: 1, asked: 3 } });
+  });
+
+  it("stops a vote when the on-device model goes away mid-vote", async () => {
+    respond(JSON.stringify({ fit: "fits" }));
+    generateContent.mockImplementationOnce(async () => {
+      setLanguageModel("downloadable");
+      return { response: { text: () => JSON.stringify({ fit: "fits" }), inferenceSource: "on_device" } };
+    });
+    const first = ai.checkTitleFit({ snippet: "x", officialTitle: "y" });
+    await expect(first).resolves.toBeDefined();
+    respond(JSON.stringify({ fit: "fits" }));
+    await expect(ai.checkTitleFit({ snippet: "x", officialTitle: "y" })).rejects.toBeInstanceOf(ai.OnDeviceUnavailableError);
+  });
+
+  it("checkCandidate shows the model the article headline when there is one", async () => {
+    respond(JSON.stringify({ isBill: true, jurisdiction: "Wisconsin" }));
+    await ai.checkCandidate({ raw: "AB 722", snippet: "That bill, AB 722, would regulate data centers.", headline: "Assembly passes GOP bill to regulate data centers in Wisconsin" });
+    expect(String(generateContent.mock.calls[0]![0])).toContain("HEADLINE: Assembly passes GOP bill to regulate data centers in Wisconsin");
+  });
+
+  it("checkTitleFit shows the model the start of the official summary when there is one", async () => {
+    respond(JSON.stringify({ fit: "fits" }));
+    respond(JSON.stringify({ fit: "fits" }));
+    await ai.checkTitleFit({ snippet: "a bill (S 1837) on deepfakes", officialTitle: "DEFIANCE Act of 2025", officialSummary: "This bill expands civil remedies for deepfakes. ".repeat(40) });
+    const prompt = String(generateContent.mock.calls[0]![0]);
+    expect(prompt).toContain("OFFICIAL SUMMARY (start): This bill expands civil remedies for deepfakes.");
+    expect(prompt.length).toBeLessThan(2000);
+  });
+
+  it("throws and records a cloud row if the SDK reports the call ran in the cloud", async () => {
+    respond(JSON.stringify({ isBill: true, jurisdiction: "US", congressOrSession: null }), "in_cloud");
+    await expect(ai.checkCandidate({ raw: "H.R. 2", snippet: "x" })).rejects.toThrow(/cloud/);
+    const [row] = await ledger.list();
+    expect(row).toMatchObject({ where: "cloud", door: "private" });
+    expect((await ledger.totals()).articleTextSent).toBe(1);
+  });
+
+  it("creates only ONLY_ON_DEVICE model instances", () => {
+    const modes = getGenerativeModel.mock.calls.map((call) => (call as unknown[])[1] as { mode: string });
+    expect(modes.length).toBeGreaterThan(0);
+    expect(modes.every((m) => m.mode === "only_on_device")).toBe(true);
+  });
+
+  it("has no cloud path in its source", () => {
+    const source = readFileSync(join(import.meta.dirname, "../src/private.ts"), "utf8");
+    expect(source).not.toMatch(/ONLY_IN_CLOUD|PREFER_|inCloudParams/);
+  });
+});
+
+describe("public door", () => {
+  it("summarizes an official summary on the device", async () => {
+    respond("Caps insulin costs for people with private insurance.");
+    expect(await ai.summarizeOfficial({ text: "Official summary text.", length: "card" })).toEqual({
+      text: "Caps insulin costs for people with private insurance.",
+      where: "on-device",
+    });
+    const [row] = await ledger.list();
+    expect(row).toMatchObject({ where: "on-device", door: "public" });
+  });
+
+  it("gives each summary its own model, so two cards summarizing at once cannot destroy each other's session", async () => {
+    respond("One.");
+    respond("Two.");
+    const before = getGenerativeModel.mock.calls.length;
+    await Promise.all([ai.summarizeOfficial({ text: "a", length: "card" }), ai.summarizeOfficial({ text: "b", length: "card" })]);
+    expect(getGenerativeModel.mock.calls.length - before).toBe(2);
+  });
+
+  type ModelOpts = { onDeviceParams: { createOptions: { expectedInputs: { languages: string[] }[]; expectedOutputs: { languages: string[] }[] } } };
+  const lastOpts = () => (getGenerativeModel.mock.calls.at(-1) as unknown as [unknown, ModelOpts])[1];
+
+  it("asks the device for a Spanish summary when the article is Spanish", async () => {
+    respond("Limita el costo de la insulina.");
+    expect(await ai.summarizeOfficial({ text: "Official summary text.", length: "card", language: "es" })).toEqual({ text: "Limita el costo de la insulina.", where: "on-device" });
+    expect(lastOpts().onDeviceParams.createOptions.expectedOutputs[0]!.languages).toEqual(["es"]);
+    expect(lastOpts().onDeviceParams.createOptions.expectedInputs[0]!.languages).toEqual(["en"]);
+    expect(String(generateContent.mock.calls.at(-1)![0])).toContain("Write the answer in Spanish.");
+  });
+
+  it("keeps English with no extra sentence by default", async () => {
+    respond("Caps insulin costs.");
+    await ai.summarizeOfficial({ text: "Official summary text.", length: "card" });
+    expect(lastOpts().onDeviceParams.createOptions.expectedOutputs[0]!.languages).toEqual(["en"]);
+    expect(String(generateContent.mock.calls.at(-1)![0])).not.toContain("Write the answer in");
+  });
+
+  it("falls back to English when the device cannot write the language", async () => {
+    generateContent.mockRejectedValueOnce(new DOMException("Unsupported output language", "NotSupportedError"));
+    respond("Caps insulin costs.");
+    expect(await ai.summarizeOfficial({ text: "Official summary text.", length: "card", language: "ja" })).toEqual({ text: "Caps insulin costs.", where: "on-device" });
+    expect(lastOpts().onDeviceParams.createOptions.expectedOutputs[0]!.languages).toEqual(["en"]);
+    expect(String(generateContent.mock.calls.at(-1)![0])).not.toContain("Write the answer in");
+  });
+
+  it("hybrid summary stays English", async () => {
+    respond("Caps insulin costs.", "on_device");
+    await ai.summarizeOfficialHybrid({ text: "Short official summary.", length: "card", label: "H.R. 5" });
+    expect(lastOpts().onDeviceParams.createOptions.expectedOutputs[0]!.languages).toEqual(["en"]);
+    expect(String(generateContent.mock.calls.at(-1)![0])).not.toContain("Write the answer in");
+  });
+
+  it("throws TooLongError above the cutoff without calling the SDK", async () => {
+    await expect(ai.summarizeOfficial({ text: "x".repeat(24_001), length: "page" })).rejects.toBeInstanceOf(ai.TooLongError);
+    expect(generateContent).not.toHaveBeenCalled();
+  });
+
+  it("refuses without the on-device model", async () => {
+    setLanguageModel(undefined);
+    await expect(ai.summarizeOfficial({ text: "short", length: "card" })).rejects.toBeInstanceOf(ai.OnDeviceUnavailableError);
+    expect(generateContent).not.toHaveBeenCalled();
+  });
+
+  it("hybrid: under the cutoff uses PREFER_ON_DEVICE with the cloud model from config, and reports the device", async () => {
+    respond("Caps insulin costs.", "on_device");
+    expect(await ai.summarizeOfficialHybrid({ text: "Short official summary.", length: "card", label: "H.R. 5" })).toEqual({ text: "Caps insulin costs.", where: "on-device" });
+    const opts = (getGenerativeModel.mock.calls.at(-1) as unknown as [unknown, { mode: string; inCloudParams: { model: string } }])[1];
+    expect(opts.mode).toBe("prefer_on_device");
+    expect(opts.inCloudParams.model).toBe("gemini-3.5-flash-lite");
+    expect((await ledger.list())[0]).toMatchObject({ where: "on-device", door: "public", sent: "Nothing" });
+  });
+
+  it("hybrid: over the cutoff uses ONLY_IN_CLOUD and logs exactly what was sent", async () => {
+    respond("Cuts taxes and changes Medicaid.", "in_cloud");
+    expect(await ai.summarizeOfficialHybrid({ text: "x".repeat(168_690), length: "card", label: "H.R. 1" })).toEqual({ text: "Cuts taxes and changes Medicaid.", where: "cloud" });
+    expect((getGenerativeModel.mock.calls.at(-1) as unknown as [unknown, { mode: string }])[1].mode).toBe("only_in_cloud");
+    expect((await ledger.list())[0]).toMatchObject({ where: "cloud", door: "public", sent: "Public official summary of H.R. 1 (168690 characters)" });
+  });
+
+  it("hybrid: the badge follows the SDK's report, and cloud input is capped at 200,000 characters", async () => {
+    respond("Summary.", "in_cloud");
+    expect((await ai.summarizeOfficialHybrid({ text: "short", length: "page", label: "S. 2" })).where).toBe("cloud");
+    respond("Summary.", "in_cloud");
+    await ai.summarizeOfficialHybrid({ text: "y".repeat(250_000), length: "page", label: "S. 3" });
+    expect(String(generateContent.mock.calls.at(-1)![0])).not.toContain("y".repeat(200_001));
+  });
+
+  it("hybrid: a refused cloud request still writes a ledger row saying what left the device", async () => {
+    generateContent.mockRejectedValueOnce(new Error("[429] prepayment credits are depleted"));
+    await expect(ai.summarizeOfficialHybrid({ text: "x".repeat(30_000), length: "page", label: "H.R. 1" })).rejects.toThrow();
+    expect((await ledger.list())[0]).toMatchObject({
+      where: "cloud",
+      door: "public",
+      sent: "Public official summary of H.R. 1 (30000 characters). The cloud model returned an error; no summary came back.",
+    });
+  });
+
+  it("cloudReason says when the device path cannot do it", () => {
+    expect(ai.cloudReason({ textLength: 30_000, modelStatus: "available" })).toBe("too-long");
+    expect(ai.cloudReason({ textLength: 500, modelStatus: "unavailable" })).toBe("no-model");
+    expect(ai.cloudReason({ textLength: 500, modelStatus: "downloadable" })).toBe("no-model");
+    expect(ai.cloudReason({ textLength: 500, modelStatus: "available" })).toBeNull();
+  });
+});
+
+describe("stories with no bill number (private door)", () => {
+  it("findIssues returns clean search topics, the jurisdiction and named lawmakers, on device", async () => {
+    respond(JSON.stringify({
+      topics: ["artificial intelligence", "financial risk", "AI: \"regulators\"", "artificial intelligence", "a", "x".repeat(60), "markets", "banks"],
+      jurisdiction: "US",
+      lawmakers: [{ name: "Rep. Bill Foster", chamber: "House", state: "IL" }, { name: "", chamber: "unknown" }],
+    }));
+    const r = await ai.findIssues({ headline: "Foster bill would bolster tech use to monitor AI financial risks", text: "Story text. ".repeat(2000) });
+    expect(r).toEqual({
+      topics: ["artificial intelligence", "financial risk", "AI regulators", "markets"],
+      jurisdiction: "US",
+      lawmakers: [{ name: "Rep. Bill Foster", chamber: "House", state: "IL" }],
+    });
+    const prompt = String(generateContent.mock.calls[0]![0]);
+    expect(prompt).toContain("HEADLINE: Foster bill would bolster tech use to monitor AI financial risks");
+    expect(prompt.length).toBeLessThan(7500);
+    expect((await ledger.list())[0]).toMatchObject({ where: "on-device", door: "private" });
+  });
+
+  it("findIssues survives a malformed answer", async () => {
+    respond("nope");
+    expect(await ai.findIssues({ headline: "h", text: "t" })).toEqual({ topics: [], jurisdiction: "unclear", lawmakers: [] });
+  });
+
+  it("judgeRelated votes on device and keeps only a majority answer", async () => {
+    respond(JSON.stringify({ answer: "same broad area only" }));
+    respond(JSON.stringify({ answer: "same broad area only" }));
+    expect(await ai.judgeRelated({ headline: "Foster bill on AI financial risks", text: "story", title: "Strengthening Oversight for the Financial Sector Act of 2026" })).toEqual({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } });
+    expect(String(generateContent.mock.calls[0]![0])).toContain("BILL TITLE: Strengthening Oversight for the Financial Sector Act of 2026");
+    expect((await ledger.list())[0]).toMatchObject({ where: "on-device", door: "private" });
+    respond(JSON.stringify({ answer: "same policy" }));
+    respond(JSON.stringify({ answer: "different" }));
+    respond(JSON.stringify({ answer: "same broad area only" }));
+    expect(await ai.judgeRelated({ headline: "h", text: "t", title: "x" })).toEqual({ judgment: "different", votes: { agree: 1, asked: 3 } });
+  });
+});
+
