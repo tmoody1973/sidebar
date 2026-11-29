@@ -126,6 +126,39 @@ describe("public door", () => {
     expect(getGenerativeModel.mock.calls.length - before).toBe(2);
   });
 
+  type ModelOpts = { onDeviceParams: { createOptions: { expectedInputs: { languages: string[] }[]; expectedOutputs: { languages: string[] }[] } } };
+  const lastOpts = () => (getGenerativeModel.mock.calls.at(-1) as unknown as [unknown, ModelOpts])[1];
+
+  it("asks the device for a Spanish summary when the article is Spanish", async () => {
+    respond("Limita el costo de la insulina.");
+    expect(await ai.summarizeOfficial({ text: "Official summary text.", length: "card", language: "es" })).toEqual({ text: "Limita el costo de la insulina.", where: "on-device" });
+    expect(lastOpts().onDeviceParams.createOptions.expectedOutputs[0]!.languages).toEqual(["es"]);
+    expect(lastOpts().onDeviceParams.createOptions.expectedInputs[0]!.languages).toEqual(["en"]);
+    expect(String(generateContent.mock.calls.at(-1)![0])).toContain("Write the answer in Spanish.");
+  });
+
+  it("keeps English with no extra sentence by default", async () => {
+    respond("Caps insulin costs.");
+    await ai.summarizeOfficial({ text: "Official summary text.", length: "card" });
+    expect(lastOpts().onDeviceParams.createOptions.expectedOutputs[0]!.languages).toEqual(["en"]);
+    expect(String(generateContent.mock.calls.at(-1)![0])).not.toContain("Write the answer in");
+  });
+
+  it("falls back to English when the device cannot write the language", async () => {
+    generateContent.mockRejectedValueOnce(new DOMException("Unsupported output language", "NotSupportedError"));
+    respond("Caps insulin costs.");
+    expect(await ai.summarizeOfficial({ text: "Official summary text.", length: "card", language: "ja" })).toEqual({ text: "Caps insulin costs.", where: "on-device" });
+    expect(lastOpts().onDeviceParams.createOptions.expectedOutputs[0]!.languages).toEqual(["en"]);
+    expect(String(generateContent.mock.calls.at(-1)![0])).not.toContain("Write the answer in");
+  });
+
+  it("hybrid summary stays English", async () => {
+    respond("Caps insulin costs.", "on_device");
+    await ai.summarizeOfficialHybrid({ text: "Short official summary.", length: "card", label: "H.R. 5" });
+    expect(lastOpts().onDeviceParams.createOptions.expectedOutputs[0]!.languages).toEqual(["en"]);
+    expect(String(generateContent.mock.calls.at(-1)![0])).not.toContain("Write the answer in");
+  });
+
   it("throws TooLongError above the cutoff without calling the SDK", async () => {
     await expect(ai.summarizeOfficial({ text: "x".repeat(24_001), length: "page" })).rejects.toBeInstanceOf(ai.TooLongError);
     expect(generateContent).not.toHaveBeenCalled();

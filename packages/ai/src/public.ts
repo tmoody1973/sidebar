@@ -1,7 +1,8 @@
 // PUBLIC DOOR. Public bill text only (official summaries). Device first; the cloud only after the reader consents.
 
 import { getGenerativeModel, InferenceMode, type AI, type GenerativeModel } from "firebase/ai";
-import { TEXT_IO, type ModelStatus } from "./guard";
+import type { SummaryLanguage } from "@sidebar/core";
+import { OnDeviceUnavailableError, TEXT_IO, type ModelStatus } from "./guard";
 import { runHybrid, runOnDevice } from "./run";
 import { getState } from "./state";
 
@@ -18,24 +19,40 @@ const CLOUD_MAX_CHARS = 200_000;
 
 // One model object per summary: the SDK keeps one Chrome session per model and destroys it when that
 // model starts the next, so a shared model let a second card's summary kill the first one mid-answer.
-function onDeviceSummaryModel(): GenerativeModel {
+// The output language is fixed when Chrome creates the session (Prompt API expectedOutputs); input stays English.
+function onDeviceSummaryModel(language: SummaryLanguage = "en"): GenerativeModel {
+  const createOptions = language === "en" ? TEXT_IO : { ...TEXT_IO, expectedOutputs: [{ type: "text", languages: [language] }] };
   return getGenerativeModel(aiRef!, {
     mode: InferenceMode.ONLY_ON_DEVICE,
-    onDeviceParams: { createOptions: TEXT_IO },
+    onDeviceParams: { createOptions },
   } as Parameters<typeof getGenerativeModel>[1]);
 }
+
+const LANGUAGE_NAMES: Record<Exclude<SummaryLanguage, "en">, string> = { es: "Spanish", ja: "Japanese", fr: "French", de: "German" };
+const CLOUD_STOP = "An on-device call ran in the cloud";
 
 export function createPublicModels(ai: AI): GenerativeModel {
   aiRef = ai;
   return onDeviceSummaryModel();
 }
 
-export async function summarizeOfficial(input: { text: string; length: "card" | "page" }): Promise<{ text: string; where: "on-device" }> {
+export async function summarizeOfficial(input: { text: string; length: "card" | "page"; language?: SummaryLanguage }): Promise<{ text: string; where: "on-device" }> {
   const { config } = getState();
   if (input.text.length > config.summaryCharCutoff) throw new TooLongError(input.text.length, config.summaryCharCutoff);
   const instruction = input.length === "card" ? config.promptSummaryCard : config.promptSummaryPage;
-  const text = await runOnDevice(onDeviceSummaryModel(), `${instruction}\n\nOFFICIAL SUMMARY:\n${input.text}`, "Plain-language summary", "public");
-  return { text: text.trim(), where: "on-device" };
+  const run = async (language: SummaryLanguage) => {
+    const ask = language === "en" ? instruction : `${instruction} ${config.promptSummaryLanguage.replace("{language}", LANGUAGE_NAMES[language])}`;
+    return (await runOnDevice(onDeviceSummaryModel(language), `${ask}\n\nOFFICIAL SUMMARY:\n${input.text}`, "Plain-language summary", "public")).trim();
+  };
+  const language = input.language ?? "en";
+  if (language === "en") return { text: await run("en"), where: "on-device" };
+  try {
+    return { text: await run(language), where: "on-device" };
+  } catch (error) {
+    // This Chrome may not write that language (NotSupportedError). Retry once in English; the cloud stop stays loud.
+    if (error instanceof OnDeviceUnavailableError || String((error as Error)?.message).startsWith(CLOUD_STOP)) throw error;
+    return { text: await run("en"), where: "on-device" };
+  }
 }
 
 // When the on-device path cannot summarize, and why: decides whether the consent card is needed.

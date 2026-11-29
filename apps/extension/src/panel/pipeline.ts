@@ -24,6 +24,7 @@ export interface Page {
   text: string;
   published?: string;
   dateline?: string;
+  lang?: string;
 }
 
 export interface PipelineDeps {

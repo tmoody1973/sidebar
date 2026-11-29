@@ -3,12 +3,24 @@ import { afterEach, describe, expect, it } from "vitest";
 import { extractPage } from "../src/panel/extractPage";
 
 afterEach(() => {
+  document.documentElement.lang = "";
   document.body.innerHTML = "";
   document.head.innerHTML = "";
   getSelection()?.removeAllRanges();
 });
 
 describe("extractPage", () => {
+  it("reads the page language from <html lang>", () => {
+    document.documentElement.lang = "es";
+    document.body.innerHTML = "<article><p>El Senado aprobó la ley.</p></article>";
+    expect(extractPage().lang).toBe("es");
+  });
+
+  it("leaves the language out when the page does not say", () => {
+    document.body.innerHTML = "<article><p>The Senate passed the bill.</p></article>";
+    expect(extractPage().lang).toBeUndefined();
+  });
+
   it("keeps a line break between paragraphs so a bill number that opens a paragraph is separate", () => {
     document.body.innerHTML = "<article><p>The House acted on the law.</p><p>H.R. 815 would extend the program.</p></article>";
     const { text } = extractPage();

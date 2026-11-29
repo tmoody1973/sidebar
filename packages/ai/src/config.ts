@@ -5,6 +5,8 @@ export interface AiConfig {
   promptTitleFit: string;
   promptSummaryCard: string;
   promptSummaryPage: string;
+  /** Added to a summary prompt when the article is not in English; {language} is replaced. */
+  promptSummaryLanguage: string;
   promptFindIssues: string;
   promptJudgeRelated: string;
   summaryCharCutoff: number;
@@ -31,6 +33,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   promptSummaryPage:
     "Rewrite this official bill summary in plain language for a general reader, in at most five short sentences. " +
     "Say only what the summary says. No opinions, no predictions.",
+  promptSummaryLanguage: "Write the answer in {language}.",
   promptFindIssues:
     "Read this news story. topics: 2 to 4 short search phrases (1 to 3 words each) naming the policy issues it covers, " +
     "in the words an official bill title would use. jurisdiction: 'US' if it is about the U.S. Congress or federal law, " +
