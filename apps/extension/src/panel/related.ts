@@ -1,5 +1,5 @@
 // Stories with no bill number (Phase 2.1, decisions 007, 009, 010). The split, after "Beyond Text Generation":
-// the model reads the story; code finds real bills; the model makes one fixed-choice decision per bill;
+// the model reads the story; code finds real bills; the model makes one fixed-choice decision per bill (all bills in one question);
 // code decides what is shown and writes every reason from facts (rule 4).
 
 import type { Issues, RelatedJudgment } from "@sidebar/ai";
@@ -12,7 +12,7 @@ export interface RelatedDeps {
   members: readonly Member[];
   findIssues(input: { headline: string; text: string }): Promise<Issues>;
   searchRelated(input: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }): Promise<Candidate[]>;
-  judgeRelated(input: { headline: string; text: string; title: string }): Promise<{ judgment: RelatedJudgment; votes: Votes }>;
+  judgeRelatedMany(input: { headline: string; text: string; titles: string[] }): Promise<{ judgment: RelatedJudgment; votes: Votes }[]>;
 }
 
 export interface RelatedPick {
@@ -28,7 +28,7 @@ export type RelatedResult =
   | { state: "none"; reason: "not-searched" | "nothing-found" | "none-matched"; judged: number }
   | { state: "error" };
 
-const MAX_JUDGED = 4; // each is a vote of 2-3 on-device asks, about 1 s each
+const MAX_JUDGED = 4; // all judged together: 2-3 on-device asks in total, about 1.5 s each
 const MAX_SHOWN = 3;
 
 function reasonFor(c: Candidate, shared: string[], members: readonly Member[]): string {
@@ -51,7 +51,7 @@ export async function findRelated(page: Pick<Page, "title" | "text">, deps: Rela
 
   const memberIds =
     jurisdiction === "us"
-      ? [...new Set(issues.lawmakers.flatMap((l) => matchMember(deps.members, { name: l.name, chamber: l.chamber === "Assembly" ? null : l.chamber, state: l.state }) ?? []))].slice(0, 3)
+      ? [...new Set(issues.lawmakers.flatMap((l) => matchMember(deps.members, { name: l.name }) ?? []))].slice(0, 3)
       : [];
 
   let candidates: Candidate[];
@@ -74,8 +74,9 @@ export async function findRelated(page: Pick<Page, "title" | "text">, deps: Rela
     .slice(0, MAX_JUDGED);
 
   const picks: (RelatedPick & { score: number })[] = [];
-  for (const { c, shared, score } of shortlist) {
-    const { judgment, votes } = await deps.judgeRelated({ headline: page.title, text: page.text, title: c.title });
+  const verdicts = shortlist.length > 0 ? await deps.judgeRelatedMany({ headline: page.title, text: page.text, titles: shortlist.map((x) => x.c.title) }) : [];
+  for (const [i, { c, shared, score }] of shortlist.entries()) {
+    const { judgment, votes } = verdicts[i]!;
     if (judgment === "different") continue;
     picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, shared, deps.members), votes, score });
   }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, ProgressBar, Skeleton } from "@heroui/react";
-import { checkCandidate, checkTitleFit, findIssues, getModelStatus, judgeRelated, OnDeviceUnavailableError, prepareModel, warmUp, type ModelStatus } from "@sidebar/ai";
+import { checkCandidate, checkTitleFit, findIssues, getModelStatus, judgeRelatedMany, OnDeviceUnavailableError, prepareModel, warmUp, type ModelStatus } from "@sidebar/ai";
 import { MEMBERS_US, timed } from "@sidebar/core";
 import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, searchRelated, startFirebase } from "../firebase";
@@ -118,7 +118,7 @@ export function App() {
     setView({ ...view, related: "searching" });
     let related: RelatedResult;
     try {
-      related = await findRelated(page, { members: MEMBERS_US, findIssues, searchRelated, judgeRelated });
+      related = await findRelated(page, { members: MEMBERS_US, findIssues, searchRelated, judgeRelatedMany });
     } catch (error) {
       if (error instanceof OnDeviceUnavailableError) {
         setStatus(error.status);

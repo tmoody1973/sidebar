@@ -8,7 +8,7 @@ import type { BillRecord } from "@sidebar/core";
 import { lookupBillHandler } from "./lookupBill";
 import { createRateLimiter } from "./rateLimit";
 import { mintSignInPassHandler } from "./mintSignInPass";
-import { searchRelatedHandler } from "./searchRelated";
+import { searchRelatedHandler, type RelatedBill } from "./searchRelated";
 import { issueAppCheckTokenHandler } from "./issueAppCheckToken";
 import { realFetchJson, realFetchText } from "./upstream";
 
@@ -47,6 +47,11 @@ export const searchRelated = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API
     fetchJson: realFetchJson,
     now: () => new Date(),
     allowFetch: (uid) => searchesPerAccount.allow(uid, Date.now()) && perInstance.allow("all", Date.now()),
+    // Server-only collection: no Firestore rule matches it, so clients can neither read nor write it.
+    memberCache: {
+      get: async (key) => ((await getFirestore().doc(`memberBills/${key}`).get()).data() as { bills: RelatedBill[]; fetchedAt: number } | undefined) ?? null,
+      set: async (key, value) => void (await getFirestore().doc(`memberBills/${key}`).set(value)),
+    },
   }),
 );
 

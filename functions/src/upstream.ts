@@ -7,13 +7,15 @@ export interface FetchResult {
   status: number;
   body: unknown;
 }
-export type FetchInit = { headers?: Record<string, string>; method?: "GET" | "POST"; body?: string };
+/** timeoutMs: this attempt only; defaults to TIMEOUT_MS. */
+export type FetchInit = { headers?: Record<string, string>; method?: "GET" | "POST"; body?: string; timeoutMs?: number };
 export type FetchJson = (url: string, init?: FetchInit) => Promise<FetchResult>;
 
 const TIMEOUT_MS = 10_000;
 
 export const realFetchJson: FetchJson = async (url, init) => {
-  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const { timeoutMs = TIMEOUT_MS, ...rest } = init ?? {};
+  const res = await fetch(url, { ...rest, signal: AbortSignal.timeout(timeoutMs) });
   const body: unknown = res.ok ? await res.json() : null;
   return { status: res.status, body };
 };
@@ -32,7 +34,8 @@ export function wisconsinTextUrl(session: number, type: string, number: number):
 
 // Any failure becomes a fixed message, so nothing from the URL (which holds the key) can leak.
 // Timeouts, 429 and 5xx get one retry; every failure is logged with host and path only (no query string, no key).
-export async function getJson(fetchJson: FetchJson, url: string, init?: FetchInit): Promise<unknown> {
+// firstAttemptMs: give up on a stuck first attempt sooner; the retry always gets the full TIMEOUT_MS.
+export async function getJson(fetchJson: FetchJson, url: string, init?: FetchInit, opts?: { firstAttemptMs?: number }): Promise<unknown> {
   const where = (() => {
     const u = new URL(url);
     return `${u.host}${u.pathname}`;
@@ -41,7 +44,7 @@ export async function getJson(fetchJson: FetchJson, url: string, init?: FetchIni
     let result: FetchResult | null = null;
     let failure: string;
     try {
-      result = await fetchJson(url, init);
+      result = await fetchJson(url, attempt === 1 && opts?.firstAttemptMs ? { ...init, timeoutMs: opts.firstAttemptMs } : init);
       if (result.status === 200) return result.body;
       if (result.status === 404) throw new HttpsError("not-found", "No official record matches this bill.");
       failure = `HTTP ${result.status}`;

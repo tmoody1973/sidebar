@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Issues, RelatedJudgment } from "@sidebar/ai";
-import type { Member } from "@sidebar/core";
+import type { Member, Votes } from "@sidebar/core";
 import { findRelated, type RelatedDeps } from "../src/panel/related";
 
 const MEMBERS: Member[] = [{ id: "F000454", first: "Bill", last: "Foster", nickname: null, full: "Bill Foster", chamber: "House", state: "IL" }];
 const page = { title: "Foster bill would bolster tech use to monitor AI financial risks", text: "Story. ".repeat(100) };
 const issues = (over: Partial<Issues> = {}): Issues => ({
-  topics: ["AI risk monitoring", "financial stress testing"], jurisdiction: "US", lawmakers: [{ name: "Rep. Bill Foster", chamber: "House", state: "IL" }], ...over,
+  topics: ["AI risk monitoring", "financial stress testing"], jurisdiction: "US", lawmakers: [{ name: "Rep. Bill Foster" }], ...over,
 });
 const FOUND = [
   { billId: "us-119-hr-9902", title: "Federal Naming Standards Act", sponsorId: "F000454" },
@@ -21,12 +21,15 @@ const JUDGE: Record<string, RelatedJudgment> = {
   "Stop Crypto ATM Scams Act": "different",
 };
 
+// Fakes the one-question-for-all-bills judge from a per-title answer.
+const judgeEach = (f: (title: string) => { judgment: RelatedJudgment; votes: Votes }) => vi.fn(async ({ titles }: { titles: string[] }) => titles.map(f));
+
 function deps(over: Partial<RelatedDeps> = {}): RelatedDeps {
   return {
     members: MEMBERS,
     findIssues: vi.fn(async () => issues()),
     searchRelated: vi.fn(async () => FOUND),
-    judgeRelated: vi.fn(async ({ title }: { title: string }) => ({ judgment: JUDGE[title] ?? ("different" as const), votes: { agree: 2, asked: 2 } })),
+    judgeRelatedMany: judgeEach((title) => ({ judgment: JUDGE[title] ?? "different", votes: { agree: 2, asked: 2 } })),
     ...over,
   };
 }
@@ -47,15 +50,16 @@ describe("findRelated", () => {
     ] });
     // The naming bill is from the named sponsor but shares no topic word: judged, then dropped as different.
     // The crypto bill shares no topic word and has no named sponsor: never judged.
-    const judged = vi.mocked(d.judgeRelated).mock.calls.map((c) => c[0].title);
+    const judged = vi.mocked(d.judgeRelatedMany).mock.calls.flatMap((c) => c[0].titles);
     expect(judged).not.toContain("Stop Crypto ATM Scams Act");
   });
 
-  it("judges at most four bills", async () => {
+  it("judges at most four bills, all in one call", async () => {
     const many = Array.from({ length: 15 }, (_, i) => ({ billId: `us-119-hr-${i + 1}`, title: `Financial Risk Act ${i}`, sponsorId: null }));
     const d = deps({ searchRelated: vi.fn(async () => many) });
     await findRelated(page, d);
-    expect(d.judgeRelated).toHaveBeenCalledTimes(4);
+    expect(d.judgeRelatedMany).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(d.judgeRelatedMany).mock.calls[0]![0].titles).toHaveLength(4);
   });
 
   it("does not match members for Wisconsin stories", async () => {
@@ -77,13 +81,15 @@ describe("findRelated", () => {
   });
 
   it("says how many bills it checked when every bill is judged different", async () => {
-    expect(await findRelated(page, deps({ judgeRelated: vi.fn(async () => ({ judgment: "different" as const, votes: { agree: 2, asked: 2 } })) }))).toEqual({ state: "none", reason: "none-matched", judged: 3 });
+    expect(await findRelated(page, deps({ judgeRelatedMany: judgeEach(() => ({ judgment: "different", votes: { agree: 2, asked: 2 } })) }))).toEqual({ state: "none", reason: "none-matched", judged: 3 });
   });
 
   it("says the search found nothing when no bill comes back or none is worth judging", async () => {
     expect(await findRelated(page, deps({ searchRelated: vi.fn(async () => []) }))).toEqual({ state: "none", reason: "nothing-found", judged: 0 });
     const offTopic = [{ billId: "us-119-hr-9268", title: "Stop Crypto ATM Scams Act", sponsorId: null }];
-    expect(await findRelated(page, deps({ searchRelated: vi.fn(async () => offTopic) }))).toEqual({ state: "none", reason: "nothing-found", judged: 0 });
+    const d = deps({ searchRelated: vi.fn(async () => offTopic) });
+    expect(await findRelated(page, d)).toEqual({ state: "none", reason: "nothing-found", judged: 0 });
+    expect(d.judgeRelatedMany).not.toHaveBeenCalled();
   });
 
   it("puts stronger agreement first among bills with the same label and score", async () => {
@@ -93,7 +99,7 @@ describe("findRelated", () => {
     ];
     const d = deps({
       searchRelated: vi.fn(async () => two),
-      judgeRelated: vi.fn(async ({ title }: { title: string }) => ({ judgment: "same broad area only" as const, votes: title === "Financial Risk Act" ? { agree: 2, asked: 3 } : { agree: 2, asked: 2 } })),
+      judgeRelatedMany: judgeEach((title) => ({ judgment: "same broad area only", votes: title === "Financial Risk Act" ? { agree: 2, asked: 3 } : { agree: 2, asked: 2 } })),
     });
     const r = await findRelated(page, d);
     expect(r.state === "related" && r.picks.map((p) => p.billId)).toEqual(["us-119-hr-2", "us-119-hr-1"]);

@@ -17,7 +17,6 @@ export type TitleFit = "fits" | "does not fit" | "unsure";
 
 const JURISDICTIONS: readonly CandidateJurisdiction[] = ["US", "Wisconsin", "other state", "unclear"];
 const FITS: readonly TitleFit[] = ["fits", "does not fit", "unsure"];
-const CHAMBERS = ["House", "Senate", "Assembly"] as const;
 const JUDGMENTS = ["same policy", "same broad area only", "different"] as const;
 
 let candidateModel: GenerativeModel | null = null;
@@ -50,12 +49,9 @@ export function createPrivateModels(ai: AI): void {
       properties: {
         topics: Schema.array({ items: Schema.string() }),
         jurisdiction: Schema.enumString({ enum: [...JURISDICTIONS] }),
-        lawmakers: Schema.array({
-          items: Schema.object({
-            properties: { name: Schema.string(), chamber: Schema.enumString({ enum: [...CHAMBERS, "unknown"] }), state: Schema.string() },
-            optionalProperties: ["state"],
-          }),
-        }),
+        // Names only: writing chamber and state for each person doubled this ask (2026-11-29, E1: 6.3–10 s with
+        // them, 4.5–5.6 s without). Code finds chamber and state in the member list.
+        lawmakers: Schema.array({ items: Schema.string() }),
       },
     }),
   );
@@ -128,8 +124,6 @@ export async function checkTitleFit(input: { snippet: string; officialTitle: str
 
 export interface Lawmaker {
   name: string;
-  chamber: (typeof CHAMBERS)[number] | null;
-  state: string | null;
 }
 export interface Issues {
   topics: string[];
@@ -154,14 +148,9 @@ function cleanTopics(raw: unknown): string[] {
 
 function cleanLawmakers(raw: unknown): Lawmaker[] {
   return (Array.isArray(raw) ? raw : [])
-    .map((l) => l as { name?: unknown; chamber?: unknown; state?: unknown })
-    .filter((l) => typeof l.name === "string" && l.name.trim().length > 0)
+    .filter((name): name is string => typeof name === "string" && name.trim().length > 0)
     .slice(0, 3)
-    .map((l) => ({
-      name: String(l.name).trim(),
-      chamber: CHAMBERS.includes(l.chamber as Lawmaker["chamber"] & string) ? (l.chamber as Lawmaker["chamber"]) : null,
-      state: typeof l.state === "string" && /^[A-Za-z]{2}$/.test(l.state) ? l.state.toUpperCase() : null,
-    }));
+    .map((name) => ({ name: name.trim() }));
 }
 
 export async function findIssues(input: { headline: string; text: string }): Promise<Issues> {
@@ -172,14 +161,37 @@ export async function findIssues(input: { headline: string; text: string }): Pro
   return { topics: cleanTopics(parsed?.topics), jurisdiction, lawmakers: cleanLawmakers(parsed?.lawmakers) };
 }
 
-// Decision-style: one strict question per bill, fixed answers, no free text. Code writes the reasons (rule 4).
-// Tested in Chrome 2026-11-28, 3 runs each (E1): credit-union bill -> broad area 3/3; crypto ATM and naming bills -> different 3/3.
+// Decision-style: fixed answers, no free text; code writes the reasons (rule 4). All bills go in one question,
+// because Chrome answers on-device prompts one at a time (measured 2026-11-29: 4 asks in a row 5.28 s, 4 at once
+// 5.28 s) and each ask costs ~0.9 s before any text. Same vote per bill as before: two agreeing answers settle a
+// bill; a third ask covers only the unsettled ones; no majority counts as "different" (a miss, never a wrong card).
 export type RelatedJudgment = (typeof JUDGMENTS)[number];
+type Judged = { judgment: RelatedJudgment; votes: Votes };
 
-export async function judgeRelated(input: { headline: string; text: string; title: string }): Promise<{ judgment: RelatedJudgment; votes: Votes }> {
+const settled = (a: (RelatedJudgment | null)[]) => a.length >= 2 && a[0] != null && a[0] === a[1];
+
+function tally(a: (RelatedJudgment | null)[]): Judged {
+  const winner = JUDGMENTS.find((l) => a.filter((x) => x === l).length >= 2) ?? null;
+  return { judgment: winner ?? "different", votes: { agree: winner ? a.filter((x) => x === winner).length : 1, asked: a.length } };
+}
+
+export async function judgeRelatedMany(input: { headline: string; text: string; titles: string[] }): Promise<Judged[]> {
   const { config } = getState();
-  const prompt = `${config.promptJudgeRelated}\n\nHEADLINE: ${input.headline.slice(0, 200)}\nSTORY: ${input.text.slice(0, RANK_STORY_CHARS)}\n\nBILL TITLE: ${input.title}`;
-  // No majority counts as "different": a miss, never a wrong card.
-  const v = await vote(JUDGMENTS, "answer", prompt, "Judge a related bill");
-  return { judgment: v.label ?? "different", votes: { agree: v.agree, asked: v.asked } };
+  const story = `HEADLINE: ${input.headline.slice(0, 200)}\nSTORY: ${input.text.slice(0, RANK_STORY_CHARS)}`;
+  const answers: (RelatedJudgment | null)[][] = input.titles.map(() => []);
+  for (let r = 0; r < 3; r++) {
+    const open = input.titles.map((_, i) => i).filter((i) => r < 2 || !settled(answers[i]!));
+    if (open.length === 0) break;
+    const order = rotate(JUDGMENTS, r);
+    const keys = open.map((_, k) => `bill${k + 1}`);
+    const model = onDeviceModel(aiRef!, Schema.object({ properties: Object.fromEntries(keys.map((k) => [k, Schema.enumString({ enum: [...order] })])) }));
+    const list = open.map((i, k) => `BILL ${k + 1}: ${input.titles[i]}`).join("\n");
+    const prompt = `${config.promptJudgeRelated}\n\n${story}\n\n${list}\n\nFor each BILL, answer with one of: ${order.join(" / ")}`;
+    const parsed = parseJson(await runOnDevice(model, prompt, `Judge related bills (ask ${r + 1} of up to 3, answers rotated)`, "private"));
+    open.forEach((i, k) => {
+      const a = parsed?.[keys[k]!];
+      answers[i]!.push(JUDGMENTS.includes(a as RelatedJudgment) ? (a as RelatedJudgment) : null);
+    });
+  }
+  return answers.map(tally);
 }

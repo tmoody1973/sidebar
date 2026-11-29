@@ -13,6 +13,19 @@ describe("getJson", () => {
     expect(fetchJson).toHaveBeenCalledTimes(2);
   });
 
+  it("gives the first attempt a shorter timeout when asked, and the retry the full one", async () => {
+    const fetchJson = vi.fn().mockRejectedValueOnce(new DOMException("timed out", "TimeoutError")).mockResolvedValueOnce({ status: 200, body: { ok: true } });
+    expect(await getJson(fetchJson, URL_WITH_KEY, undefined, { firstAttemptMs: 4000 })).toEqual({ ok: true });
+    expect(fetchJson.mock.calls[0]![1]).toMatchObject({ timeoutMs: 4000 });
+    expect(fetchJson.mock.calls[1]![1]?.timeoutMs).toBeUndefined();
+  });
+
+  it("keeps the full timeout on both attempts by default", async () => {
+    const fetchJson = vi.fn().mockRejectedValueOnce(new DOMException("timed out", "TimeoutError")).mockResolvedValueOnce({ status: 200, body: { ok: true } });
+    await getJson(fetchJson, URL_WITH_KEY);
+    expect(fetchJson.mock.calls.map((c) => c[1]?.timeoutMs)).toEqual([undefined, undefined]);
+  });
+
   it("does not retry a 404", async () => {
     const fetchJson = vi.fn(async () => ({ status: 404, body: null }));
     await expect(getJson(fetchJson, URL_WITH_KEY)).rejects.toMatchObject({ code: "not-found" });

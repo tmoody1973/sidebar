@@ -9,7 +9,7 @@ import { getAuth, signInAnonymously } from "firebase/auth/web-extension";
 import { getFirestore } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { fetchAndActivate, getRemoteConfig, getValue } from "firebase/remote-config";
-import { fetchAppCheckToken } from "./appCheckToken";
+import { fetchAppCheckToken, refreshIdToken } from "./appCheckToken";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBVKfko0Aekx8y031MqrkytiiesB9JTLW0",
@@ -23,15 +23,19 @@ const firebaseConfig = {
 export const app = initializeApp(firebaseConfig);
 
 // App Check (enforced by Google for AI Logic): tokens come from our issueAppCheckToken function, because
-// reCAPTCHA cannot load in an extension page. No background refresh, but Firestore and callable requests also
+// reCAPTCHA cannot load in an extension page. The provider must not make Auth SDK network calls (see
+// refreshIdToken). No background refresh, but Firestore and callable requests also
 // ask for a token, so the first Sidebar request each hour fetches one (logged in the privacy ledger).
 initializeAppCheck(app, {
   provider: new CustomProvider({
     getToken: () =>
       timed("App Check token", () => fetchAppCheckToken(
         async () => {
-          await ensureSignedIn();
-          return auth.currentUser!.getIdToken();
+          // No await on authStateReady(): Auth's start-up reloads the saved user, which asks App Check too.
+          // A null user (no account yet, or Auth still starting) fails at once; lookups sign in before asking.
+          return refreshIdToken(auth.currentUser, firebaseConfig.apiKey, fetch, async () => {
+            await ledger.append({ task: "Refresh your sign-in", where: "account", door: "none", sent: "Your anonymous sign-in refresh token, to Google's sign-in service" });
+          });
         },
         fetch,
         async () => {
@@ -136,6 +140,6 @@ export async function searchRelated(input: { jurisdiction: "us" | "wi"; keywords
   const sources = input.jurisdiction === "us" ? "Congress.gov and GovInfo" : "Open States";
   const members = input.memberIds.length > 0 ? ` Member IDs: ${input.memberIds.join(", ")}.` : "";
   await ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: `Search words chosen on your device: ${input.keywords.join(", ")}.${members} Sidebar's server then searched ${sources}.` });
-  return (await searchRelatedCallable(input)).data;
+  return (await timed(`server: search related (${input.jurisdiction})`, () => searchRelatedCallable(input))).data;
 }
 

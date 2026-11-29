@@ -38,11 +38,11 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
     "Read this news story. topics: 2 to 4 short search phrases (1 to 3 words each) naming the policy issues it covers, " +
     "in the words an official bill title would use. jurisdiction: 'US' if it is about the U.S. Congress or federal law, " +
     "'Wisconsin' if about the Wisconsin Legislature, 'other state' for another state, 'unclear' otherwise. " +
-    "lawmakers: members of Congress or state legislators named in the story, with chamber and two-letter state if stated. " +
+    "lawmakers: full names of members of Congress or state legislators named in the story. " +
     "Use only what the story says.",
   promptJudgeRelated:
-    // Tested in Chrome 2026-11-28 on E1 candidates; see judgeRelated.
-    "Does the BILL TITLE describe the same specific policy the STORY describes? " +
+    // One answer per numbered BILL; see judgeRelatedMany. Single-bill wording tested in Chrome 2026-11-28 on E1.
+    "For each BILL below, does its title describe the same specific policy the STORY describes? Judge each BILL on its own. " +
     "'same policy' only if the title clearly names that policy. " +
     "'same broad area only' if it shares a general field (like finance) but is a different measure. 'different' otherwise.",
   summaryCharCutoff: 24000,
