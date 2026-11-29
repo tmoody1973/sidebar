@@ -74,7 +74,7 @@ describe("private door", () => {
       "Check the official titles fit (ask 1 of up to 3, answers rotated)",
       "Check the official titles fit (ask 2 of up to 3, answers rotated)",
     ]);
-    const [first, second] = generateContent.mock.calls.map((c) => String(c[0]));
+    const [first = "", second = ""] = generateContent.mock.calls.map((c) => String(c[0]));
     expect(first).toContain("ITEM 1");
     expect(first).toContain("OFFICIAL TITLE 1: Secure the Border Act of 2023");
     expect(first).toContain("OFFICIAL TITLE 2: Lower Energy Costs Act");

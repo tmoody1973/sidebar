@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fromCongressGov, type BillRecord } from "@sidebar/core";
 import { runPipeline, type PipelineDeps } from "../src/panel/pipeline";
 import { fixture } from "../../../packages/core/test/load";
+import { batched, type OneCandidate, type OneFit } from "./pipelineFakes";
 
 const NOW = new Date("2026-11-28T12:00:00Z");
 const pad = (s: string) => `${s} ${"The story continues with more reporting on the debate in Washington. ".repeat(4)}`;
@@ -14,10 +15,16 @@ const record = (over: Partial<BillRecord>): BillRecord => ({
   latestAction: { date: "2023-05-11", text: "Passed/agreed to in House" }, sessionEnded: true, ...over,
 });
 
-function deps(over: Partial<PipelineDeps> = {}): PipelineDeps {
+type OneByOne = { checkCandidate: OneCandidate; checkTitleFit: OneFit };
+
+function deps(over: Partial<PipelineDeps & OneByOne> = {}): PipelineDeps & OneByOne {
+  const one: OneByOne = {
+    checkCandidate: over.checkCandidate ?? vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: null })),
+    checkTitleFit: over.checkTitleFit ?? vi.fn(async () => ({ fit: "fits" as const, votes: { agree: 2, asked: 2 } })),
+  };
   return {
-    checkCandidate: vi.fn(async () => ({ isBill: true, jurisdiction: "US" as const, congressOrSession: null })),
-    checkTitleFit: vi.fn(async () => ({ fit: "fits" as const, votes: { agree: 2, asked: 2 } })),
+    ...one,
+    ...batched(one),
     lookupBill: vi.fn(async (id: string) => {
       if (id === "us-119-hr-2") return placeholderHr2;
       if (id === "us-118-hr-2") return record({});
@@ -201,3 +208,44 @@ describe("runPipeline: agreement", () => {
   });
 });
 
+
+describe("runPipeline: all of a story's bills in one call per step", () => {
+  const story = pad("The House passed H.R. 2, the border bill, and the Senate took up S. 5, a water bill, and H.R. 7 on roads.");
+  const rec = (billId: string, title: string, congress: number) => record({ billId, title, congressOrSession: congress });
+  const spy = (d: PipelineDeps) => ({ ...d, checkCandidates: vi.fn(d.checkCandidates), checkTitleFits: vi.fn(d.checkTitleFits) });
+
+  it("checks every number in one call and every fit in one call, cards in story order", async () => {
+    const d = spy(deps({ lookupBill: vi.fn(async (id: string) => (id === "us-119-hr-2" ? rec(id, "Border Act", 119) : id === "us-119-s-5" ? rec(id, "Water Act", 119) : rec(id, "Roads Act", 119))) }));
+    const result = await runPipeline({ title: "Congress acts", text: story, published: "2026-03-02T09:00:00Z" }, d);
+    expect(d.checkCandidates).toHaveBeenCalledTimes(1);
+    expect(d.checkCandidates.mock.calls[0]![0].items.map((i) => i.raw)).toEqual(["H.R. 2", "S. 5", "H.R. 7"]);
+    expect(d.checkTitleFits).toHaveBeenCalledTimes(1);
+    expect(d.checkTitleFits.mock.calls[0]![0]).toHaveLength(3);
+    expect(result.state === "results" && result.cards.map((c) => (c.kind === "card" ? c.record.billId : c.billId))).toEqual(["us-119-hr-2", "us-119-s-5", "us-119-hr-7"]);
+  });
+
+  it("retries only the bills that did not fit, in one more call, with the strict shared-topic gate", async () => {
+    const lookupBill = vi.fn(async (id: string) =>
+      id === "us-119-hr-2" ? rec(id, "Border Act", 119) : id === "us-119-s-5" ? rec(id, "Lunar Mining Act", 119) : id === "us-118-s-5" ? rec(id, "Clean Water Act", 118) : id === "us-119-hr-7" ? rec(id, "Tax Act", 119) : rec(id, "Unrelated Ferry Act", 118),
+    );
+    const checkTitleFit = vi.fn(async (i: { officialTitle: string }) => ({ fit: /Border|Water|Ferry/.test(i.officialTitle) ? ("fits" as const) : ("does not fit" as const), votes: { agree: 2, asked: 2 } }));
+    const d = spy(deps({ lookupBill, checkTitleFit }));
+    const result = await runPipeline({ title: "Congress acts", text: story, published: "2026-03-02T09:00:00Z" }, d);
+    expect(d.checkTitleFits).toHaveBeenCalledTimes(2);
+    expect(d.checkTitleFits.mock.calls[1]![0].map((i) => i.officialTitle)).toEqual(["Clean Water Act", "Unrelated Ferry Act"]);
+    // S. 5 is retried and shares "water" with the story; H.R. 7's older record "fits" but shares no topic word: dropped.
+    expect(result.state === "results" && result.cards.map((c) => (c.kind === "card" ? c.record.billId : c.billId))).toEqual(["us-119-hr-2", "us-118-s-5"]);
+    expect(result.state === "results" && result.dropped).toBe(1);
+  });
+
+  it("keeps a lookup error in its place among the cards, and votes only on bills that resolved", async () => {
+    const lookupBill = vi.fn(async (id: string) => {
+      if (id === "us-119-s-5") throw new Error("unavailable");
+      return rec(id, id === "us-119-hr-2" ? "Border Act" : "Roads Act", 119);
+    });
+    const d = spy(deps({ lookupBill }));
+    const result = await runPipeline({ title: "Congress acts", text: story, published: "2026-03-02T09:00:00Z" }, d);
+    expect(result.state === "results" && result.cards.map((c) => c.kind)).toEqual(["card", "lookup-error", "card"]);
+    expect(d.checkTitleFits.mock.calls[0]![0].map((i) => i.officialTitle)).toEqual(["Border Act", "Roads Act"]);
+  });
+});
