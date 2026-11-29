@@ -39,4 +39,23 @@ describe("ArticleCloudConsent", () => {
     expect(onStay).toHaveBeenCalledTimes(1);
     expect(approve).not.toHaveBeenCalled();
   });
+
+  it("a double click on Send approves and sends once, then Send is disabled and Stay does nothing", () => {
+    const onSend = vi.fn();
+    const onStay = vi.fn();
+    render(<ArticleCloudConsent step="read" onSend={onSend} onStay={onStay} />);
+    const send = screen.getByRole("button", { name: "Send article text" });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(send.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Stay on-device" }));
+    expect(onStay).not.toHaveBeenCalled();
+  });
+
+  it("is a labelled region", () => {
+    render(<ArticleCloudConsent step="read" onSend={vi.fn()} onStay={vi.fn()} />);
+    expect(screen.getByRole("region", { name: "Use the cloud for this article?" })).toBeTruthy();
+  });
 });

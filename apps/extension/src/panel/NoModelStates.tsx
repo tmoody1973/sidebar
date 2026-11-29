@@ -30,7 +30,7 @@ export function NoModelStates({ status, progress, mode, consentNever, waiting, c
   const lockedNote = mode === "device-only" ? ` ${ON_DEVICE_ONLY}` : "";
   const waitingNote = waiting ? " Sidebar will read this article when the download finishes." : "";
   const foot = cloud ? CLOUD_FOOT : NOTHING_SENT;
-  const percent = Math.round(progress * 100);
+  const percent = Number.isFinite(progress) ? Math.min(100, Math.max(0, Math.round(progress * 100))) : 0;
 
   let card: Parameters<typeof StateCard>[0];
   let footLine = foot;

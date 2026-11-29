@@ -125,3 +125,34 @@ describe("NoModelStates: waiting", () => {
     expect(onWait).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("NoModelStates: progress is clamped", () => {
+  it("above 100% shows 100", () => {
+    render(<NoModelStates {...props} status="downloading" progress={1.3} />);
+    expect(screen.getByRole("heading", { name: "The on-device model is downloading (100%)" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Download 100 percent complete" })).toBeTruthy();
+  });
+
+  it("NaN shows 0 and no parentheses", () => {
+    render(<NoModelStates {...props} status="downloading" progress={Number.NaN} />);
+    expect(screen.getByRole("heading", { name: "The on-device model is downloading" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Download 0 percent complete" })).toBeTruthy();
+  });
+});
+
+describe("NoModelStates: exact bodies with no cloud button", () => {
+  const UNAVAILABLE = "Sidebar reads articles on your device, so it cannot read them on this computer.";
+  const NO_INTERFACE = "The on-device model is only available in Google Chrome on a desktop or laptop.";
+  const ONLY = " Sidebar is set to On-device only, so it will not use the cloud.";
+  it.each([
+    ["cloudReady false", { cloudReady: false }, ""],
+    ["consentNever", { consentNever: true }, ""],
+    ["device-only", { mode: "device-only" as const }, ONLY],
+  ])("%s", (_n, over, tail) => {
+    render(<NoModelStates {...props} {...over} status="unavailable" />);
+    expect(screen.getByText(UNAVAILABLE + tail)).toBeTruthy();
+    cleanup();
+    render(<NoModelStates {...props} {...over} status="no-interface" />);
+    expect(screen.getByText(NO_INTERFACE + tail)).toBeTruthy();
+  });
+});
