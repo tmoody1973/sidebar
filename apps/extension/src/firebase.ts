@@ -140,6 +140,6 @@ export async function searchRelated(input: { jurisdiction: "us" | "wi"; keywords
   const sources = input.jurisdiction === "us" ? "Congress.gov and GovInfo" : "Open States";
   const members = input.memberIds.length > 0 ? ` Member IDs: ${input.memberIds.join(", ")}.` : "";
   await ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: `Search words chosen on your device: ${input.keywords.join(", ")}.${members} Sidebar's server then searched ${sources}.` });
-  return (await searchRelatedCallable(input)).data;
+  return (await timed(`server: search related (${input.jurisdiction})`, () => searchRelatedCallable(input))).data;
 }
 
