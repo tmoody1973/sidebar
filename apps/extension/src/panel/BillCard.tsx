@@ -17,6 +17,7 @@ function useCardSummary(text: string | null, label: string): { text: string; whe
       try {
         const reason = cloudReason({ textLength: text.length, modelStatus: await getModelStatus() });
         const decision = decideSummary({ reason, consent: await chromeStorageConsent().get() });
+        if (!live) return; // the card is gone: send nothing (and StrictMode's first mount sends nothing)
         if (decision === "device") {
           const r = await summarizeOfficial({ text, length: "card" });
           if (live) setSummary(r);

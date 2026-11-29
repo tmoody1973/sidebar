@@ -80,7 +80,7 @@ Stories with no bill number send nothing until you press **Look for related bill
 - Google enforces App Check for Firebase AI Logic, so every cloud model call carries an App Check token.
 - **Website:** reCAPTCHA Enterprise (site key for `sidebar-law.web.app`). Verified live: the cloud summary on the website succeeded after consent.
 - **Extension:** reCAPTCHA cannot load in an MV3 extension page, so the extension uses a `CustomProvider`. Its tokens come from the `issueAppCheckToken` Cloud Function, which serves signed-in users only (20 tokens per account per day, 500 per instance per day; each lasts one hour) and mints them with the Admin SDK for the extension's app ID. Verified live: the extension's cloud summary succeeded with this token.
-- Honest limit: anyone can create an anonymous account, so the real ceiling on cloud use is the per-instance cap and the project's Gemini spending cap, not the per-account limit.
+- Honest limit: a token lasts an hour and allows any number of calls in that hour, and anonymous accounts are free to create, so the token limits do not cap cloud use. The real ceilings are the project's Gemini spending cap and Firebase AI Logic's per-user rate limit (console settings). Each token request is listed in the extension's privacy ledger ("Get an App Check token"); Firestore and server calls also request one, so the first request each hour fetches a token.
 - Firestore and the data Cloud Functions are protected by Firebase Authentication and security rules; App Check enforcement on them is not switched on in this version.
 
 ## Setup for judges

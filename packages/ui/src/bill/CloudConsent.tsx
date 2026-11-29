@@ -6,7 +6,7 @@ export function CloudConsent({ label, reason, onAccept, onDecline }: {
   label: string;
   reason: "too-long" | "no-model";
   onAccept: (remember: boolean) => void;
-  onDecline: () => void;
+  onDecline: (remember: boolean) => void;
 }) {
   const [remember, setRemember] = useState(false);
   const why = reason === "too-long" ? "too long for your device" : "not something this browser can summarize on the device";
@@ -22,7 +22,7 @@ export function CloudConsent({ label, reason, onAccept, onDecline }: {
       </label>
       <div className="flex flex-wrap items-center gap-4">
         <Button className="min-h-11" onPress={() => onAccept(remember)}>Summarize in the cloud</Button>
-        <button type="button" onClick={onDecline} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">
+        <button type="button" onClick={() => onDecline(remember)} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">
           Keep everything on this device
         </button>
       </div>

@@ -11,7 +11,7 @@
 
 **What we chose and why:** Consent-gated hybrid on public text, chosen by Tarik ("build hybrid next … it's what the hackathon judges on"). The split follows the data: private input is device-only; public official text is device-first with a cloud fallback the reader approves. Badges and the privacy ledger come from the SDK's own report of where each call ran, and a refused cloud request is still logged.
 
-**What we gave up:** Some readers see a consent card instead of an instant summary. Anonymous accounts can be created freely, so the cloud cost ceiling is the per-instance token cap and the Gemini spending cap, not the per-account limit. Reading the SDK showed `PREFER_ON_DEVICE` does not retry in the cloud after a device failure, despite its documentation, so long summaries use `ONLY_IN_CLOUD`.
+**What we gave up:** Some readers see a consent card instead of an instant summary. An App Check token lasts an hour and allows any number of calls in that hour, and anonymous accounts are free to create, so the token limits (20 per account, 500 per instance per day, kept in memory) do not cap cloud use. The real ceilings are the project's Gemini spending cap and Firebase AI Logic's per-user rate limit, both set in the console. Reading the SDK showed `PREFER_ON_DEVICE` does not retry in the cloud after a device failure, despite its documentation, so long summaries use `ONLY_IN_CLOUD`.
 
 **How we'll know if this was right:** On the extension and the website, H.R. 1 shows the consent card, then a Cloud-badged summary, with a ledger row naming the public summary and its length; a short summary with Nano ready shows On-device and no consent card. Both cloud paths passed on 2026-11-28.
 

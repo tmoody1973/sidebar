@@ -23,14 +23,21 @@ const firebaseConfig = {
 export const app = initializeApp(firebaseConfig);
 
 // App Check (enforced by Google for AI Logic): tokens come from our issueAppCheckToken function, because
-// reCAPTCHA cannot load in an extension page. No background refresh: a token is fetched only when needed.
+// reCAPTCHA cannot load in an extension page. No background refresh, but Firestore and callable requests also
+// ask for a token, so the first Sidebar request each hour fetches one (logged in the privacy ledger).
 initializeAppCheck(app, {
   provider: new CustomProvider({
     getToken: () =>
-      fetchAppCheckToken(async () => {
-        await ensureSignedIn();
-        return auth.currentUser!.getIdToken();
-      }),
+      fetchAppCheckToken(
+        async () => {
+          await ensureSignedIn();
+          return auth.currentUser!.getIdToken();
+        },
+        fetch,
+        async () => {
+          await ledger.append({ task: "Get an App Check token", where: "account", door: "none", sent: "Your anonymous sign-in token, to Sidebar's server (proves requests come from this extension)" });
+        },
+      ),
   }),
   isTokenAutoRefreshEnabled: false,
 });

@@ -103,3 +103,18 @@ describe("findRelated", () => {
     expect(await findRelated(page, deps({ searchRelated: vi.fn(async () => Promise.reject(new Error("unavailable"))) }))).toEqual({ state: "error" });
   });
 });
+
+describe("findRelated: names stay on the device", () => {
+  it("drops any search word that contains a named lawmaker's name", async () => {
+    const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["Foster AI bill", "financial risk", "Rep. Foster plan"] })) });
+    await findRelated(page, d);
+    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["financial risk"], memberIds: ["F000454"] });
+  });
+
+  it("sends nothing when every search word was a name", async () => {
+    const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["Bill Foster"] })) });
+    expect(await findRelated(page, d)).toMatchObject({ state: "none", reason: "not-searched" });
+    expect(d.searchRelated).not.toHaveBeenCalled();
+  });
+});
+

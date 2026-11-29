@@ -53,13 +53,19 @@ export function SummaryBlock({ text, officialUrl, summarize, label = "this bill"
       void device();
     } else {
       void (async () => {
-        const reason = await cloud.reason(text.length);
-        const decision = decideSummary({ reason, consent: await cloud.consent.get() });
-        if (!live) return;
-        if (decision === "device") void device();
-        else if (decision === "cloud") runCloud(text, isLive);
-        else if (decision === "ask") setState({ kind: "ask", reason: reason! });
-        else setState({ kind: reason === "too-long" ? "too-long" : "unavailable" });
+        try {
+          const reason = await cloud.reason(text.length);
+          const decision = decideSummary({ reason, consent: await cloud.consent.get() });
+          if (!live) return;
+          if (decision === "device") void device();
+          else if (decision === "cloud") runCloud(text, isLive);
+          else if (decision === "ask") setState({ kind: "ask", reason: reason! });
+          else setState({ kind: reason === "too-long" ? "too-long" : "unavailable" });
+        } catch (error) {
+          // A setup step failed (sign-in, settings, storage): show the official link, never a spinner forever.
+          console.error("Summary setup failed", error);
+          if (live) setState({ kind: "unavailable" });
+        }
       })();
     }
     return () => {
@@ -89,8 +95,9 @@ export function SummaryBlock({ text, officialUrl, summarize, label = "this bill"
             if (remember) void cloud!.consent.set("always");
             runCloud(text, () => true);
           }}
-          onDecline={() => {
-            void cloud!.consent.set("never");
+          onDecline={(remember) => {
+            // Saved only when the reader ticks "Remember my choice"; otherwise the next bill asks again.
+            if (remember) void cloud!.consent.set("never");
             setState({ kind: state.reason === "too-long" ? "too-long" : "unavailable" });
           }}
         />

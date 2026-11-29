@@ -42,8 +42,12 @@ function reasonFor(c: Candidate, shared: string[], members: readonly Member[]): 
 export async function findRelated(page: Pick<Page, "title" | "text">, deps: RelatedDeps): Promise<RelatedResult> {
   const issues = await deps.findIssues({ headline: page.title, text: page.text });
   const jurisdiction = issues.jurisdiction === "US" ? "us" : issues.jurisdiction === "Wisconsin" ? "wi" : null;
+  // Names stay on the device: a search word that contains a named lawmaker's last name is dropped
+  // (the matched member is sent as an ID instead). Review finding 2026-11-28.
+  const lastNames = issues.lawmakers.map((l) => l.name.trim().split(/\s+/).at(-1)!.toLowerCase()).filter((n) => n.length >= 2);
+  const keywords = issues.topics.filter((t) => !t.toLowerCase().split(/[\s'’-]+/).some((w) => lastNames.includes(w)));
   // Another state or no clear answer: nothing to search, and nothing is sent.
-  if (!jurisdiction || issues.topics.length === 0) return { state: "none", reason: "not-searched", judged: 0 };
+  if (!jurisdiction || keywords.length === 0) return { state: "none", reason: "not-searched", judged: 0 };
 
   const memberIds =
     jurisdiction === "us"
@@ -52,7 +56,7 @@ export async function findRelated(page: Pick<Page, "title" | "text">, deps: Rela
 
   let candidates: Candidate[];
   try {
-    candidates = await deps.searchRelated({ jurisdiction, keywords: issues.topics, memberIds });
+    candidates = await deps.searchRelated({ jurisdiction, keywords, memberIds });
   } catch (error) {
     console.error("Related-bill search failed", error);
     return { state: "error" };
@@ -61,7 +65,7 @@ export async function findRelated(page: Pick<Page, "title" | "text">, deps: Rela
   // Code narrows the list: a bill must share a topic word with the story or come from a sponsor the story names.
   // Lawmaker names are removed first, so "Foster" never matches a foster-care bill.
   const names = issues.lawmakers.flatMap((l) => l.name.split(/\s+/));
-  const storyWords = [page.title, ...issues.topics].join(" ").split(/\s+/).filter((w) => !names.includes(w)).join(" ");
+  const storyWords = [page.title, ...keywords].join(" ").split(/\s+/).filter((w) => !names.includes(w)).join(" ");
   const shortlist = candidates
     .map((c) => ({ c, shared: sharedKeywords(storyWords, c.title) }))
     .map((x) => ({ ...x, score: x.shared.length + (x.c.sponsorId ? 1 : 0) }))

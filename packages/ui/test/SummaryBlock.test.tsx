@@ -71,13 +71,30 @@ describe("SummaryBlock", () => {
       expect(c.consent.set).toHaveBeenCalledWith("always");
     });
 
-    it("keeps everything on the device when the reader says so, and sends nothing", async () => {
+    it("keeps everything on the device when the reader says so, and remembers only if asked", async () => {
       const c = cloud();
       render(<SummaryBlock text={"x".repeat(30)} officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Remember my choice" }));
       fireEvent.click(await screen.findByRole("button", { name: "Keep everything on this device" }));
       expect(c.consent.set).toHaveBeenCalledWith("never");
       expect(c.hybrid).not.toHaveBeenCalled();
       expect(await screen.findByText("This bill's official summary is too long to summarize on your device.")).toBeTruthy();
+    });
+
+    it("declining once without 'Remember my choice' saves nothing, so the next bill asks again", async () => {
+      const c = cloud();
+      render(<SummaryBlock text={"x".repeat(30)} officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Keep everything on this device" }));
+      expect(c.consent.set).not.toHaveBeenCalled();
+      expect(c.hybrid).not.toHaveBeenCalled();
+    });
+
+    it("does not spin forever when a setup step fails", async () => {
+      const c = cloud({ reason: vi.fn(async () => Promise.reject(new Error("storage unavailable"))) });
+      render(<SummaryBlock text="x" officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
+      await screen.findByRole("link", { name: "Read the official summary" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByText("Writing a plain-language summary…")).toBeNull();
     });
 
     it("tells the reader when the cloud summary fails, instead of going silent", async () => {

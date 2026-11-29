@@ -6,10 +6,13 @@ export const TOKEN_URL = "https://us-central1-gen-lang-client-0217307669.cloudfu
 export async function fetchAppCheckToken(
   getIdToken: () => Promise<string>,
   fetchFn: typeof fetch = fetch,
+  log: () => Promise<void> = async () => {},
 ): Promise<{ token: string; expireTimeMillis: number }> {
+  const idToken = await getIdToken();
+  await log(); // rule 5: the ledger row is written before the request leaves
   const res = await fetchFn(TOKEN_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${await getIdToken()}` },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
     body: JSON.stringify({ data: {} }),
   });
   if (!res.ok) throw new Error(`App Check token unavailable (${res.status})`);

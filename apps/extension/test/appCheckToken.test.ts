@@ -17,3 +17,13 @@ describe("fetchAppCheckToken", () => {
     await expect(fetchAppCheckToken(async () => "id-token", fetchFn)).rejects.toThrow("App Check token unavailable (429)");
   });
 });
+
+describe("fetchAppCheckToken: ledger", () => {
+  it("records the request before it is sent (rule 5)", async () => {
+    const order: string[] = [];
+    const fetchFn = vi.fn(async () => { order.push("fetch"); return new Response(JSON.stringify({ result: { token: "jwt", expireTimeMillis: 1 } }), { status: 200 }); });
+    await fetchAppCheckToken(async () => "id-token", fetchFn, async () => void order.push("log"));
+    expect(order).toEqual(["log", "fetch"]);
+  });
+});
+
