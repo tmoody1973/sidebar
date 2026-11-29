@@ -18,6 +18,15 @@ describe("referralCommittee", () => {
       referralCommittee([a("Referred to the Committee on Energy and Commerce, and in addition to the Committee on Ways and Means, for a period to be subsequently determined")]),
     ).toBe("Committee on Energy and Commerce"));
 
+  it.each([
+    ["Read twice and referred to the Committee on Health, Education, Labor, and Pensions.", "Committee on Health, Education, Labor, and Pensions"],
+    ["Read twice and referred to the Committee on Commerce, Science, and Transportation.", "Committee on Commerce, Science, and Transportation"],
+    ["Referred to the House Committee on Agriculture, Nutrition, and Forestry", "House Committee on Agriculture, Nutrition, and Forestry"],
+    ["Read first time and referred to Committee on Housing, Rural Issues and Forestry", "Committee on Housing, Rural Issues and Forestry"],
+    ["Referred to committee on Finance by Committee on Ways and Means pursuant to s. 16.47", "committee on Finance"],
+    ["Referred to the Committee on Energy and Commerce, for a period to be subsequently determined", "Committee on Energy and Commerce"],
+  ])("keeps a committee name with commas whole: %s", (text, name) => expect(referralCommittee([a(text)])).toBe(name));
+
   it("ignores subcommittee referrals", () => expect(referralCommittee([a("Referred to the Subcommittee on Health.")])).toBeNull());
 
   it("ignores calendar referrals and motions to commit", () =>

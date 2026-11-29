@@ -20,10 +20,21 @@ export function contextParagraph(record: BillRecord, stage: StageResult): string
   ].join(" ");
 }
 
-export function shortQuote(text: string, max = 280): string {
+// focus: the bill mention. When the text is long, the cut keeps the mention in view.
+export function shortQuote(text: string, focus?: string, max = 280): string {
   const clean = text.replace(/\s+/g, " ").trim();
   if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max);
+  const at = focus ? clean.indexOf(focus) : -1;
+  if (at === -1 || at + focus!.length <= max) return cutAtWord(clean, 0, max);
+  const start = Math.max(0, at - Math.floor((max - focus!.length) / 2));
+  const wordStart = start === 0 ? 0 : clean.indexOf(" ", start) + 1 || start;
+  return `…${cutAtWord(clean, Math.min(wordStart, at), max)}`;
+}
+
+function cutAtWord(clean: string, start: number, max: number): string {
+  const rest = clean.slice(start);
+  if (rest.length <= max) return rest;
+  const cut = rest.slice(0, max);
   const space = cut.lastIndexOf(" ");
   return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }

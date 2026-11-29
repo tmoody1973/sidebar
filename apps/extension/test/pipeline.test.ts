@@ -49,6 +49,15 @@ describe("runPipeline", () => {
     expect(result.cards[0].language).toBe("es");
   });
 
+  it("keeps the bill mention in the quote when the sentence before it is long", async () => {
+    const long = `${"Members spent the whole week arguing about the calendar, the recess schedule and a dozen unrelated procedural motions ".repeat(3)}.`;
+    const page = { ...spikeArticle, text: pad(`${long} Republicans pushed H.R. 2 through the House on a party-line vote. The bill would restart wall construction.`) };
+    const result = await runPipeline(page, deps());
+    if (result.state !== "results" || result.cards[0]?.kind !== "card") throw new Error("expected a card");
+    expect(result.cards[0].quote).toContain("H.R. 2");
+    expect(result.cards[0].quote.length).toBeLessThanOrEqual(282);
+  });
+
   it("uses the publish date for the default Congress", async () => {
     const d = deps();
     await runPipeline(spikeArticle, d);

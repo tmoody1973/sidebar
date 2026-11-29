@@ -4,7 +4,8 @@
 
 import type { BillAction } from "./record";
 
-const REFERRAL = /\breferred to (?:the )?((?:House |Senate |Joint |joint survey )?committee on [^.,;(]+)/i;
+// Names keep their commas ("Health, Education, Labor, and Pensions"); the name ends at a sentence end or a known continuation.
+const REFERRAL = /\breferred to (?:the )?((?:House |Senate |Joint |joint survey )?committee on .+?)(?=\.(?:\s|$)|;|\(|, and in addition|, for a period| by | pursuant|$)/i;
 
 export function referralCommittee(actions: BillAction[]): string | null {
   let best: { date: string; name: string } | null = null;

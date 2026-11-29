@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, Card } from "@heroui/react";
 import { cloudReason, getModelStatus, OnDeviceUnavailableError, summarizeOfficial, summarizeOfficialHybrid, TooLongError } from "@sidebar/ai";
-import { contextParagraph, longDate, referralCommittee, shortQuote, stageLabel, whereLabel, type SummaryLanguage } from "@sidebar/core";
+import { contextParagraph, longDate, referralCommittee, stageLabel, whereLabel, type SummaryLanguage } from "@sidebar/core";
 import { Badge, chromeStorageConsent, decideSummary, useOptimisticSave } from "@sidebar/ui";
 import type { CardResult } from "./pipeline";
 
@@ -86,7 +86,7 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
         </dl>
         <figure className="flex flex-col gap-1">
           <figcaption className="text-xs text-[#475467]">Found in this story</figcaption>
-          <blockquote className="border-l-2 border-[#D0D5DD] pl-3 text-[13px] text-[#344054]">{shortQuote(result.quote)}</blockquote>
+          <blockquote className="border-l-2 border-[#D0D5DD] pl-3 text-[13px] text-[#344054]">{result.quote}</blockquote>
         </figure>
         {summary && (
           <div className="flex flex-col gap-1.5">

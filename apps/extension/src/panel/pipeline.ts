@@ -11,6 +11,7 @@ import {
   isPlaceholder,
   parsePublishDate,
   resolveDefault,
+  shortQuote,
   stageFromRecord,
   summaryLanguage,
   titleSharesKeyword,
@@ -123,7 +124,7 @@ export async function runPipeline(page: Page, deps: PipelineDeps): Promise<Pipel
     let result = await attempt(c, first, deps, page.title, false);
     if (result.kind === "no-fit" && assumed) result = await attempt(c, first - (c.jurisdiction === "us" ? 1 : 2), deps, page.title, true);
 
-    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed, votes: result.votes, quote: c.snippet, language: summaryLanguage(page.lang) });
+    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed, votes: result.votes, quote: shortQuote(c.snippet, c.raw), language: summaryLanguage(page.lang) });
     else if (result.kind === "error") cards.push({ kind: "lookup-error", billId: formatBillId({ jurisdiction: c.jurisdiction, congressOrSession: first, type: c.type, number: c.number }), label: displayNumber(c) });
     else dropped += 1;
   }
