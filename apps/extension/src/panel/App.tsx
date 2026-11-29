@@ -7,9 +7,9 @@ import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, searchRelated, st
 import { ArticleCloudConsent } from "./ArticleCloudConsent";
 import { NoModelStates, type NoModelStatus } from "./NoModelStates";
 import { SECONDARY_COLOURS, StateCard } from "./StateCard";
-import { runPipeline, type Page, type PipelineResult } from "./pipeline";
+import { MIN_TEXT, runPipeline, type Page, type PipelineResult } from "./pipeline";
 import { findRelated, type RelatedResult } from "./related";
-import { Reading, Results, resultsHavePrimary, type Via } from "./Results";
+import { articleTextSent, Reading, Results, resultsHavePrimary, type Via } from "./Results";
 import { readActivePage } from "./readPage";
 import { useOnReconnect } from "./useOnReconnect";
 import { SettingsCard, useCloudSettings } from "./Settings";
@@ -222,7 +222,10 @@ export function App() {
     if (!cloudOffered) return;
     if (samePage) return openConsent("read", samePage);
     try {
-      openConsent("read", await timed("read page", readActivePage));
+      const page = await timed("read page", readActivePage);
+      // A page the pipeline would call unreadable gets no card either: there is nothing to approve.
+      if (page.text.trim().length < MIN_TEXT) throw new Error("Too little text on the page");
+      openConsent("read", page);
     } catch (error) {
       console.error("Could not read the page for the cloud consent", error);
       currentPage.current = null;
@@ -248,7 +251,8 @@ export function App() {
 
   // Offline at the moment of Send: finish the approval at once and send nothing (decision 10).
   const sendRead = (approval: CloudApproval, page: Page) => {
-    const earlierRows = view.kind === "done" && view.page === page ? view.rows : null;
+    // A re-read of this page keeps what it already sent; a new page has sent nothing (an empty list, not "unknown").
+    const earlierRows = view.kind === "done" && view.page === page ? view.rows : [];
     setConsent(null);
     setWaiting(false);
     if (!navigator.onLine) {
@@ -306,7 +310,7 @@ export function App() {
 
             {view.kind === "cloud-failed" &&
               (view.offline ? (
-                <StateCard title="You are offline" body="The cloud model needs a connection, and the on-device model is not ready on this computer. Nothing has been sent." primary={retryCloud("Retry")} />
+                <StateCard title="You are offline" body={`The cloud model needs a connection, and the on-device model is not ready on this computer. ${articleTextSent(view.rows) ? "Nothing more has been sent." : "Nothing has been sent."}`} primary={retryCloud("Retry")} />
               ) : (
                 <StateCard title="The cloud read did not finish" body="Sidebar could not finish reading this article with the cloud model. The privacy ledger shows what was sent." primary={retryCloud("Try again")} />
               ))}
@@ -314,7 +318,7 @@ export function App() {
             {view.kind === "done" && (
               <Results
                 result={view.result} related={view.related} saved={view.saved} canSearch={canSearch}
-                articleSent={view.via === "cloud" || view.relatedVia === "cloud"}
+                articleSent={articleTextSent(view.rows)}
                 searchVia={view.related === null || view.related === "searching" ? (cloudOffered ? "cloud" : "device") : view.relatedVia}
                 // Decision 4b: re-reading a cloud read asks again; with the model or without the cloud, it is a device read.
                 onRetry={() => (view.via === "cloud" && cloudOffered ? void openReadConsent(view.page) : void read(view.page))}

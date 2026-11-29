@@ -117,6 +117,7 @@ describe("App footer", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await readArticle();
     expect(await screen.findByRole("heading", { name: "Could not reach the official record" })).toBeTruthy();
+    expect(screen.getByText(/did not respond\. Your article was not sent anywhere\.$/)).toBeTruthy(); // a device-only page
     expect(footer().textContent).toContain(BILL_ONLY);
     setOnLine(false);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -152,6 +153,18 @@ describe("App footer", () => {
     await readArticle();
     expect(await screen.findByText("A short cloud summary.")).toBeTruthy();
     await vi.waitFor(() => expect(footer().textContent).toContain(`${BILL_ONLY} The public summary was sent to the cloud.`), { timeout: 5000 });
+  });
+
+  it("a device-only related search that fails still says the article was not sent anywhere", async () => {
+    vi.mocked(readActivePage).mockResolvedValue(NO_NUMBER_STORY);
+    vi.mocked(ai.checkCandidates).mockResolvedValue([] as never);
+    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], jurisdiction: "Wisconsin", lawmakers: [] } as never);
+    vi.mocked(fb.searchRelated).mockRejectedValue(new Error("server down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await readArticle();
+    fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+    expect(await screen.findByRole("heading", { name: "Could not search the official records" })).toBeTruthy();
+    expect(screen.getByText("This story does not cite a bill number, and the search for related bills did not finish. Your article was not sent anywhere.")).toBeTruthy();
   });
 
   it("a failed ledger read after the search does not strand the panel on 'Looking for related bills'", async () => {
@@ -885,6 +898,105 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       expect(document.activeElement).toBe(heading);
       expect(heading.getAttribute("tabindex")).toBe("-1");
     });
+  });
+
+  describe("Fix 2: the cards read the same ledger rows as the footer", () => {
+    const deadline = () => Object.assign(new Error("deadline exceeded"), { code: "functions/deadline-exceeded" });
+    const modelArrives = async () => {
+      vi.mocked(ai.getModelStatus).mockResolvedValue("available" as never);
+      await act(async () => {
+        vi.advanceTimersByTime(3100);
+      });
+      await screen.findByRole("button", { name: "Read this article" });
+    };
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(ai.getModelStatus).mockResolvedValue("downloading" as never);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("1: a cloud read, then the model arrives and Retry re-reads the same page on the device: the lookup-error card still says the ledger shows what was sent", async () => {
+      lookupWrites(async () => {
+        throw deadline();
+      });
+      await openCloud("Use cloud for this article");
+      send();
+      expect(await screen.findByRole("heading", { name: "Could not reach the official record" })).toBeTruthy();
+      await modelArrives();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await vi.waitFor(() => expect(ai.checkCandidates).toHaveBeenCalled()); // read again on the device this time
+      expect(await screen.findByRole("heading", { name: "Could not reach the official record" })).toBeTruthy();
+      expect(screen.getByText(/did not respond\. The privacy ledger shows what was sent\.$/)).toBeTruthy();
+      expect(screen.queryByText(/Your article was not sent anywhere/)).toBeNull();
+      expect(footer().textContent).toContain(APPROVED); // the card and the footer agree
+      expect(approvals).toHaveLength(1);
+    });
+
+    it("1: a cloud related attempt, then a device retry: the related error card still says the ledger shows what was sent", async () => {
+      lookupWrites(async () => {
+        throw Object.assign(new Error("no such bill"), { code: "functions/not-found" });
+      });
+      vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], jurisdiction: "Wisconsin", lawmakers: [] } as never);
+      vi.mocked(fb.searchRelated).mockRejectedValue(new Error("server down"));
+      await openCloud("Use cloud for this article");
+      send();
+      fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+      await screen.findByRole("region", { name: RELATED_CONSENT });
+      send();
+      expect(await screen.findByRole("heading", { name: "Could not search the official records" })).toBeTruthy();
+      await modelArrives();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await vi.waitFor(() => expect(ai.findIssues).toHaveBeenCalled()); // on the device this time
+      expect(await screen.findByRole("heading", { name: "Could not search the official records" })).toBeTruthy();
+      expect(screen.getByText("This story does not cite a bill number, and the search for related bills did not finish. The privacy ledger shows what was sent.")).toBeTruthy();
+      expect(footer().textContent).toContain(APPROVED);
+    });
+  });
+
+  it("2: related bills found by a cloud search say they were checked with the cloud model and carry the Cloud badge", async () => {
+    vi.mocked(readActivePage).mockResolvedValue(NO_NUMBER_STORY);
+    vi.mocked(fb.searchRelated).mockImplementation(async (input: { keywords: string[]; memberIds: string[]; chosenBy?: "device" | "cloud" }) => {
+      await hoisted.ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, "Open States", input.chosenBy) });
+      return [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", sponsorId: null }];
+    });
+    await openCloud();
+    send();
+    fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+    await screen.findByRole("region", { name: RELATED_CONSENT });
+    send();
+    const section = await screen.findByRole("region", { name: "Related bills" });
+    expect(within(section).getByText(/Sidebar checked 1 official bill with the cloud model\. Showing 1 that shares this story's subject\./)).toBeTruthy();
+    expect(within(section).getByText("Cloud")).toBeTruthy();
+    expect(within(section).queryByText("On-device")).toBeNull();
+    expect(calls.map((c) => c.method)).toEqual(["findIssues", "judgeRelatedMany"]);
+  });
+
+  it("3: offline at Send when re-reading a page already read in the cloud: 'Nothing more has been sent.'", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    lookupWrites(async () => {
+      throw Object.assign(new Error("deadline exceeded"), { code: "functions/deadline-exceeded" });
+    });
+    await openCloud();
+    send();
+    expect(await screen.findByRole("heading", { name: "Could not reach the official record" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByRole("region", { name: READ_CONSENT });
+    setOnLine(false);
+    send();
+    expect(await screen.findByRole("heading", { name: "You are offline" })).toBeTruthy();
+    expect(screen.getByText("The cloud model needs a connection, and the on-device model is not ready on this computer. Nothing more has been sent.")).toBeTruthy();
+    expect(footer().textContent).toContain(APPROVED);
+  });
+
+  it("4: a page too short for the pipeline opens no card and mints nothing", async () => {
+    vi.mocked(readActivePage).mockResolvedValue({ title: "Short page", text: "Too short to read as an article." });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with cloud" }));
+    expect(await screen.findByRole("heading", { name: "Sidebar could not read this page" })).toBeTruthy();
+    expect(consentCard()).toBeNull();
+    expect(ai.approveCloudStep).not.toHaveBeenCalled();
+    expect(ai.cloudReader).not.toHaveBeenCalled();
   });
 
   it("only the consent card mints approvals: approveCloudStep appears in no other file under apps/extension/src", () => {

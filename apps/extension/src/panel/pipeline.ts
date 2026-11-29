@@ -52,7 +52,7 @@ export type PipelineResult =
   | { state: "offline"; found: string[] }
   | { state: "results"; cards: CardResult[]; dropped: number };
 
-const MIN_TEXT = 200;
+export const MIN_TEXT = 200;
 const NAMED_ACT = /\b((?:[A-Z][A-Za-z'’-]+\s+){1,8}Act)\b/;
 const isNotFound = (e: unknown) => String((e as { code?: unknown })?.code ?? "").endsWith("not-found");
 

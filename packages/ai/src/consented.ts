@@ -36,7 +36,8 @@ type Entry = { step: CloudApproval["step"]; describes: string; used: Partial<Rec
 const live = new WeakMap<CloudApproval, Entry>();
 const firstRowWritten = new WeakSet<CloudApproval>();
 
-/** The only way to mint an approval. `describes` is the exact text the reader was shown about what will be sent. */
+/** The only way to mint an approval. `describes` is the ledger's account of the step, in the past tense: what was sent
+ *  (the consent card shows the reader the same send as what would be sent). */
 export function approveCloudStep(step: CloudApproval["step"], describes: string): CloudApproval {
   const approval: CloudApproval = Object.freeze({ id: crypto.randomUUID(), step });
   live.set(approval, { step, describes, used: {} });

@@ -103,6 +103,30 @@ describe("related search failed", () => {
   });
 });
 
+describe("related bills: where they were checked", () => {
+  const related = (): RelatedResult => ({
+    state: "related", judged: 2, keywords: ["rent increase notice"], jurisdiction: "wi",
+    picks: [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", match: "same policy", reason: "Title and story both mention: rent.", votes: { agree: 2, asked: 2 } }],
+  });
+
+  it("a device search: 'on your device' and the On-device badge (unchanged)", () => {
+    show({ related: related() });
+    expect(screen.getByText(/This story does not cite a bill number\. Sidebar checked 2 official bills on your device\. Showing 1 that shares this story's subject\. Check the official text before relying on them\./)).toBeTruthy();
+    expect(screen.getByText("Checked on your device: 2 of 2 checks agreed (answer order rotated).")).toBeTruthy();
+    expect(screen.getByText("On-device")).toBeTruthy();
+    expect(screen.queryByText("Cloud")).toBeNull();
+  });
+
+  it("a cloud search: 'with the cloud model' (the rest exactly the same) and the Cloud badge only", () => {
+    show({ related: related(), searchVia: "cloud" });
+    expect(screen.getByText(/This story does not cite a bill number\. Sidebar checked 2 official bills with the cloud model\. Showing 1 that shares this story's subject\. Check the official text before relying on them\./)).toBeTruthy();
+    expect(screen.getByText("Checked with the cloud model: 2 of 2 checks agreed (answer order rotated).")).toBeTruthy();
+    expect(screen.queryByText(/on your device/)).toBeNull(); // neither the sentence nor the card's agreement line
+    expect(screen.getByText("Cloud")).toBeTruthy();
+    expect(screen.queryByText("On-device")).toBeNull();
+  });
+});
+
 const searchRow = { id: "1", at: 1, task: "Search for related bills", where: "lookup", door: "none", sent: "Search words chosen on your device: landlord tax credits. Sidebar's server then searched Open States." } as const;
 
 describe("panel footer", () => {

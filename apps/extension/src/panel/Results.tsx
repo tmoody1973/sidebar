@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Skeleton } from "@heroui/react";
+import type { LedgerRow } from "@sidebar/core";
 import { saveBill } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger } from "../firebase";
 import { BillCard, LookupErrorCard } from "./BillCard";
@@ -13,6 +14,10 @@ import { RelatedBills } from "./RelatedBills";
 
 // Which model read the article (via) or looked for related bills (relatedVia). "cloud" only ever under an approval.
 export type Via = "device" | "cloud";
+
+// Whether this page's article text may have left the device, from the same ledger rows the footer reads, so a card and the
+// footer cannot disagree. null rows: a cloud step whose rows could not be read, so it may have.
+export const articleTextSent = (rows: readonly LedgerRow[] | null): boolean => rows === null || rows.some((r) => r.where === "cloud" && r.door === "private");
 
 // No bill card at all (no number, or none matched): look for related bills instead.
 const needsRelated = (r: PipelineResult) => r.state === "empty" || (r.state === "results" && r.cards.length === 0);
@@ -61,7 +66,7 @@ export function resultsHavePrimary(result: PipelineResult, related: RelatedResul
 
 // searchVia: which model looks (or looked) for related bills; the copy must not say "never the article" for the cloud.
 // (No readVia: a story with no bill number never reaches a model, so "read on your device" stays true after a cloud read.)
-// articleSent: a cloud step of this view may have sent article text, so no card may say the article went nowhere.
+// articleSent: articleTextSent(view.rows); when true no card may say the article went nowhere.
 // canSearch: false when neither the on-device model nor the cloud can run a related search; no button is offered then.
 export function Results({ result, related, saved, searchVia = "device", articleSent = false, canSearch = true, onRetry, onLookForRelated, onSummarySettled }: {
   result: PipelineResult;
@@ -76,7 +81,7 @@ export function Results({ result, related, saved, searchVia = "device", articleS
 }) {
   if (related === null && needsRelated(result) && navigator.onLine && canSearch) return <NoNumberPrompt onSearch={onLookForRelated} lookedUp={result.state === "results"} cloudSearch={searchVia === "cloud"} />;
   if (related === "searching") return <Reading label="Looking for related bills…" />;
-  if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} />;
+  if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} via={searchVia} />;
   if (related?.state === "none") {
     const topic = related.keywords[0];
     const body =
@@ -89,7 +94,7 @@ export function Results({ result, related, saved, searchVia = "device", articleS
     return (
       <StateCard
         title="Could not search the official records"
-        body={`This story does not cite a bill number, and the search for related bills did not finish. ${articleSent || searchVia === "cloud" ? "The privacy ledger shows what was sent." : "Your article was not sent anywhere."}`}
+        body={`This story does not cite a bill number, and the search for related bills did not finish. ${articleSent ? "The privacy ledger shows what was sent." : "Your article was not sent anywhere."}`}
         primary={{ label: "Retry", onPress: onLookForRelated }}
       />
     );
