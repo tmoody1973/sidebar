@@ -4,10 +4,12 @@
 import { DEFAULT_AI_CONFIG, initAi, type AiConfig } from "@sidebar/ai";
 import { chromeStorageStore, createLedger, displayNumber, ordinal, parseBillId, type BillRecord } from "@sidebar/core";
 import { initializeApp } from "firebase/app";
+import { CustomProvider, initializeAppCheck } from "firebase/app-check";
 import { getAuth, signInAnonymously } from "firebase/auth/web-extension";
 import { getFirestore } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { fetchAndActivate, getRemoteConfig, getValue } from "firebase/remote-config";
+import { fetchAppCheckToken } from "./appCheckToken";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBVKfko0Aekx8y031MqrkytiiesB9JTLW0",
@@ -19,6 +21,19 @@ const firebaseConfig = {
 };
 
 export const app = initializeApp(firebaseConfig);
+
+// App Check (enforced by Google for AI Logic): tokens come from our issueAppCheckToken function, because
+// reCAPTCHA cannot load in an extension page. No background refresh: a token is fetched only when needed.
+initializeAppCheck(app, {
+  provider: new CustomProvider({
+    getToken: () =>
+      fetchAppCheckToken(async () => {
+        await ensureSignedIn();
+        return auth.currentUser!.getIdToken();
+      }),
+  }),
+  isTokenAutoRefreshEnabled: false,
+});
 export const auth = getAuth(app);
 export const ledger = createLedger(chromeStorageStore());
 export const db = getFirestore(app);

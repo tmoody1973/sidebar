@@ -1,4 +1,5 @@
 import { initializeApp } from "firebase-admin/app";
+import { getAppCheck } from "firebase-admin/app-check";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { onCall } from "firebase-functions/https";
@@ -8,6 +9,7 @@ import { lookupBillHandler } from "./lookupBill";
 import { createRateLimiter } from "./rateLimit";
 import { mintSignInPassHandler } from "./mintSignInPass";
 import { searchRelatedHandler } from "./searchRelated";
+import { issueAppCheckTokenHandler } from "./issueAppCheckToken";
 import { realFetchJson, realFetchText } from "./upstream";
 
 initializeApp();
@@ -47,3 +49,18 @@ export const searchRelated = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API
     allowFetch: (uid) => searchesPerAccount.allow(uid, Date.now()) && perInstance.allow("all", Date.now()),
   }),
 );
+
+// App Check for the extension: 20 tokens per account per day, 500 per instance per day (tokens last 1 hour).
+const EXTENSION_APP_ID = "1:356799590352:web:025c69b7efe82b073993d5";
+const tokensPerAccount = createRateLimiter(20, 86_400_000);
+const tokensPerInstance = createRateLimiter(500, 86_400_000);
+
+export const issueAppCheckToken = onCall({ maxInstances: 5 }, (request) =>
+  issueAppCheckTokenHandler(request.auth?.uid, {
+    appId: EXTENSION_APP_ID,
+    createToken: (appId, options) => getAppCheck().createToken(appId, options),
+    allow: (uid) => tokensPerAccount.allow(uid, Date.now()) && tokensPerInstance.allow("all", Date.now()),
+    now: () => Date.now(),
+  }),
+);
+
