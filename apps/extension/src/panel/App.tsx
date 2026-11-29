@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, ProgressBar, Skeleton } from "@heroui/react";
 import { checkCandidates, checkTitleFits, findIssues, getModelStatus, judgeRelatedMany, OnDeviceUnavailableError, prepareModel, warmUp, type ModelStatus } from "@sidebar/ai";
-import { MEMBERS_US, timed } from "@sidebar/core";
+import { MEMBERS_US, sentSummary, timed, type LedgerRow } from "@sidebar/core";
 import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, searchRelated, startFirebase } from "../firebase";
 import { BillCard, LookupErrorCard } from "./BillCard";
+import { StateCard } from "./StateCard";
 import { runPipeline, type Page, type PipelineResult } from "./pipeline";
 import { findRelated, type RelatedResult } from "./related";
 import { RelatedBills } from "./RelatedBills";
@@ -14,7 +15,7 @@ import { readActivePage } from "./readPage";
 type View =
   | { kind: "idle" }
   | { kind: "reading" }
-  | { kind: "done"; page: Page; result: PipelineResult; related: RelatedResult | "searching" | null; sent: string[]; saved: Set<string> }
+  | { kind: "done"; page: Page; result: PipelineResult; related: RelatedResult | "searching" | null; rows: LedgerRow[]; saved: Set<string> }
   | { kind: "failed"; message: string };
 
 // No bill card at all (no number, or none matched): look for related bills instead.
@@ -87,7 +88,7 @@ export function App() {
       const result = await timed("pipeline", () => runPipeline(page, { checkCandidates, checkTitleFits, lookupBill, online: navigator.onLine, now: new Date() }));
       // Stories with no bill number: the related search waits for the reader's click (NoNumberPrompt).
       const related = null;
-      const sent = (await ledger.list()).filter((r) => r.at >= since && r.where !== "on-device").map((r) => r.sent);
+      const rows = (await ledger.list()).filter((r) => r.at >= since);
       const hasCards = navigator.onLine && result.state === "results" && result.cards.some((c) => c.kind === "card");
       let saved = new Set<string>();
       if (hasCards) {
@@ -98,7 +99,7 @@ export function App() {
         }
       }
       currentPage.current = page;
-      setView({ kind: "done", page, result, related, sent, saved });
+      setView({ kind: "done", page, result, related, rows, saved });
     } catch (error) {
       if (error instanceof OnDeviceUnavailableError) {
         setStatus(error.status);
@@ -128,8 +129,8 @@ export function App() {
       console.error("Finding related bills failed", error);
       related = { state: "error" };
     }
-    const more = (await ledger.list()).filter((r) => r.at >= since && r.where !== "on-device").map((r) => r.sent);
-    setView((v) => (v.kind === "done" && v.page === page ? { ...v, related, sent: [...v.sent, ...more] } : v));
+    const more = (await ledger.list()).filter((r) => r.at >= since);
+    setView((v) => (v.kind === "done" && v.page === page ? { ...v, related, rows: [...v.rows, ...more] } : v));
   };
 
   const modelReady = status === "available";
@@ -138,7 +139,7 @@ export function App() {
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-[#101828]">
       <header className="flex items-center justify-between gap-2 border-b border-[#E4E7EC] bg-white px-5 py-4">
         <div className="flex items-center gap-3">
-          <h1 className="font-semibold text-lg">Sidebar</h1>
+          <h1 className="font-display text-[18px] font-semibold">Sidebar</h1>
           <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("docket.html") })} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">
             Open my docket
           </button>
@@ -178,17 +179,7 @@ export function App() {
           <Button className="min-h-11" onPress={() => void read()}>Read this article</Button>
         )}
 
-        {view.kind === "reading" && (
-          <div className="flex flex-col gap-3" aria-busy="true">
-            <p className="text-sm text-[#344054]">Reading this article on your device…</p>
-            <div className="flex flex-col gap-3 rounded-xl border border-[#E4E7EC] bg-white p-4">
-              <Skeleton className="h-5 w-2/5 rounded-md" />
-              <Skeleton className="h-3.5 w-3/4 rounded-md" />
-              <Skeleton className="h-3 w-full rounded-md" />
-              <Skeleton className="h-3 w-11/12 rounded-md" />
-            </div>
-          </div>
-        )}
+        {view.kind === "reading" && <Reading label="Reading this article on your device…" />}
 
         {view.kind === "failed" && <Message title="Sidebar could not read this page" body={view.message} />}
 
@@ -196,20 +187,57 @@ export function App() {
           <Results result={view.result} related={view.related} saved={view.saved} onRetry={() => void read(view.page)} onLookForRelated={() => void lookForRelated()} />
         )}
 
-        {view.kind === "done" && (
-          <p className="mt-auto border-t border-[#E4E7EC] pt-3 text-xs leading-relaxed text-[#475467]">
-            {view.sent.length === 0 ? "Nothing was sent from this page." : `Sent from this page: ${view.sent.join(" ")}`} Article text sent: none.{" "}
-            <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("ledger.html") })} className="text-[#1F4FD8] underline">
-              View privacy ledger
-            </button>
-          </p>
-        )}
+        {view.kind === "done" && <PanelFooter rows={view.rows} keywords={typeof view.related === "object" && view.related ? (view.related.state === "error" ? [] : view.related.keywords) : []} />}
       </main>
     </div>
   );
 }
 
-function Results({ result, related, saved, onRetry, onLookForRelated }: {
+// The skeleton card of States.dc.html: seven bars, hidden from assistive tech; the line above it is the announcement.
+const BARS = [
+  "h-5 w-2/5 rounded-md bg-[#E4E7EC]", "h-3.5 w-3/4 rounded-md bg-[#E4E7EC]", "h-1.5 w-full rounded-[3px] bg-[#E4E7EC]",
+  "h-3 w-full rounded-md bg-[#EEF0F3]", "h-3 w-[90%] rounded-md bg-[#EEF0F3]", "h-3 w-3/5 rounded-md bg-[#EEF0F3]", "h-11 w-full rounded-lg bg-[#E4E7EC]",
+];
+
+export function Reading({ label }: { label: string }) {
+  return (
+    <div className="flex flex-col gap-3" aria-busy="true">
+      <p className="text-[13px] text-[#344054]">{label}</p>
+      <div aria-hidden="true" className="flex flex-col gap-3 rounded-xl border border-[#E4E7EC] bg-white p-4">
+        {BARS.map((c) => <Skeleton key={c} data-skeleton-bar="" className={c} />)}
+      </div>
+    </div>
+  );
+}
+
+// What left the device from this page (code builds the sentence from the ledger), then the ledger link.
+export function PanelFooter({ rows, keywords }: { rows: readonly LedgerRow[]; keywords: readonly string[] }) {
+  return (
+    <p className="mt-auto border-t border-[#E4E7EC] pt-3 text-xs leading-normal text-[#475467]">
+      {sentSummary(rows, keywords)}{" "}
+      <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("ledger.html") })} className="text-[#1F4FD8] underline">
+        View privacy ledger
+      </button>
+    </p>
+  );
+}
+
+function OfflineCard({ found }: { found: string[] }) {
+  const [shown, setShown] = useState(false);
+  const n = found.length;
+  return (
+    <>
+      <StateCard
+        title="You are offline"
+        body={`Sidebar can still read this article on your device. It found ${n} bill${n === 1 ? "" : "s"}. Status lookups will run when you reconnect.`}
+        primary={{ label: "Show what was found", onPress: () => setShown(true) }}
+      />
+      {shown && (n === 0 ? <p className="text-sm text-[#344054]">No bill numbers were found.</p> : <ul className="flex flex-col gap-1 text-sm font-medium">{found.map((f) => <li key={f}>{f}</li>)}</ul>)}
+    </>
+  );
+}
+
+export function Results({ result, related, saved, onRetry, onLookForRelated }: {
   result: PipelineResult;
   related: RelatedResult | "searching" | null;
   saved: Set<string>;
@@ -217,49 +245,35 @@ function Results({ result, related, saved, onRetry, onLookForRelated }: {
   onLookForRelated: () => void;
 }) {
   if (related === null && needsRelated(result) && navigator.onLine) return <NoNumberPrompt onSearch={onLookForRelated} />;
-  if (related === "searching")
-    return (
-      <div className="flex flex-col gap-3" aria-busy="true">
-        <p className="text-sm text-[#344054]">Looking for related bills…</p>
-        <div className="flex flex-col gap-3 rounded-xl border border-[#E4E7EC] bg-white p-4">
-          <Skeleton className="h-5 w-2/5 rounded-md" />
-          <Skeleton className="h-3.5 w-3/4 rounded-md" />
-          <Skeleton className="h-3 w-full rounded-md" />
-        </div>
-      </div>
-    );
+  if (related === "searching") return <Reading label="Looking for related bills…" />;
   if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} />;
   if (related?.state === "none") {
-    const body = {
-      "not-searched": "Sidebar could not tell which legislature this story is about, so it searched nothing.",
-      "nothing-found": "The official records returned no bill on this story's subject.",
-      "none-matched": `Sidebar checked ${related.judged} official ${related.judged === 1 ? "bill" : "bills"} on your device. None clearly matched this story's subject.`,
-    }[related.reason];
-    return <Message title="No pending legislation found for this story" body={body} />;
+    const topic = related.keywords[0];
+    const body =
+      related.reason === "not-searched" || !topic || !related.jurisdiction
+        ? "Sidebar could not tell which legislature this story is about, so it searched nothing."
+        : `Sidebar found the topic "${topic}" but no bill in ${related.jurisdiction === "wi" ? "Wisconsin" : "Congress"} matches it yet.`;
+    return <StateCard title="No pending legislation found for this story" body={body} />;
   }
   if (related?.state === "error")
     return (
-      <Message title="Could not search the official records" body="This story does not cite a bill number, and the search for related bills did not finish. Your article was not sent anywhere.">
-        <button type="button" onClick={onLookForRelated} className="min-h-11 self-start rounded-lg border border-[#D0D5DD] px-4 text-sm font-semibold">Retry</button>
-      </Message>
-    );
-  if (result.state === "unreadable") return <Message title="Sidebar could not read this page" body="Select the text and try again." />;
-  if (result.state === "empty") return <Message title="No bill number found in this story" body="Sidebar read this article on your device and did not find a bill cited by number." />;
-  if (result.state === "offline")
-    return (
-      <Message
-        title="You are offline"
-        body={`Sidebar read this article on your device. It found ${result.found.length === 0 ? "no bill numbers" : result.found.join(", ")}. Status lookups will work when you reconnect.`}
+      <StateCard
+        title="Could not search the official records"
+        body="This story does not cite a bill number, and the search for related bills did not finish. Your article was not sent anywhere."
+        primary={{ label: "Retry", onPress: onLookForRelated }}
       />
     );
-  if (result.cards.length === 0) return <Message title="No bill number found in this story" body="Sidebar found possible bill numbers but could not match any to an official record, so none is shown." />;
+  if (result.state === "unreadable") return <StateCard title="Sidebar could not read this page" body="Select the text and try again." />;
+  if (result.state === "empty") return <StateCard title="No bill number found in this story" body="Sidebar read this article on your device and did not find a bill cited by number." />;
+  if (result.state === "offline") return <OfflineCard found={result.found} />;
+  if (result.cards.length === 0) return <StateCard title="No bill number found in this story" body="Sidebar found possible bill numbers but could not match any to an official record, so none is shown." />;
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[13px] font-semibold">{result.cards.length === 1 ? "1 bill found in this article" : `${result.cards.length} bills found in this article`}</p>
       {result.cards.map((card) =>
         card.kind === "card" ? (
           <BillCard key={card.record.billId} result={card} saved={saved.has(card.record.billId)} onSave={async () => saveBill(db, await ensureSignedIn(), card.record, ledger)} />
-        ) : <LookupErrorCard key={card.billId} label={card.label} onRetry={onRetry} />,
+        ) : <LookupErrorCard key={card.billId} billId={card.billId} label={card.label} onRetry={onRetry} />,
       )}
     </div>
   );

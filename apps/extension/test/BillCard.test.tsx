@@ -13,7 +13,7 @@ vi.mock("@sidebar/ai", () => ({
   TooLongError: class extends Error {},
 }));
 
-const { BillCard } = await import("../src/panel/BillCard");
+const { BillCard, LookupErrorCard } = await import("../src/panel/BillCard");
 
 const NOW = new Date("2026-11-28T12:00:00Z");
 // summaryText null: the card asks for no summary, so these tests cover only what code renders.
@@ -137,5 +137,28 @@ describe("BillCard", () => {
     const { container } = show(hr1());
     const filled = [...container.querySelectorAll("button")].filter((b) => !b.className.includes("underline") && !b.className.includes("border"));
     expect(filled.map((b) => b.textContent)).toEqual(["Save to docket"]);
+  });
+});
+
+describe("LookupErrorCard", () => {
+  it("names Congress.gov and links to the bill there", () => {
+    const onRetry = vi.fn();
+    render(<LookupErrorCard billId="us-119-hr-5408" label="H.R. 5408" onRetry={onRetry} />);
+    expect(screen.getByRole("heading", { name: "Could not reach the official record" })).toBeTruthy();
+    expect(screen.getByText("Sidebar found H.R. 5408 in this story, but Congress.gov did not respond. Your article was not sent anywhere.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Congress.gov" }).getAttribute("href")).toBe("https://www.congress.gov/bill/119th-congress/house-bill/5408");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("names Open States for a Wisconsin bill and links to the Legislature site", () => {
+    render(<LookupErrorCard billId="wi-2025-ab-180" label="AB 180" onRetry={() => {}} />);
+    expect(screen.getByText("Sidebar found AB 180 in this story, but Open States did not respond. Your article was not sent anywhere.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open the Wisconsin Legislature site" })).toBeTruthy();
+  });
+
+  it("has no link when the bill ID cannot be resolved to a site", () => {
+    render(<LookupErrorCard billId="nonsense" label="X 1" onRetry={() => {}} />);
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });

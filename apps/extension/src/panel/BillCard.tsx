@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Button, Card, Link } from "@heroui/react";
 import { cloudReason, getModelStatus, OnDeviceUnavailableError, summarizeOfficial, summarizeOfficialHybrid, TooLongError } from "@sidebar/ai";
-import { contextParagraph, longDate, referralCommittee, stageBar, stageLabel, whereLabel, type SummaryLanguage } from "@sidebar/core";
+import { contextParagraph, longDate, officialSite, referralCommittee, stageBar, stageLabel, whereLabel, type SummaryLanguage } from "@sidebar/core";
 import { Badge, chromeStorageConsent, decideSummary, useOptimisticSave } from "@sidebar/ui";
 import type { CardResult } from "./pipeline";
+import { StateCard } from "./StateCard";
 
 
 // Card summary: on the device when it can; in the cloud only if the reader chose "always" for public
@@ -123,18 +124,14 @@ export function BillCard({ result, saved, onSave }: { result: Extract<CardResult
   );
 }
 
-export function LookupErrorCard({ label, onRetry }: { label: string; onRetry: () => void }) {
+export function LookupErrorCard({ billId, label, onRetry }: { billId: string; label: string; onRetry: () => void }) {
+  const site = officialSite(billId);
   return (
-    <Card>
-      <Card.Header>
-        <Card.Title>{label}</Card.Title>
-        <Card.Description>Could not reach the official record. Your article was not sent anywhere.</Card.Description>
-      </Card.Header>
-      <Card.Footer>
-        <button type="button" onClick={onRetry} className="min-h-11 rounded-lg border border-[#D0D5DD] px-4 text-sm font-semibold">
-          Retry
-        </button>
-      </Card.Footer>
-    </Card>
+    <StateCard
+      title="Could not reach the official record"
+      body={`Sidebar found ${label} in this story, but ${site?.source ?? "the official record"} did not respond. Your article was not sent anywhere.`}
+      primary={{ label: "Retry", onPress: onRetry }}
+      secondary={site ? { label: `Open ${site.siteName}`, href: site.url } : undefined}
+    />
   );
 }

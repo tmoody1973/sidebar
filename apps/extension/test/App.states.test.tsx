@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { RelatedResult } from "../src/panel/related";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@sidebar/ai", () => ({
+  checkCandidates: vi.fn(), checkTitleFits: vi.fn(), findIssues: vi.fn(), getModelStatus: vi.fn(), judgeRelatedMany: vi.fn(),
+  prepareModel: vi.fn(), warmUp: vi.fn(), cloudReason: vi.fn(), summarizeOfficial: vi.fn(), summarizeOfficialHybrid: vi.fn(),
+  OnDeviceUnavailableError: class extends Error {},
+  TooLongError: class extends Error {},
+}));
+vi.mock("../src/firebase", () => ({
+  db: {}, ensureSignedIn: vi.fn(), ledger: { list: vi.fn(), append: vi.fn() }, lookupBill: vi.fn(),
+  openOnTheWeb: vi.fn(), searchRelated: vi.fn(), startFirebase: vi.fn(),
+}));
+
+const { Reading, Results, PanelFooter } = await import("../src/panel/App");
+
+const createTab = vi.fn();
+beforeEach(() => {
+  createTab.mockReset();
+  Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+  (globalThis as Record<string, unknown>).chrome = { tabs: { create: createTab }, runtime: { getURL: (p: string) => p } };
+});
+afterEach(cleanup);
+
+const none = (over: Partial<Extract<RelatedResult, { state: "none" }>> = {}): RelatedResult =>
+  ({ state: "none", reason: "none-matched", judged: 3, keywords: ["landlord tax credits", "rent"], jurisdiction: "wi", ...over });
+const show = (props: Partial<Parameters<typeof Results>[0]>) =>
+  render(<Results result={{ state: "empty" }} related={null} saved={new Set()} onRetry={() => {}} onLookForRelated={() => {}} {...props} />);
+
+describe("loading", () => {
+  it("shows the reading line and a skeleton card of seven bars", () => {
+    const { container } = render(<Reading label="Reading this article on your device…" />);
+    expect(screen.getByText("Reading this article on your device…")).toBeTruthy();
+    expect(container.querySelectorAll("[data-skeleton-bar]")).toHaveLength(7);
+  });
+});
+
+describe("offline", () => {
+  it("counts the bills found and reveals the numbers on request", () => {
+    show({ result: { state: "offline", found: ["H.R. 1234", "S. 55"] } });
+    expect(screen.getByRole("heading", { name: "You are offline" })).toBeTruthy();
+    expect(screen.getByText("Sidebar can still read this article on your device. It found 2 bills. Status lookups will run when you reconnect.")).toBeTruthy();
+    expect(screen.queryByText("H.R. 1234")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show what was found" }));
+    expect(screen.getByText("H.R. 1234")).toBeTruthy();
+    expect(screen.getByText("S. 55")).toBeTruthy();
+  });
+
+  it("uses the singular for one bill", () => {
+    show({ result: { state: "offline", found: ["H.R. 1234"] } });
+    expect(screen.getByText(/It found 1 bill\. Status/)).toBeTruthy();
+  });
+});
+
+describe("no bills found", () => {
+  it("names the first topic and Wisconsin", () => {
+    show({ related: none() });
+    expect(screen.getByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
+    expect(screen.getByText('Sidebar found the topic "landlord tax credits" but no bill in Wisconsin matches it yet.')).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("names Congress for a federal search, also when nothing was found", () => {
+    show({ related: none({ reason: "nothing-found", judged: 0, jurisdiction: "us", keywords: ["tariffs"] }) });
+    expect(screen.getByText('Sidebar found the topic "tariffs" but no bill in Congress matches it yet.')).toBeTruthy();
+  });
+
+  it("keeps the old body when nothing was searched", () => {
+    show({ related: none({ reason: "not-searched", judged: 0, jurisdiction: null }) });
+    expect(screen.getByText("Sidebar could not tell which legislature this story is about, so it searched nothing.")).toBeTruthy();
+  });
+});
+
+describe("related search failed", () => {
+  it("offers Retry", () => {
+    const onLookForRelated = vi.fn();
+    show({ related: { state: "error" }, onLookForRelated });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onLookForRelated).toHaveBeenCalledOnce();
+  });
+});
+
+describe("panel footer", () => {
+  it("says what was sent, then links to the ledger", () => {
+    render(<PanelFooter rows={[]} keywords={["landlord tax credits"]} />);
+    expect(screen.getByText(/Sent from this page: topic keywords only \(landlord tax credits\)\. Article text sent: none\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "View privacy ledger" }));
+    expect(createTab).toHaveBeenCalledWith({ url: "ledger.html" });
+  });
+
+  it("says nothing was sent when nothing was", () => {
+    render(<PanelFooter rows={[]} keywords={[]} />);
+    expect(screen.getByText(/Nothing has been sent\./)).toBeTruthy();
+  });
+});
