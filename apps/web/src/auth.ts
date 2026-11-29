@@ -52,12 +52,18 @@ export async function moveIntoGoogleAccount(deps: {
     return { ok: false, message: "Could not sign in with Google. Try again." };
   }
   if (!temp) return { ok: true, message: `${SIGNED_IN}The bills saved in this browser could not be read, so none were copied.` };
+  // If the Google docket cannot be read, copy everything anyway: the rules refuse to overwrite an existing entry.
   const have = await deps.listGoogle(uid).then((list) => new Set(list.map((e) => e.billId))).catch(() => null);
-  if (!have) return { ok: true, message: `${SIGNED_IN}The docket saved with your Google account could not be read, so none of the bills from this browser were copied.` };
-  const todo = temp.filter((e) => !have.has(e.billId));
+  const todo = have ? temp.filter((e) => !have.has(e.billId)) : temp;
   if (todo.length === 0) return { ok: true, message: `${SIGNED_IN}This is the docket saved with your Google account.` };
   const results = await Promise.allSettled(todo.map((e) => deps.copy(uid, e)));
   const copied = results.filter((r) => r.status === "fulfilled").length;
+  if (!have) {
+    return { ok: true, message: copied > 0
+      ? `${SIGNED_IN}The bills saved in this browser were added to your Google docket where they were missing.`
+      : `${SIGNED_IN}The docket saved with your Google account could not be read, so none of the bills from this browser were copied.` };
+  }
+  if (copied === 0) return { ok: true, message: `${SIGNED_IN}The ${plural(todo.length)} from this browser could not be copied.` };
   return {
     ok: true,
     message: copied === todo.length

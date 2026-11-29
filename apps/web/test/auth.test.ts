@@ -116,10 +116,30 @@ describe("moveIntoGoogleAccount", () => {
     expect(result).toEqual({ ok: true, message: `${PREFIX}The bills saved in this browser could not be read, so none were copied.` });
   });
 
-  it("copies nothing when the Google docket cannot be read (it cannot tell what is already there)", async () => {
+  it("when the Google docket cannot be read, still tries every bill", async () => {
     const { deps } = make({ listGoogle: vi.fn(async () => { throw new Error("offline"); }) });
     const result = await moveIntoGoogleAccount(deps);
-    expect(deps.copy).not.toHaveBeenCalled();
-    expect(result).toEqual({ ok: true, message: `${PREFIX}The docket saved with your Google account could not be read, so none of the bills from this browser were copied.` });
+    expect(deps.copy).toHaveBeenCalledTimes(3);
+    expect(result).toEqual({ ok: true, message: `${PREFIX}The bills saved in this browser were added to your Google docket where they were missing.` });
+  });
+
+  it("when the Google docket cannot be read and no copy works, says none were copied", async () => {
+    const { deps } = make({
+      listGoogle: vi.fn(async () => { throw new Error("offline"); }),
+      copy: vi.fn(async () => { throw new Error("denied"); }),
+    });
+    expect(await moveIntoGoogleAccount(deps)).toEqual({ ok: true, message: `${PREFIX}The docket saved with your Google account could not be read, so none of the bills from this browser were copied.` });
+  });
+
+  it("with nothing saved here and an unreadable Google docket, uses the normal message", async () => {
+    const { deps } = make({ listTemp: vi.fn(async () => []), listGoogle: vi.fn(async () => { throw new Error("offline"); }) });
+    expect(await moveIntoGoogleAccount(deps)).toEqual({ ok: true, message: `${PREFIX}This is the docket saved with your Google account.` });
+  });
+
+  it("says plainly when every copy failed", async () => {
+    const fail = vi.fn(async () => { throw new Error("denied"); });
+    expect(await moveIntoGoogleAccount(make({ copy: fail }).deps)).toEqual({ ok: true, message: `${PREFIX}The 3 saved bills from this browser could not be copied.` });
+    const one = make({ listTemp: vi.fn(async () => [e("us-119-hr-1")]), copy: fail });
+    expect(await moveIntoGoogleAccount(one.deps)).toEqual({ ok: true, message: `${PREFIX}The 1 saved bill from this browser could not be copied.` });
   });
 });
