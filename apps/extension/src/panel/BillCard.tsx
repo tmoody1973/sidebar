@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Card } from "@heroui/react";
 import { cloudReason, getModelStatus, OnDeviceUnavailableError, summarizeOfficial, summarizeOfficialHybrid, TooLongError } from "@sidebar/ai";
 import { contextParagraph, longDate, officialSite, referralCommittee, stageBar, stageLabel, whereLabel, type SummaryLanguage } from "@sidebar/core";
-import { Badge, chromeStorageConsent, decideSummary, useOptimisticSave } from "@sidebar/ui";
+import { Badge, chromeStorageAiMode, chromeStorageConsent, decideSummary, useOptimisticSave } from "@sidebar/ui";
 import type { CardResult } from "./pipeline";
 import { StateCard } from "./StateCard";
 
@@ -20,7 +20,7 @@ function useCardSummary(text: string | null, label: string, language: SummaryLan
     void (async () => {
       try {
         const reason = cloudReason({ textLength: text.length, modelStatus: await getModelStatus() });
-        const decision = decideSummary({ reason, consent: await chromeStorageConsent().get() });
+        const decision = decideSummary({ reason, consent: await chromeStorageConsent().get(), mode: await chromeStorageAiMode().get() });
         if (!live) return; // the card is gone: send nothing (and StrictMode's first mount sends nothing)
         if (decision === "device") {
           const r = await summarizeOfficial({ text, length: "card", language });

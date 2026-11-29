@@ -3,7 +3,7 @@ import { StrictMode, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import { cloudReason, getModelStatus, summarizeOfficial, summarizeOfficialHybrid } from "@sidebar/ai";
 import type { BillRecord } from "@sidebar/core";
-import { BillPage, chromeStorageConsent, markSeen, type CloudOption } from "@sidebar/ui";
+import { BillPage, chromeStorageAiMode, chromeStorageConsent, markSeen, type CloudOption } from "@sidebar/ui";
 import { db, ensureSignedIn, lookupBill, startFirebase } from "../firebase";
 
 const billId = new URLSearchParams(location.search).get("id") ?? "";
@@ -19,6 +19,7 @@ const cloud: CloudOption = {
     return summarizeOfficialHybrid(input);
   },
   consent: chromeStorageConsent(),
+  aiMode: chromeStorageAiMode(),
 };
 
 function Page() {

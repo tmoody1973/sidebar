@@ -1,3 +1,5 @@
+import type { AiMode } from "./aiMode";
+
 // The reader's choice about sending PUBLIC official summaries to the cloud (rule 3). Stored on this device only.
 export type CloudConsent = "ask" | "always" | "never";
 export type CloudReason = "too-long" | "no-model" | null;
@@ -25,7 +27,9 @@ export function chromeStorageConsent(): ConsentStore {
 }
 
 // device: the on-device path can do it. cloud: allowed without asking. ask: show the consent card. none: stay on the device.
-export function decideSummary(input: { reason: CloudReason; consent: CloudConsent }): "device" | "cloud" | "ask" | "none" {
+// device-only (the AI mode) beats consent: no cloud call and no consent card.
+export function decideSummary(input: { reason: CloudReason; consent: CloudConsent; mode: AiMode }): "device" | "cloud" | "ask" | "none" {
   if (input.reason === null) return "device";
+  if (input.mode === "device-only") return "none";
   return input.consent === "always" ? "cloud" : input.consent === "never" ? "none" : "ask";
 }

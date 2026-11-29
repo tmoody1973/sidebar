@@ -11,7 +11,12 @@ describe("decideSummary", () => {
     ["no-model", "ask", "ask"], ["no-model", "always", "cloud"], ["no-model", "never", "none"],
   ];
   it.each(cases)("reason %s with consent %s -> %s", (reason, consent, expected) => {
-    expect(decideSummary({ reason, consent })).toBe(expected);
+    expect(decideSummary({ reason, consent, mode: "device-first" })).toBe(expected);
+  });
+  it.each(["ask", "always", "never"] as const)("device-only never goes to the cloud or asks (consent %s)", (consent) => {
+    expect(decideSummary({ reason: "too-long", consent, mode: "device-only" })).toBe("none");
+    expect(decideSummary({ reason: "no-model", consent, mode: "device-only" })).toBe("none");
+    expect(decideSummary({ reason: null, consent, mode: "device-only" })).toBe("device");
   });
 });
 
