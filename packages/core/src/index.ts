@@ -15,3 +15,4 @@ export * from "./context";
 export * from "./language";
 export * from "./timing";
 export * from "./session";
+export * from "./stageBar";
