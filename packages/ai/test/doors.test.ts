@@ -236,16 +236,43 @@ describe("stories with no bill number (private door)", () => {
     expect(await ai.findIssues({ headline: "h", text: "t" })).toEqual({ topics: [], jurisdiction: "unclear", lawmakers: [] });
   });
 
-  it("judgeRelated votes on device and keeps only a majority answer", async () => {
-    respond(JSON.stringify({ answer: "same broad area only" }));
-    respond(JSON.stringify({ answer: "same broad area only" }));
-    expect(await ai.judgeRelated({ headline: "Foster bill on AI financial risks", text: "story", title: "Strengthening Oversight for the Financial Sector Act of 2026" })).toEqual({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } });
-    expect(String(generateContent.mock.calls[0]![0])).toContain("BILL TITLE: Strengthening Oversight for the Financial Sector Act of 2026");
+  it("judgeRelatedMany judges every bill in one question per ask, two asks when all agree", async () => {
+    respond(JSON.stringify({ bill1: "same policy", bill2: "different" }));
+    respond(JSON.stringify({ bill1: "same policy", bill2: "different" }));
+    expect(await ai.judgeRelatedMany({ headline: "Foster bill on AI financial risks", text: "story text", titles: ["AI Financial Risk Act", "Crypto ATM Fraud Act"] })).toEqual([
+      { judgment: "same policy", votes: { agree: 2, asked: 2 } },
+      { judgment: "different", votes: { agree: 2, asked: 2 } },
+    ]);
+    expect(generateContent).toHaveBeenCalledTimes(2);
+    const prompt = String(generateContent.mock.calls[0]![0]);
+    expect(prompt).toContain("BILL 1: AI Financial Risk Act\nBILL 2: Crypto ATM Fraud Act");
+    expect(prompt.split("story text").length).toBe(2); // the story appears once
     expect((await ledger.list())[0]).toMatchObject({ where: "on-device", door: "private" });
-    respond(JSON.stringify({ answer: "same policy" }));
-    respond(JSON.stringify({ answer: "different" }));
-    respond(JSON.stringify({ answer: "same broad area only" }));
-    expect(await ai.judgeRelated({ headline: "h", text: "t", title: "x" })).toEqual({ judgment: "different", votes: { agree: 1, asked: 3 } });
+  });
+
+  it("judgeRelatedMany asks a third time only about bills whose first two answers differ", async () => {
+    respond(JSON.stringify({ bill1: "same policy", bill2: "same policy" }));
+    respond(JSON.stringify({ bill1: "same policy", bill2: "different" }));
+    respond(JSON.stringify({ bill1: "same broad area only" }));
+    expect(await ai.judgeRelatedMany({ headline: "h", text: "t", titles: ["Settled Act", "Disputed Act"] })).toEqual([
+      { judgment: "same policy", votes: { agree: 2, asked: 2 } },
+      { judgment: "different", votes: { agree: 1, asked: 3 } }, // no majority: a miss, never a wrong card
+    ]);
+    const third = String(generateContent.mock.calls[2]![0]);
+    expect(third).toContain("BILL 1: Disputed Act");
+    expect(third).not.toContain("Settled Act");
+  });
+
+  it("judgeRelatedMany takes the majority of three, and a malformed answer counts for nothing", async () => {
+    respond(JSON.stringify({ bill1: "same broad area only" }));
+    respond("not json");
+    respond(JSON.stringify({ bill1: "same broad area only" }));
+    expect(await ai.judgeRelatedMany({ headline: "h", text: "t", titles: ["One Act"] })).toEqual([{ judgment: "same broad area only", votes: { agree: 2, asked: 3 } }]);
+  });
+
+  it("judgeRelatedMany sends nothing for an empty list", async () => {
+    expect(await ai.judgeRelatedMany({ headline: "h", text: "t", titles: [] })).toEqual([]);
+    expect(generateContent).not.toHaveBeenCalled();
   });
 });
 
