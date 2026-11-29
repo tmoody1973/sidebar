@@ -77,9 +77,13 @@ describe("private door", () => {
     expect(generateContent).not.toHaveBeenCalled();
   });
 
-  it("checkTitleFits settles every bill in two asks when both agree, showing the answers in rotated order", async () => {
-    respond(JSON.stringify({ item1: "fits", item2: "does not fit" }));
-    respond(JSON.stringify({ item1: "fits", item2: "does not fit" }));
+  it("checkTitleFits votes on each bill in its own questions, never two bills in one (C3 wrong card, 2026-11-29)", async () => {
+    // Asked together, the model answered "fits" for all three C3 bills, including a drug-pricing act for a
+    // petroleum-reserve story; asked alone, that pairing was "does not fit" 3 of 3.
+    respond(JSON.stringify({ fit: "fits" }));
+    respond(JSON.stringify({ fit: "fits" }));
+    respond(JSON.stringify({ fit: "does not fit" }));
+    respond(JSON.stringify({ fit: "does not fit" }));
     expect(
       await ai.checkTitleFits([
         { snippet: "border bill", officialTitle: "Secure the Border Act of 2023", officialSummary: "This bill funds border wall construction. ".repeat(30) },
@@ -89,41 +93,36 @@ describe("private door", () => {
       { fit: "fits", votes: { agree: 2, asked: 2 } },
       { fit: "does not fit", votes: { agree: 2, asked: 2 } },
     ]);
-    expect(generateContent).toHaveBeenCalledTimes(2);
-    expect((await ledger.list()).map((r) => r.task).reverse()).toEqual([
-      "Check the official titles fit (ask 1 of up to 3, answers rotated)",
-      "Check the official titles fit (ask 2 of up to 3, answers rotated)",
+    expect(generateContent).toHaveBeenCalledTimes(4);
+    expect((await ledger.list()).map((r) => r.task).reverse().slice(0, 2)).toEqual([
+      "Check the official title fits (ask 1 of up to 3, answers rotated)",
+      "Check the official title fits (ask 2 of up to 3, answers rotated)",
     ]);
-    const [first = "", second = ""] = generateContent.mock.calls.map((c) => String(c[0]));
-    expect(first).toContain("ITEM 1");
-    expect(first).toContain("OFFICIAL TITLE 1: Secure the Border Act of 2023");
-    expect(first).toContain("OFFICIAL TITLE 2: Lower Energy Costs Act");
-    expect(first.split("OFFICIAL SUMMARY (start)").length).toBe(2); // only item 1 has one
-    expect(first).toContain("fits / does not fit / unsure");
-    expect(second).toContain("does not fit / unsure / fits");
-    expect(first.length).toBeLessThan(2600); // the summary is cut to 600 characters
+    const prompts = generateContent.mock.calls.map((c) => String(c[0]));
+    expect(prompts[0]).toContain("OFFICIAL TITLE: Secure the Border Act of 2023");
+    expect(prompts[0]).toContain("OFFICIAL SUMMARY (start): This bill funds border wall construction.");
+    expect(prompts[0]).not.toContain("Lower Energy Costs Act");
+    expect(prompts[0]!.length).toBeLessThan(2000); // the summary is cut to 600 characters
+    expect(prompts[2]).toContain("OFFICIAL TITLE: Lower Energy Costs Act");
+    expect(prompts[2]).not.toContain("Secure the Border");
+    expect(prompts[2]).not.toContain("OFFICIAL SUMMARY");
+    expect(prompts[0]).toContain("fits / does not fit / unsure");
+    expect(prompts[1]).toContain("does not fit / unsure / fits");
   });
 
-  it("checkTitleFits asks a third time only about the unsettled bill; majority wins, none is unsure", async () => {
-    respond(JSON.stringify({ item1: "fits", item2: "fits", item3: "fits" }));
-    respond(JSON.stringify({ item1: "fits", item2: "does not fit", item3: "unsure" }));
-    respond(JSON.stringify({ item1: "unsure", item2: "fits" }));
-    expect(await ai.checkTitleFits([{ snippet: "a", officialTitle: "Settled Act" }, { snippet: "b", officialTitle: "Split Act" }, { snippet: "c", officialTitle: "Majority Act" }])).toEqual([
-      { fit: "fits", votes: { agree: 2, asked: 2 } },
-      { fit: "unsure", votes: { agree: 1, asked: 3 } },
-      { fit: "fits", votes: { agree: 2, asked: 3 } },
-    ]);
-    const third = String(generateContent.mock.calls[2]![0]);
-    expect(third).toContain("OFFICIAL TITLE 1: Split Act");
-    expect(third).toContain("OFFICIAL TITLE 2: Majority Act");
-    expect(third).not.toContain("Settled Act");
-  });
-
-  it("checkTitleFits counts a malformed answer for nothing", async () => {
-    respond(JSON.stringify({ item1: "fits" }));
-    respond("not json");
-    respond(JSON.stringify({ item1: "fits" }));
+  it("checkTitleFits asks a third time on a split and takes the majority", async () => {
+    respond(JSON.stringify({ fit: "fits" }));
+    respond(JSON.stringify({ fit: "unsure" }));
+    respond(JSON.stringify({ fit: "fits" }));
     expect(await ai.checkTitleFits([{ snippet: "x", officialTitle: "y" }])).toEqual([{ fit: "fits", votes: { agree: 2, asked: 3 } }]);
+    expect(generateContent).toHaveBeenCalledTimes(3);
+  });
+
+  it("checkTitleFits treats no majority, or a malformed answer, as unsure", async () => {
+    respond(JSON.stringify({ fit: "fits" }));
+    respond(JSON.stringify({ fit: "does not fit" }));
+    respond("not json");
+    expect(await ai.checkTitleFits([{ snippet: "x", officialTitle: "y" }])).toEqual([{ fit: "unsure", votes: { agree: 1, asked: 3 } }]);
   });
 
   it("checkTitleFits sends nothing for an empty list", async () => {
@@ -132,10 +131,10 @@ describe("private door", () => {
   });
 
   it("stops a vote when the on-device model goes away mid-vote", async () => {
-    respond(JSON.stringify({ item1: "fits" }));
+    respond(JSON.stringify({ fit: "fits" }));
     generateContent.mockImplementationOnce(async () => {
       setLanguageModel("downloadable");
-      return { response: { text: () => JSON.stringify({ item1: "fits" }), inferenceSource: "on_device" } };
+      return { response: { text: () => JSON.stringify({ fit: "fits" }), inferenceSource: "on_device" } };
     });
     await expect(ai.checkTitleFits([{ snippet: "x", officialTitle: "y" }])).resolves.toBeDefined();
     // The guard refuses before the SDK, so no answer is queued here (a queued answer would leak into the next test).

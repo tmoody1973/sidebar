@@ -31,7 +31,8 @@ export interface Page {
 }
 
 export interface PipelineDeps {
-  // All of a story's bills go in one on-device call per step: Chrome answers prompts one at a time (plan 2026-11-29).
+  // checkCandidates asks about every number in one on-device question. checkTitleFits takes the list but votes
+  // on each bill in its own questions (asked together, the model passed a wrong bill: C3, 2026-11-29).
   checkCandidates(input: { items: { raw: string; snippet: string }[]; dateline?: string; headline?: string }): Promise<CandidateCheck[]>;
   checkTitleFits(items: { snippet: string; officialTitle: string; officialSummary?: string | null }[]): Promise<{ fit: TitleFit; votes: Votes }[]>;
   lookupBill(billId: string): Promise<BillRecord>;

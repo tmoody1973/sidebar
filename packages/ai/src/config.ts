@@ -21,10 +21,9 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
     "'Wisconsin bill' for the Wisconsin Legislature, 'other state bill' for any other state, 'not a bill' if it is not legislation, " +
     "'unclear' if you cannot tell.",
   promptTitleFit:
-    // Decision rules tested in Chrome 2026-11-28 on single bills (right bill fits 6/6, wrong bill does not fit 9/9);
-    // asked for numbered items since 2026-11-29 (plan 2026-11-29-batch-bill-checks).
-    "A news article mentions bill numbers. For each ITEM, decide whether its OFFICIAL RECORD is the bill that item's SENTENCES describe. " +
-    "Judge each ITEM on its own. " +
+    // One bill per question (see checkTitleFits). Tested in Chrome 2026-11-28, 3 runs each: right bill fits 6/6
+    // (old wording 4/6), wrong bill does not fit 9/9.
+    "A news article mentions a bill number. Decide whether the OFFICIAL RECORD found for that number is the bill the SENTENCES describe. " +
     "Answer 'fits' if the record's subject matches what the sentences say the bill does or is about. " +
     "Answer 'does not fit' if the record is about a different subject. " +
     "Answer 'unsure' only if the sentences say nothing about the bill's subject.",
