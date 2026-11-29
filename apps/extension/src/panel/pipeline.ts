@@ -12,10 +12,12 @@ import {
   parsePublishDate,
   resolveDefault,
   stageFromRecord,
+  summaryLanguage,
   titleSharesKeyword,
   type BillRecord,
   type Candidate,
   type StageResult,
+  type SummaryLanguage,
   type Votes,
 } from "@sidebar/core";
 
@@ -36,7 +38,8 @@ export interface PipelineDeps {
 }
 
 export type CardResult =
-  | { kind: "card"; record: BillRecord; stage: StageResult; assumed: boolean; votes: Votes }
+  // quote: the article sentences that matched. Private text: shown in the panel, never sent or copied (rule 2).
+  | { kind: "card"; record: BillRecord; stage: StageResult; assumed: boolean; votes: Votes; quote: string; language: SummaryLanguage }
   | { kind: "lookup-error"; billId: string; label: string };
 
 export type PipelineResult =
@@ -120,7 +123,7 @@ export async function runPipeline(page: Page, deps: PipelineDeps): Promise<Pipel
     let result = await attempt(c, first, deps, page.title, false);
     if (result.kind === "no-fit" && assumed) result = await attempt(c, first - (c.jurisdiction === "us" ? 1 : 2), deps, page.title, true);
 
-    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed, votes: result.votes });
+    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed, votes: result.votes, quote: c.snippet, language: summaryLanguage(page.lang) });
     else if (result.kind === "error") cards.push({ kind: "lookup-error", billId: formatBillId({ jurisdiction: c.jurisdiction, congressOrSession: first, type: c.type, number: c.number }), label: displayNumber(c) });
     else dropped += 1;
   }

@@ -42,6 +42,13 @@ describe("runPipeline", () => {
     expect(ids).toEqual(["us-118-hr-2"]);
   });
 
+  it("passes the matched snippet and the article language to the card", async () => {
+    const result = await runPipeline({ ...spikeArticle, lang: "es" }, deps());
+    if (result.state !== "results" || result.cards[0]?.kind !== "card") throw new Error("expected a card");
+    expect(result.cards[0].quote).toContain("Republicans pushed H.R. 2 through the House");
+    expect(result.cards[0].language).toBe("es");
+  });
+
   it("uses the publish date for the default Congress", async () => {
     const d = deps();
     await runPipeline(spikeArticle, d);
