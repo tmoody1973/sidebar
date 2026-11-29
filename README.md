@@ -29,8 +29,10 @@ Every model call goes through the Firebase AI Logic client SDK (`firebase/ai`). 
 
 | File | Function | Inference mode | Input | Called from |
 | --- | --- | --- | --- | --- |
-| `packages/ai/src/private.ts` | `checkCandidate` | `ONLY_ON_DEVICE` | One or two article sentences around a bill-number match | `apps/extension/src/panel/pipeline.ts` |
-| `packages/ai/src/private.ts` | `checkTitleFit` | `ONLY_ON_DEVICE` | Those sentences plus the bill's official title | `apps/extension/src/panel/pipeline.ts` |
+| `packages/ai/src/private.ts` | `checkCandidate` | `ONLY_ON_DEVICE` | The headline and the sentences around a bill-number match (the one before, the match, the one after) | `apps/extension/src/panel/pipeline.ts` |
+| `packages/ai/src/private.ts` | `checkTitleFit` | `ONLY_ON_DEVICE`, rotated vote (2–3 asks) | Those sentences plus the bill's official titles and the start of its official summary | `apps/extension/src/panel/pipeline.ts` |
+| `packages/ai/src/private.ts` | `findIssues` | `ONLY_ON_DEVICE` | The headline and the first 6,000 characters of a story with no bill number | `apps/extension/src/panel/related.ts` |
+| `packages/ai/src/private.ts` | `judgeRelated` | `ONLY_ON_DEVICE`, rotated vote (2–3 asks) | The headline, the first 2,500 characters of the story, and one official bill title | `apps/extension/src/panel/related.ts` |
 | `packages/ai/src/public.ts` | `summarizeOfficial` | `ONLY_ON_DEVICE` | The public official bill summary | `apps/extension/src/panel/BillCard.tsx`, `packages/ui/src/bill/SummaryBlock.tsx` |
 | `packages/ai/src/index.ts` | `prepareModel` (`initializeDeviceModel`) | on-device download | none | Panel "Get the on-device model" button |
 
