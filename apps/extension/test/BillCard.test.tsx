@@ -85,6 +85,42 @@ describe("BillCard", () => {
     expect(await screen.findByText("Could not copy. Try again.")).toBeTruthy();
   });
 
+  it("draws the stage bar with its label", () => {
+    show(hr1());
+    expect(screen.getByRole("img", { name: "Stage 5 of 5: became law" })).toBeTruthy();
+  });
+
+  it("shows the cosponsor count, or Not listed", () => {
+    const record = hr1();
+    const { unmount } = show(record);
+    expect(screen.getByText("Cosponsors").nextElementSibling?.textContent).toBe(String(record.cosponsorCount));
+    unmount();
+    show({ ...record, cosponsorCount: null });
+    expect(screen.getByText("Cosponsors").nextElementSibling?.textContent).toBe("Not listed");
+  });
+
+  it("shows the sponsor's name only", () => {
+    const record = hr1();
+    show(record);
+    const cell = screen.getByText("Sponsor").nextElementSibling?.textContent;
+    expect(cell).toBe(record.sponsor?.name);
+    expect(cell).not.toMatch(/Democrat|Republican/);
+  });
+
+  it("shows exactly one source badge", () => {
+    const { unmount } = show(hr1());
+    expect(screen.getAllByText(/^(On-device|Cloud|Lookup)$/).map((e) => e.textContent)).toEqual(["Lookup"]);
+    unmount();
+  });
+
+  it("puts Save to docket and Details in one row, with Copy context and Official record present", () => {
+    show(hr1());
+    const save = screen.getByRole("button", { name: "Save to docket" });
+    expect(save.parentElement).toBe(screen.getByRole("button", { name: "Details" }).parentElement);
+    expect(screen.getByRole("button", { name: "Copy context" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Official record" })).toBeTruthy();
+  });
+
   it("keeps Save to docket as the only filled button", () => {
     const { container } = show(hr1());
     const filled = [...container.querySelectorAll("button")].filter((b) => !b.className.includes("underline") && !b.className.includes("border"));
