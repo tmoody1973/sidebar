@@ -27,3 +27,12 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 - **Now believe:** Plain code should do the pattern-matching and the model should judge short snippets, which led to decision 002.
 
 **In my words:**
+
+## 2026-11-28 — One answer from the on-device model is not a decision
+
+- **Expected:** Asking Gemini Nano once whether a bill matches a story would be enough, as long as the question was clear.
+- **Happened:** In real Chrome the same question on the same story gave different answers on different runs (Wisconsin AB 722 was found in 2 of 3 runs; one prompt wording got 4 of 6 right). Asked to rank related bills and explain why in one go, it picked a loosely related bill and wrote a reason the bill did not support.
+- **Now believe:** A decision that puts a bill in front of a reader should be asked more than once, with the answer order rotated, and disagreement should cost a card instead of creating one. The model should only choose; code should write anything the reader is told about the bill (decision 010).
+
+**In my words:**
+
