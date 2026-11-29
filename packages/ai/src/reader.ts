@@ -117,14 +117,15 @@ const NOT_A_BILL: CandidateCheck = { isBill: false, jurisdiction: "unclear" };
 // title only -> unsure 3/3; with the summary's start -> fits 3/3, wrong bill -> does not fit 3/3).
 const SUMMARY_CHARS = 600;
 
-// Numbered title-fit wording for fitsPerAsk "all", taken from commit a4c433a (reverted in a764879 for the
+// Numbered title-fit wording for fitsPerAsk "all", adapted from commit a4c433a (reverted in a764879 for the
 // on-device path, decision 014: the model let one bill's answer colour the others). Only the later cloud path
-// uses it; the on-device path keeps one bill per question.
+// uses it; the on-device path keeps one bill per question. Labels follow judgeRelatedMany's tested pattern:
+// "BILL k" in the prompt, answer field billk, and the closing line states the pairing.
 const PROMPT_TITLE_FIT_ALL =
-  "A news article mentions bill numbers. For each ITEM, decide whether its OFFICIAL RECORD is the bill that item's SENTENCES describe. " +
-  "Judge each ITEM on its own. " +
-  "Answer 'fits' if the record's subject matches what the sentences say the bill does or is about. " +
-  "Answer 'does not fit' if the record is about a different subject. " +
+  "A news article mentions bill numbers. For each BILL, decide whether its OFFICIAL TITLE (and OFFICIAL SUMMARY, when given) " +
+  "is the bill that BILL's SENTENCES describe. Judge each BILL on its own. " +
+  "Answer 'fits' if the official record's subject matches what the sentences say the bill does or is about. " +
+  "Answer 'does not fit' if the official record is about a different subject. " +
   "Answer 'unsure' only if the sentences say nothing about the bill's subject.";
 
 // ponytail: only the first 6,000 characters are read; stories state their subject early. Chunk if long reads miss topics.
@@ -148,6 +149,8 @@ function cleanLawmakers(raw: unknown): Lawmaker[] {
     .slice(0, 3)
     .map((name) => ({ name: name.trim() }));
 }
+
+const billKey = (k: number) => `bill${k + 1}`;
 
 export function makeReader(ask: Ask, opts: { fitsPerAsk: "one" | "all" }): Reader {
   async function checkCandidates(input: { items: { raw: string; snippet: string }[]; dateline?: string; headline?: string }): Promise<CandidateCheck[]> {
@@ -181,14 +184,17 @@ export function makeReader(ask: Ask, opts: { fitsPerAsk: "one" | "all" }): Reade
     return out;
   }
 
-  // "all": every open bill in each round's one question, as numbered items (block wording from a4c433a).
+  // "all": every open bill in each round's one question, numbered BILL 1, BILL 2, ... with answers bill1, bill2, ...
   async function checkTitleFitsAll(items: TitleFitItem[]): Promise<{ fit: TitleFit; votes: Votes }[]> {
     const block = (i: number, k: number) => {
       const it = items[i]!;
       const summary = it.officialSummary?.slice(0, SUMMARY_CHARS);
-      return `ITEM ${k + 1}\nSENTENCES ${k + 1}:\n${it.snippet}\nOFFICIAL TITLE ${k + 1}: ${it.officialTitle}${summary ? `\nOFFICIAL SUMMARY (start): ${summary}` : ""}`;
+      return `BILL ${k + 1}\nSENTENCES ${k + 1}:\n${it.snippet}\nOFFICIAL TITLE ${k + 1}: ${it.officialTitle}${summary ? `\nOFFICIAL SUMMARY ${k + 1} (start): ${summary}` : ""}`;
     };
-    const results = await voteMany(ask, FITS, items.length, (k) => `bill${k + 1}`, (open, order) => `${PROMPT_TITLE_FIT_ALL}\n\n${open.map(block).join("\n\n")}\n\nFor each ITEM, answer with one of: ${order.join(" / ")}`, "Check the official titles fit");
+    const pairing = (open: number[]) => open.map((_, k) => `${billKey(k)} is for BILL ${k + 1}`).join(", ");
+    const prompt = (open: number[], order: readonly TitleFit[]) =>
+      `${PROMPT_TITLE_FIT_ALL}\n\n${open.map(block).join("\n\n")}\n\nAnswer once per BILL: ${pairing(open)}.\nFor each BILL, answer with one of: ${order.join(" / ")}`;
+    const results = await voteMany(ask, FITS, items.length, billKey, prompt, "Check the official titles fit");
     return results.map((v) => ({ fit: v.label ?? "unsure", votes: v.votes }));
   }
 

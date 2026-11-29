@@ -128,14 +128,25 @@ describe("reader engine, fitsPerAsk 'all' (one question per round for every open
       { fit: "unsure", votes: { agree: 1, asked: 3 } }, // no majority
     ]);
     expect(sent).toHaveLength(3);
-    expect(sent[0]!.prompt).toContain("ITEM 1\nSENTENCES 1:\nborder bill\nOFFICIAL TITLE 1: Secure the Border Act\nOFFICIAL SUMMARY (start): Funds a wall.");
-    expect(sent[0]!.prompt).toContain("ITEM 3\nSENTENCES 3:\nreserve\nOFFICIAL TITLE 3: Petroleum Reserve Act");
-    expect(sent[0]!.prompt).toMatch(/For each ITEM, answer with one of: fits \/ does not fit \/ unsure$/);
-    expect(sent[1]!.prompt).toMatch(/answer with one of: does not fit \/ unsure \/ fits$/);
+    const intro =
+      "A news article mentions bill numbers. For each BILL, decide whether its OFFICIAL TITLE (and OFFICIAL SUMMARY, when given) " +
+      "is the bill that BILL's SENTENCES describe. Judge each BILL on its own. " +
+      "Answer 'fits' if the official record's subject matches what the sentences say the bill does or is about. " +
+      "Answer 'does not fit' if the official record is about a different subject. " +
+      "Answer 'unsure' only if the sentences say nothing about the bill's subject.";
+    const allThree =
+      "BILL 1\nSENTENCES 1:\nborder bill\nOFFICIAL TITLE 1: Secure the Border Act\nOFFICIAL SUMMARY 1 (start): Funds a wall.\n\n" +
+      "BILL 2\nSENTENCES 2:\ntips\nOFFICIAL TITLE 2: Lower Energy Costs Act\n\n" +
+      "BILL 3\nSENTENCES 3:\nreserve\nOFFICIAL TITLE 3: Petroleum Reserve Act\n\n" +
+      "Answer once per BILL: bill1 is for BILL 1, bill2 is for BILL 2, bill3 is for BILL 3.\n";
+    expect(sent.map((s) => s.prompt)).toEqual([
+      `${intro}\n\n${allThree}For each BILL, answer with one of: fits / does not fit / unsure`,
+      `${intro}\n\n${allThree}For each BILL, answer with one of: does not fit / unsure / fits`,
+      // Round three: only the unsettled third bill, renumbered as BILL 1.
+      `${intro}\n\nBILL 1\nSENTENCES 1:\nreserve\nOFFICIAL TITLE 1: Petroleum Reserve Act\n\n` +
+        "Answer once per BILL: bill1 is for BILL 1.\nFor each BILL, answer with one of: unsure / fits / does not fit",
+    ]);
     expect(Object.keys((sent[0]!.schema as { properties: object }).properties)).toEqual(["bill1", "bill2", "bill3"]);
-    // Round three: only the unsettled third bill, renumbered as item 1.
-    expect(sent[2]!.prompt).toContain("ITEM 1\nSENTENCES 1:\nreserve\nOFFICIAL TITLE 1: Petroleum Reserve Act");
-    expect(sent[2]!.prompt).not.toContain("Secure the Border");
     expect(Object.keys((sent[2]!.schema as { properties: object }).properties)).toEqual(["bill1"]);
     expect(sent.map((s) => s.task)).toEqual([1, 2, 3].map((n) => `Check the official titles fit (ask ${n} of up to 3, answers rotated)`));
   });
