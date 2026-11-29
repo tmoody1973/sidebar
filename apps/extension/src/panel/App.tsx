@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, ProgressBar, Skeleton } from "@heroui/react";
 import { checkCandidate, checkTitleFit, findIssues, getModelStatus, judgeRelated, OnDeviceUnavailableError, prepareModel, warmUp, type ModelStatus } from "@sidebar/ai";
 import { MEMBERS_US } from "@sidebar/core";
@@ -8,12 +8,13 @@ import { BillCard, LookupErrorCard } from "./BillCard";
 import { runPipeline, type Page, type PipelineResult } from "./pipeline";
 import { findRelated, type RelatedResult } from "./related";
 import { RelatedBills } from "./RelatedBills";
+import { NoNumberPrompt } from "./NoNumberPrompt";
 import { readActivePage } from "./readPage";
 
 type View =
   | { kind: "idle" }
   | { kind: "reading" }
-  | { kind: "done"; page: Page; result: PipelineResult; related: RelatedResult | null; sent: string[]; saved: Set<string> }
+  | { kind: "done"; page: Page; result: PipelineResult; related: RelatedResult | "searching" | null; sent: string[]; saved: Set<string> }
   | { kind: "failed"; message: string };
 
 // No bill card at all (no number, or none matched): look for related bills instead.
@@ -33,6 +34,9 @@ export function App() {
   const [status, setStatus] = useState<ModelStatus | "preparing" | "checking">("checking");
   const [progress, setProgress] = useState(0);
   const [view, setView] = useState<View>({ kind: "idle" });
+  // The page the panel currently shows. A related search for any other page is refused: a click that lands
+  // just as a new Read starts must not send the previous story's search words.
+  const currentPage = useRef<Page | null>(null);
 
   const refreshStatus = useCallback(async () => {
     const next = await getModelStatus();
@@ -74,22 +78,15 @@ export function App() {
 
   // Reads the open tab; Retry passes the same page back so a different tab is never read by mistake.
   const read = async (samePage?: Page) => {
+    currentPage.current = null;
     setView({ kind: "reading" });
     const since = Date.now();
     try {
       await startFirebase();
       const page = samePage ?? (await readActivePage());
       const result = await runPipeline(page, { checkCandidate, checkTitleFit, lookupBill, online: navigator.onLine, now: new Date() });
-      let related: RelatedResult | null = null;
-      if (navigator.onLine && needsRelated(result)) {
-        try {
-          related = await findRelated(page, { members: MEMBERS_US, findIssues, searchRelated, judgeRelated });
-        } catch (error) {
-          if (error instanceof OnDeviceUnavailableError) throw error;
-          console.error("Finding related bills failed", error);
-          related = { state: "error" };
-        }
-      }
+      // Stories with no bill number: the related search waits for the reader's click (NoNumberPrompt).
+      const related = null;
       const sent = (await ledger.list()).filter((r) => r.at >= since && r.where !== "on-device").map((r) => r.sent);
       const hasCards = navigator.onLine && result.state === "results" && result.cards.some((c) => c.kind === "card");
       let saved = new Set<string>();
@@ -100,6 +97,7 @@ export function App() {
           console.error("Could not check saved bills", error); // the cards still show; Save may say "Could not save"
         }
       }
+      currentPage.current = page;
       setView({ kind: "done", page, result, related, sent, saved });
     } catch (error) {
       if (error instanceof OnDeviceUnavailableError) {
@@ -110,6 +108,28 @@ export function App() {
         setView({ kind: "failed", message: "Sidebar could not read this page. Select the text and try again." });
       }
     }
+  };
+
+  // Runs only when the reader presses "Look for related bills": this is the first time anything about the story leaves the device.
+  const lookForRelated = async () => {
+    if (view.kind !== "done" || currentPage.current !== view.page) return;
+    const { page } = view;
+    const since = Date.now();
+    setView({ ...view, related: "searching" });
+    let related: RelatedResult;
+    try {
+      related = await findRelated(page, { members: MEMBERS_US, findIssues, searchRelated, judgeRelated });
+    } catch (error) {
+      if (error instanceof OnDeviceUnavailableError) {
+        setStatus(error.status);
+        setView({ kind: "idle" });
+        return;
+      }
+      console.error("Finding related bills failed", error);
+      related = { state: "error" };
+    }
+    const more = (await ledger.list()).filter((r) => r.at >= since && r.where !== "on-device").map((r) => r.sent);
+    setView((v) => (v.kind === "done" && v.page === page ? { ...v, related, sent: [...v.sent, ...more] } : v));
   };
 
   const modelReady = status === "available";
@@ -172,7 +192,9 @@ export function App() {
 
         {view.kind === "failed" && <Message title="Sidebar could not read this page" body={view.message} />}
 
-        {view.kind === "done" && <Results result={view.result} related={view.related} saved={view.saved} onRetry={() => void read(view.page)} />}
+        {view.kind === "done" && (
+          <Results result={view.result} related={view.related} saved={view.saved} onRetry={() => void read(view.page)} onLookForRelated={() => void lookForRelated()} />
+        )}
 
         {view.kind === "done" && (
           <p className="mt-auto border-t border-[#E4E7EC] pt-3 text-xs leading-relaxed text-[#475467]">
@@ -187,7 +209,25 @@ export function App() {
   );
 }
 
-function Results({ result, related, saved, onRetry }: { result: PipelineResult; related: RelatedResult | null; saved: Set<string>; onRetry: () => void }) {
+function Results({ result, related, saved, onRetry, onLookForRelated }: {
+  result: PipelineResult;
+  related: RelatedResult | "searching" | null;
+  saved: Set<string>;
+  onRetry: () => void;
+  onLookForRelated: () => void;
+}) {
+  if (related === null && needsRelated(result) && navigator.onLine) return <NoNumberPrompt onSearch={onLookForRelated} />;
+  if (related === "searching")
+    return (
+      <div className="flex flex-col gap-3" aria-busy="true">
+        <p className="text-sm text-[#344054]">Looking for related bills…</p>
+        <div className="flex flex-col gap-3 rounded-xl border border-[#E4E7EC] bg-white p-4">
+          <Skeleton className="h-5 w-2/5 rounded-md" />
+          <Skeleton className="h-3.5 w-3/4 rounded-md" />
+          <Skeleton className="h-3 w-full rounded-md" />
+        </div>
+      </div>
+    );
   if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} />;
   if (related?.state === "none") {
     const body = {
@@ -200,7 +240,7 @@ function Results({ result, related, saved, onRetry }: { result: PipelineResult; 
   if (related?.state === "error")
     return (
       <Message title="Could not search the official records" body="This story does not cite a bill number, and the search for related bills did not finish. Your article was not sent anywhere.">
-        <button type="button" onClick={onRetry} className="min-h-11 self-start rounded-lg border border-[#D0D5DD] px-4 text-sm font-semibold">Retry</button>
+        <button type="button" onClick={onLookForRelated} className="min-h-11 self-start rounded-lg border border-[#D0D5DD] px-4 text-sm font-semibold">Retry</button>
       </Message>
     );
   if (result.state === "unreadable") return <Message title="Sidebar could not read this page" body="Select the text and try again." />;
