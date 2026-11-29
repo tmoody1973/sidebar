@@ -118,6 +118,14 @@ describe("public door", () => {
     expect(row).toMatchObject({ where: "on-device", door: "public" });
   });
 
+  it("gives each summary its own model, so two cards summarizing at once cannot destroy each other's session", async () => {
+    respond("One.");
+    respond("Two.");
+    const before = getGenerativeModel.mock.calls.length;
+    await Promise.all([ai.summarizeOfficial({ text: "a", length: "card" }), ai.summarizeOfficial({ text: "b", length: "card" })]);
+    expect(getGenerativeModel.mock.calls.length - before).toBe(2);
+  });
+
   it("throws TooLongError above the cutoff without calling the SDK", async () => {
     await expect(ai.summarizeOfficial({ text: "x".repeat(24_001), length: "page" })).rejects.toBeInstanceOf(ai.TooLongError);
     expect(generateContent).not.toHaveBeenCalled();
@@ -127,6 +135,37 @@ describe("public door", () => {
     setLanguageModel(undefined);
     await expect(ai.summarizeOfficial({ text: "short", length: "card" })).rejects.toBeInstanceOf(ai.OnDeviceUnavailableError);
     expect(generateContent).not.toHaveBeenCalled();
+  });
+
+  it("hybrid: under the cutoff uses PREFER_ON_DEVICE with the cloud model from config, and reports the device", async () => {
+    respond("Caps insulin costs.", "on_device");
+    expect(await ai.summarizeOfficialHybrid({ text: "Short official summary.", length: "card", label: "H.R. 5" })).toEqual({ text: "Caps insulin costs.", where: "on-device" });
+    const opts = (getGenerativeModel.mock.calls.at(-1) as unknown as [unknown, { mode: string; inCloudParams: { model: string } }])[1];
+    expect(opts.mode).toBe("prefer_on_device");
+    expect(opts.inCloudParams.model).toBe("gemini-3.5-flash-lite");
+    expect((await ledger.list())[0]).toMatchObject({ where: "on-device", door: "public", sent: "Nothing" });
+  });
+
+  it("hybrid: over the cutoff uses ONLY_IN_CLOUD and logs exactly what was sent", async () => {
+    respond("Cuts taxes and changes Medicaid.", "in_cloud");
+    expect(await ai.summarizeOfficialHybrid({ text: "x".repeat(168_690), length: "card", label: "H.R. 1" })).toEqual({ text: "Cuts taxes and changes Medicaid.", where: "cloud" });
+    expect((getGenerativeModel.mock.calls.at(-1) as unknown as [unknown, { mode: string }])[1].mode).toBe("only_in_cloud");
+    expect((await ledger.list())[0]).toMatchObject({ where: "cloud", door: "public", sent: "Public official summary of H.R. 1 (168690 characters)" });
+  });
+
+  it("hybrid: the badge follows the SDK's report, and cloud input is capped at 200,000 characters", async () => {
+    respond("Summary.", "in_cloud");
+    expect((await ai.summarizeOfficialHybrid({ text: "short", length: "page", label: "S. 2" })).where).toBe("cloud");
+    respond("Summary.", "in_cloud");
+    await ai.summarizeOfficialHybrid({ text: "y".repeat(250_000), length: "page", label: "S. 3" });
+    expect(String(generateContent.mock.calls.at(-1)![0])).not.toContain("y".repeat(200_001));
+  });
+
+  it("cloudReason says when the device path cannot do it", () => {
+    expect(ai.cloudReason({ textLength: 30_000, modelStatus: "available" })).toBe("too-long");
+    expect(ai.cloudReason({ textLength: 500, modelStatus: "unavailable" })).toBe("no-model");
+    expect(ai.cloudReason({ textLength: 500, modelStatus: "downloadable" })).toBe("no-model");
+    expect(ai.cloudReason({ textLength: 500, modelStatus: "available" })).toBeNull();
   });
 });
 
