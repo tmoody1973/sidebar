@@ -17,3 +17,4 @@ export * from "./timing";
 export * from "./session";
 export * from "./stageBar";
 export * from "./sentSummary";
+export * from "./officialSite";
