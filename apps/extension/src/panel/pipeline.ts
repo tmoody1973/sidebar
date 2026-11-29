@@ -81,14 +81,14 @@ function fitInput(c: Candidate, record: BillRecord) {
   return { snippet: c.snippet, officialTitle, officialSummary: record.summaryText?.slice(0, 600) ?? null };
 }
 
-// One title-fit vote for every record found. strict: the older-session retry. The model can call a
-// same-numbered bill a fit with no evidence (B3: a 2023 truancy bill for a 2026 FoodShare story), so that
-// path also needs a shared topic word.
-async function voteFits(rows: { c: Candidate; looked: Looked }[], deps: PipelineDeps, headline: string, strict: boolean): Promise<Attempt[]> {
-  const found = rows.flatMap((r, i) => (r.looked.kind === "record" ? [{ i, c: r.c, record: r.looked.record }] : []));
+// Title-fit votes for every record found. strict: a session that is a guess (the older-session retry, or a
+// stated session that differs from the story's date). The model can call a same-numbered bill a fit with no
+// evidence (B3: a 2023 truancy bill for a 2026 FoodShare story), so a guess also needs a shared topic word.
+async function voteFits(rows: { c: Candidate; looked: Looked; strict: boolean }[], deps: PipelineDeps, headline: string): Promise<Attempt[]> {
+  const found = rows.flatMap((r, i) => (r.looked.kind === "record" ? [{ i, c: r.c, record: r.looked.record, strict: r.strict }] : []));
   const fits = found.length > 0 ? await deps.checkTitleFits(found.map((f) => fitInput(f.c, f.record))) : [];
   const out: Attempt[] = rows.map((r) => (r.looked.kind === "error" ? { kind: "error" } : { kind: "no-fit" }));
-  found.forEach(({ i, c, record }, k) => {
+  found.forEach(({ i, c, record, strict }, k) => {
     const { fit, votes } = fits[k]!;
     if (fit !== "fits") return;
     const recordText = [record.title, ...(record.otherTitles ?? []), record.summaryText?.slice(0, 600) ?? ""].join(" ");
@@ -133,27 +133,41 @@ export async function runPipeline(page: Page, deps: PipelineDeps): Promise<Pipel
 
   if (!deps.online) return { state: "offline", found: confirmed.map(({ c }) => displayNumber(c)) };
 
-  const plan = confirmed.map(({ c, stated }) => ({ c, assumed: stated === null, first: stated ?? (c.jurisdiction === "us" ? defaults.congress : defaults.wiSession) }));
-  // Lookups one at a time: they are fast (~0.1 s cached) and keep bursts to Open States small.
-  const firstLooks: { c: Candidate; looked: Looked }[] = [];
-  for (const p of plan) firstLooks.push({ c: p.c, looked: await lookUp(p.c, p.first, deps) });
-  const results = await voteFits(firstLooks, deps, page.title, false);
+  // Sessions to try for each bill, in order. assumed: the session came from the story's date, not its sentences.
+  type Try = { session: number; strict: boolean; assumed: boolean };
+  const plan = confirmed.map(({ c, stated }) => {
+    const byDate = c.jurisdiction === "us" ? defaults.congress : defaults.wiSession;
+    const previous = byDate - (c.jurisdiction === "us" ? 1 : 2);
+    const tries: Try[] =
+      stated === null
+        ? [{ session: byDate, strict: false, assumed: true }, { session: previous, strict: true, assumed: true }]
+        : stated === byDate
+          ? [{ session: stated, strict: false, assumed: false }]
+          : // The stated number may belong to a neighbouring bill: a guess, then the story's date.
+            [{ session: stated, strict: true, assumed: false }, { session: byDate, strict: false, assumed: true }];
+    return { c, tries };
+  });
 
-  const retry = plan.flatMap((p, i) => (results[i]!.kind === "no-fit" && p.assumed ? [i] : []));
-  if (retry.length > 0) {
-    const retryLooks: { c: Candidate; looked: Looked }[] = [];
-    for (const i of retry) retryLooks.push({ c: plan[i]!.c, looked: await lookUp(plan[i]!.c, plan[i]!.first - (plan[i]!.c.jurisdiction === "us" ? 1 : 2), deps) });
-    const retried = await voteFits(retryLooks, deps, page.title, true);
-    retry.forEach((i, k) => {
-      results[i] = retried[k]!;
+  const results: Attempt[] = [];
+  const used: Try[] = [];
+  for (let k = 0; k < 2; k++) {
+    const open = plan.flatMap((p, i) => (p.tries[k] && (k === 0 || results[i]!.kind === "no-fit") ? [i] : []));
+    if (open.length === 0) break;
+    // Lookups one at a time: they are fast (~0.1 s cached) and keep bursts to Open States small.
+    const rows: { c: Candidate; looked: Looked; strict: boolean }[] = [];
+    for (const i of open) rows.push({ c: plan[i]!.c, looked: await lookUp(plan[i]!.c, plan[i]!.tries[k]!.session, deps), strict: plan[i]!.tries[k]!.strict });
+    const voted = await voteFits(rows, deps, page.title);
+    open.forEach((i, j) => {
+      results[i] = voted[j]!;
+      used[i] = plan[i]!.tries[k]!;
     });
   }
 
   const cards: CardResult[] = [];
-  plan.forEach(({ c, assumed, first }, i) => {
+  plan.forEach(({ c, tries }, i) => {
     const result = results[i]!;
-    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed, votes: result.votes, quote: storyQuote(c.quoteSnippet, c.raw), language: summaryLanguage(page.lang) });
-    else if (result.kind === "error") cards.push({ kind: "lookup-error", billId: formatBillId({ jurisdiction: c.jurisdiction, congressOrSession: first, type: c.type, number: c.number }), label: displayNumber(c) });
+    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed: used[i]!.assumed, votes: result.votes, quote: storyQuote(c.quoteSnippet, c.raw), language: summaryLanguage(page.lang) });
+    else if (result.kind === "error") cards.push({ kind: "lookup-error", billId: formatBillId({ jurisdiction: c.jurisdiction, congressOrSession: tries[0]!.session, type: c.type, number: c.number }), label: displayNumber(c) });
     else dropped += 1;
   });
   return { state: "results", cards, dropped };

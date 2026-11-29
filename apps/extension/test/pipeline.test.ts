@@ -134,11 +134,33 @@ describe("runPipeline: review fixes", () => {
     expect(vi.mocked(d.lookupBill).mock.calls[0]?.[0]).toBe("us-119-hr-2");
   });
 
-  it("uses a Congress written in the sentences, without the date fallback", async () => {
+  it("uses a Congress written in the sentences, without the date fallback, and does not call it a date match", async () => {
     const d = deps();
-    const text = pad("In the 118th Congress, Republicans pushed H.R. 2 through the House.");
-    await runPipeline({ title: "x", text, published: "2026-01-01" }, d);
+    const text = pad("In the 118th Congress, Republicans pushed H.R. 2, a border bill, through the House.");
+    const result = await runPipeline({ title: "House GOP border bill", text, published: "2026-01-01" }, d);
     expect(vi.mocked(d.lookupBill).mock.calls.map((c) => c[0])).toEqual(["us-118-hr-2"]);
+    expect(result.state === "results" && result.cards[0]).toMatchObject({ kind: "card", assumed: false });
+  });
+
+  // Review finding 2026-11-29: a Congress stated in a neighbouring sentence can belong to a different bill.
+  const neighbour = pad("Rep. Smith introduced H.R. 2 on Tuesday to secure the border. A similar measure passed the House in the 118th Congress but died in the Senate.");
+
+  it("falls back to the story-date session when the stated one does not fit, and says it matched by date", async () => {
+    const lookupBill = vi.fn(async (id: string) => record(id === "us-118-hr-2" ? { billId: id, title: "Unrelated Ferry Act" } : { billId: id, congressOrSession: 119, title: "Secure the Border Act of 2025" }));
+    const checkTitleFit = vi.fn(async (i: { officialTitle: string }) => ({ fit: i.officialTitle.includes("Border") ? ("fits" as const) : ("does not fit" as const), votes: { agree: 2, asked: 2 } }));
+    const result = await runPipeline({ title: "Border bill returns", text: neighbour, published: "2026-01-01" }, deps({ lookupBill, checkTitleFit }));
+    expect(lookupBill.mock.calls.map((c) => c[0])).toEqual(["us-118-hr-2", "us-119-hr-2"]);
+    expect(result.state === "results" && result.cards).toMatchObject([{ kind: "card", record: { billId: "us-119-hr-2" }, assumed: true }]);
+  });
+
+  it("holds a stated session that differs from the story's date to the shared-topic gate, like any other guess", async () => {
+    // The model says "fits" with no evidence (B3); the wrong-Congress record shares no topic word with the story.
+    const lookupBill = vi.fn(async (id: string) => {
+      if (id === "us-118-hr-2") return record({ billId: id, title: "Unrelated Ferry Act" });
+      throw Object.assign(new Error("not found"), { code: "functions/not-found" });
+    });
+    const result = await runPipeline({ title: "Border bill returns", text: neighbour, published: "2026-01-01" }, deps({ lookupBill }));
+    expect(result).toMatchObject({ state: "results", cards: [], dropped: 1 });
   });
 
   it("does not drop a bill when the sentence only says 'the Act'", async () => {

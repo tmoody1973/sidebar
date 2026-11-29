@@ -19,6 +19,11 @@ describe("statedSession: a Congress or Wisconsin session written in the sentence
     ["2025-2026 Wisconsin Legislature Assembly Bill 180 An Act to create", 2025],
     ["In the 2023 legislative session, AB 50 failed.", 2023],
     ["the 2023–24 session", 2023],
+    // The Legislature's own citation form (review finding, 2026-11-29).
+    ["Lawmakers revived 2023 Assembly Bill 50 this week.", 2023],
+    ["2023 Wisconsin Act 12 began as 2023 Assembly Bill 245.", 2023],
+    ["The measure, 2021 SB 12, never got a hearing.", 2021],
+    ["2023 Senate Joint Resolution 4 passed.", 2023],
   ])("WI: %s -> %s", (snippet, n) => expect(statedSession(snippet, "wi")).toBe(n));
 
   it.each([
