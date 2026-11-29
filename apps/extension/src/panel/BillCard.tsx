@@ -133,12 +133,13 @@ export function BillCard({ result, saved, onSave, onSummarySettled }: {
   );
 }
 
-export function LookupErrorCard({ billId, label, onRetry }: { billId: string; label: string; onRetry: () => void }) {
+// articleSent: the article was read in the cloud with the reader's approval, so "not sent anywhere" would be false.
+export function LookupErrorCard({ billId, label, articleSent = false, onRetry }: { billId: string; label: string; articleSent?: boolean; onRetry: () => void }) {
   const site = officialSite(billId);
   return (
     <StateCard
       title="Could not reach the official record"
-      body={`Sidebar found ${label} in this story, but ${site?.source ?? "the official record"} did not respond. Your article was not sent anywhere.`}
+      body={`Sidebar found ${label} in this story, but ${site?.source ?? "the official record"} did not respond. ${articleSent ? "The privacy ledger shows what was sent." : "Your article was not sent anywhere."}`}
       primary={{ label: "Retry", onPress: onRetry }}
       secondary={site ? { label: `Open ${site.siteName}`, href: site.url } : undefined}
     />

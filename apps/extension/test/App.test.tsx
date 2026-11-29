@@ -305,6 +305,17 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
   let approvals: { id: string; step: string }[];
   // Throws inside the fake cloud reader to simulate a call failing part-way (after earlier calls wrote their rows).
   let failOn: string | null;
+  let finished: Set<string>;
+  let candidateInputs: { items: { raw: string; snippet: string }[]; headline?: string }[];
+  // The real door's allowances (packages/ai/src/consented.ts): anything else is refused.
+  const ALLOW: Record<string, Record<string, number>> = { read: { checkCandidates: 1, checkTitleFits: 2 }, related: { findIssues: 1, judgeRelatedMany: 1 } };
+  const OTHER_STORY = { title: "Senate takes up farm bill", text: pad("The Senate took up S. 5 on Friday after a short debate.") };
+  // Holds the next read (after Send) at its first step, so the loading line can be observed.
+  const holdRead = () => {
+    let release: () => void = () => {};
+    vi.mocked(fb.startFirebase).mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)));
+    return () => release();
+  };
 
   const setStored = async (values: Record<string, unknown>) => {
     await act(async () => {
@@ -318,6 +329,8 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     calls = [];
     approvals = [];
     failOn = null;
+    finished = new Set();
+    candidateInputs = [];
     (globalThis as Record<string, unknown>).chrome = {
       tabs: { create: vi.fn() },
       runtime: { getURL: (p: string) => p },
@@ -339,16 +352,23 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       approvals.push(approval);
       return approval;
     }) as never);
-    // A fake cloud Reader: each call records itself and writes the real-shaped ledger row the consented door writes.
-    vi.mocked(ai.cloudReader).mockImplementation(((approval: { id: string }) => {
+    vi.mocked(ai.finishCloudStep).mockImplementation(((approval: { id: string }) => void finished.add(approval.id)) as never);
+    // A fake cloud Reader that behaves like the real door: refused after finishCloudStep, past its step's allowance, or when
+    // the stored AI mode is On-device only. Each call records itself and writes the real-shaped ledger row the door writes.
+    const used = new Map<string, Record<string, number>>();
+    vi.mocked(ai.cloudReader).mockImplementation(((approval: { id: string; step: string }) => {
       const call = async (method: string) => {
         calls.push({ method, approval: approval.id });
+        const mine = used.get(approval.id) ?? {};
+        const n = (mine[method] ?? 0) + 1;
+        if (finished.has(approval.id) || n > (ALLOW[approval.step]?.[method] ?? 0)) throw new ai.CloudNotApprovedError();
+        used.set(approval.id, { ...mine, [method]: n });
         if (store.aiMode === "device-only") throw new ai.CloudNotApprovedError();
         await hoisted.ledger.append({ task: `Cloud ${method}`, where: "cloud", door: "private", group: approval.id, sent: "Part of the approved cloud step." });
         if (failOn === method) throw new Error("model error");
       };
       return {
-        checkCandidates: async ({ items }: { items: unknown[] }) => (await call("checkCandidates"), items.map(() => ({ isBill: true, jurisdiction: "US" }))),
+        checkCandidates: async (input: { items: { raw: string; snippet: string }[]; headline?: string }) => (candidateInputs.push(input), await call("checkCandidates"), input.items.map(() => ({ isBill: true, jurisdiction: "US" }))),
         checkTitleFits: async (items: unknown[]) => (await call("checkTitleFits"), items.map(() => ({ fit: "fits", votes: { agree: 2, asked: 2 } }))),
         findIssues: async () => (await call("findIssues"), { topics: ["rent increase notice"], jurisdiction: "Wisconsin", lawmakers: [] }),
         judgeRelatedMany: async ({ titles }: { titles: string[] }) => (await call("judgeRelatedMany"), titles.map(() => ({ judgment: "same policy", votes: { agree: 2, asked: 2 } }))),
@@ -360,16 +380,22 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
   async function openCloud(button = "Continue with cloud") {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: button }));
-    expect(consentCard()).toBeTruthy();
+    // The card opens once the open tab has been read (locally, nothing sent).
+    expect(await screen.findByRole("region", { name: READ_CONSENT })).toBeTruthy();
   }
   const send = () => fireEvent.click(screen.getByRole("button", { name: "Send article text" }));
+  // The real searchRelated's ledger row (firebase.ts), including who chose the words.
+  const searchWrites = () =>
+    vi.mocked(fb.searchRelated).mockImplementation(async (input: { keywords: string[]; memberIds: string[]; chosenBy?: "device" | "cloud" }) => {
+      await hoisted.ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, "Open States", input.chosenBy) });
+      return [];
+    });
 
   it("Continue with cloud → consent card (replacing the state card) → Send → cloud loading line → cards; footer says article text went to the cloud", async () => {
-    let release: () => void = () => {};
-    vi.mocked(readActivePage).mockImplementation(() => new Promise((resolve) => (release = () => resolve(BILL_STORY))));
     await openCloud();
     expect(screen.queryByRole("heading", { name: CANNOT_RUN })).toBeNull();
     expect(ai.approveCloudStep).not.toHaveBeenCalled();
+    const release = holdRead();
     send();
     expect(await screen.findByText(CLOUD_LOADING)).toBeTruthy();
     expect(screen.getByRole("status").textContent).toBe(CLOUD_LOADING);
@@ -385,6 +411,39 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     expect(ai.finishCloudStep).toHaveBeenCalledTimes(1);
     expect(ai.finishCloudStep).toHaveBeenCalledWith(approvals[0]);
     expect(screen.queryByRole("heading", { name: CANNOT_RUN })).toBeNull(); // one card at a time
+    expect(readActivePage).toHaveBeenCalledTimes(1);
+  });
+
+  it("A: the consent is bound to the article read when the card opened; switching tabs before Send still sends that article", async () => {
+    await openCloud();
+    expect(screen.getByText("Article: House passes budget bill")).toBeTruthy();
+    vi.mocked(readActivePage).mockResolvedValue(OTHER_STORY); // the reader switched tabs while the card was open
+    send();
+    expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+    expect(readActivePage).toHaveBeenCalledTimes(1);
+    expect(candidateInputs).toHaveLength(1);
+    expect(candidateInputs[0]!.headline).toBe(BILL_STORY.title);
+    expect(candidateInputs[0]!.items.map((i) => i.raw)).toEqual(["H.R. 1"]);
+    expect(JSON.stringify(candidateInputs)).not.toContain("S. 5");
+  });
+
+  it("A: a tab that cannot be read opens no card, mints nothing, and shows the unreadable-page state", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(readActivePage).mockRejectedValue(new Error("Cannot access a chrome-extension:// URL"));
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with cloud" }));
+    expect(await screen.findByRole("heading", { name: "Sidebar could not read this page" })).toBeTruthy();
+    expect(screen.getByText("Sidebar could not read this page. Select the text and try again.")).toBeTruthy();
+    expect(consentCard()).toBeNull();
+    expect(ai.approveCloudStep).not.toHaveBeenCalled();
+    expect(ai.cloudReader).not.toHaveBeenCalled();
+    expect(screen.queryByText(/The cloud read did not finish|privacy ledger shows what was sent/)).toBeNull();
+    expect(screen.getByRole("contentinfo").textContent).not.toContain("Sent from this page");
+    await expect(hoisted.ledger.mine()).resolves.toEqual([]);
+    // Not a dead end: the reader can open the article's tab and try the cloud again.
+    vi.mocked(readActivePage).mockResolvedValue(BILL_STORY);
+    fireEvent.click(screen.getByRole("button", { name: "Use cloud for this article" }));
+    expect(await screen.findByRole("region", { name: READ_CONSENT })).toBeTruthy();
   });
 
   it("Stay on-device sends nothing, mints no approval, and returns to the state card", async () => {
@@ -394,14 +453,15 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     expect(consentCard()).toBeNull();
     expect(ai.approveCloudStep).not.toHaveBeenCalled();
     expect(ai.cloudReader).not.toHaveBeenCalled();
-    expect(readActivePage).not.toHaveBeenCalled();
+    expect(readActivePage).toHaveBeenCalledTimes(1); // the local read when the card opened
+    await expect(hoisted.ledger.mine()).resolves.toEqual([]);
   });
 
   it("a saved cloudConsent 'always' (for public summaries) still shows the consent card", async () => {
     store = { cloudConsent: "always" };
     await openCloud();
     expect(ai.approveCloudStep).not.toHaveBeenCalled();
-    expect(readActivePage).not.toHaveBeenCalled();
+    expect(ai.cloudReader).not.toHaveBeenCalled();
   });
 
   it("On-device only: no cloud button anywhere", async () => {
@@ -412,20 +472,21 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     expect(screen.queryByRole("button", { name: "Use cloud for this article" })).toBeNull();
   });
 
-  it("cloudConsent 'never': no cloud button", async () => {
-    store = { cloudConsent: "never" };
+  it("cloudConsent 'never': no cloud button, checked after both settings have been read", async () => {
+    store = { aiMode: "device-first", cloudConsent: "never" };
+    const gets = vi.spyOn(chrome.storage.local, "get");
     render(<App />);
     expect(await screen.findByRole("heading", { name: CANNOT_RUN })).toBeTruthy();
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(gets.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(["aiMode", "cloudConsent"])));
+    await act(async () => {
+      await Promise.all(gets.mock.results.map((r) => r.value));
+    });
     expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
   });
 
   it("the related step asks again, under a new approval; Stay returns to the prompt; Send searches through the cloud reader", async () => {
     vi.mocked(readActivePage).mockResolvedValue(NO_NUMBER_STORY);
-    vi.mocked(fb.searchRelated).mockImplementation(async (input) => {
-      await hoisted.ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, "Open States") });
-      return [];
-    });
+    searchWrites();
     await openCloud();
     send();
     const look = await screen.findByRole("button", { name: "Look for related bills" });
@@ -448,6 +509,10 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     expect(calls).toEqual([{ method: "findIssues", approval: "approval-2" }]);
     expect(ai.findIssues).not.toHaveBeenCalled();
     expect(vi.mocked(ai.finishCloudStep).mock.calls).toEqual([[approvals[0]], [approvals[1]]]);
+    expect(ai.cloudReader).toHaveBeenLastCalledWith(approvals[1]);
+    // E: the cloud model chose the search words, and the ledger row says so.
+    const searchRow = (await hoisted.ledger.mine()).find((r) => r.task === "Search for related bills")!;
+    expect(searchRow.sent.startsWith("Search words chosen by the cloud model:")).toBe(true);
     expect(footer().textContent).toContain(`Sent from this page: topic keywords (rent increase notice). ${APPROVED}`);
     // After a cloud result whose results area has no filled button, the cloud button is the filled one.
     const again = screen.getByRole("button", { name: "Use cloud for this article" });
@@ -467,7 +532,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     expect(ai.finishCloudStep).toHaveBeenCalledWith(approvals[0]);
     expect(screen.queryByRole("heading", { name: CANNOT_RUN })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(consentCard()).toBeTruthy();
+    expect(await screen.findByRole("region", { name: READ_CONSENT })).toBeTruthy();
     const fresh = screen.getByRole("button", { name: "Send article text" });
     expect(fresh.hasAttribute("disabled")).toBe(false); // a new card, not the latched one
     failOn = null;
@@ -477,7 +542,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     expect(vi.mocked(ai.finishCloudStep).mock.calls).toEqual([[approvals[0]], [approvals[1]]]);
   });
 
-  it("offline at the moment of Send: the approval is finished at once, nothing is read or sent, and Retry opens the consent card", async () => {
+  it("offline at the moment of Send: the approval is finished at once, nothing is sent, and Retry opens the consent card", async () => {
     await openCloud();
     setOnLine(false);
     send();
@@ -486,21 +551,20 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     expect(ai.finishCloudStep).toHaveBeenCalledTimes(1);
     expect(ai.finishCloudStep).toHaveBeenCalledWith(approvals[0]);
     expect(ai.cloudReader).not.toHaveBeenCalled();
-    expect(readActivePage).not.toHaveBeenCalled();
+    expect(readActivePage).toHaveBeenCalledTimes(1); // only the local read when the card opened
     await expect(hoisted.ledger.mine()).resolves.toEqual([]);
     setOnLine(true);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(consentCard()).toBeTruthy();
+    expect(await screen.findByRole("region", { name: READ_CONSENT })).toBeTruthy();
   });
 
   it("the network going away during a cloud read: the error state, and its return does not start another cloud read", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     // Online at Send, offline by the time the pipeline starts: it would end "offline" with lookups promised on reconnect.
-    vi.mocked(readActivePage).mockImplementation(async () => {
-      setOnLine(false);
-      return BILL_STORY;
-    });
     await openCloud();
+    vi.mocked(fb.startFirebase).mockImplementationOnce(async () => {
+      setOnLine(false);
+    });
     send();
     expect(await screen.findByRole("heading", { name: "The cloud read did not finish" })).toBeTruthy();
     expect(screen.queryByText(/Status lookups will run when you reconnect/)).toBeNull();
@@ -523,12 +587,15 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     await openCloud();
     send();
     expect(await screen.findByRole("heading", { name: "Could not reach the official record" })).toBeTruthy();
+    // B: the cloud read sent the article's sentences, so the card must not say the article went nowhere.
+    expect(screen.getByText(/did not respond\. The privacy ledger shows what was sent\.$/)).toBeTruthy();
+    expect(screen.queryByText(/Your article was not sent anywhere/)).toBeNull();
     // The lookup-error card's Retry is the filled button, so the top cloud button is the secondary one.
     const top = screen.getByRole("button", { name: "Use cloud for this article" });
     expect(top.className).toContain("button--secondary");
     expect(top.className).toContain("border-[#D0D5DD]");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(consentCard()).toBeTruthy();
+    expect(await screen.findByRole("region", { name: READ_CONSENT })).toBeTruthy();
     expect(screen.queryByText(CLOUD_LOADING)).toBeNull();
     expect(ai.approveCloudStep).toHaveBeenCalledTimes(1);
     lookupWrites(async () => hr1());
@@ -544,11 +611,12 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     await openCloud();
     send();
     expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
-    let release: () => void = () => {};
-    vi.mocked(readActivePage).mockImplementation(() => new Promise((resolve) => (release = () => resolve(NO_NUMBER_STORY))));
+    vi.mocked(readActivePage).mockResolvedValue(NO_NUMBER_STORY);
     fireEvent.click(screen.getByRole("button", { name: "Use cloud for this article" }));
-    expect(consentCard()).toBeTruthy();
+    expect(await screen.findByRole("region", { name: READ_CONSENT })).toBeTruthy();
+    expect(screen.getByText(`Article: ${NO_NUMBER_STORY.title}`)).toBeTruthy(); // the tab open now
     expect(screen.queryByRole("heading", { name: "H.R. 1" })).toBeNull(); // the card replaces the results while it is open
+    const release = holdRead();
     send();
     expect(await screen.findByText(CLOUD_LOADING)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Use cloud for this article" })).toBeNull();
@@ -579,9 +647,9 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       expect(await screen.findByRole("button", { name: "Continue with cloud" })).toBeTruthy();
       fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
       fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
-      expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
       expect(await screen.findByText(/Sidebar is set to On-device only/)).toBeTruthy();
-      await vi.waitFor(() => expect(store.aiMode).toBe("device-only"));
+      expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
+      expect(store.aiMode).toBe("device-only");
       fireEvent.click(screen.getByRole("button", { name: "On-device first" }));
       expect(await screen.findByRole("button", { name: "Continue with cloud" })).toBeTruthy();
     });
@@ -592,7 +660,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       await openCloud();
       fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
       fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
-      expect(consentCard()).toBeNull();
+      await vi.waitFor(() => expect(consentCard()).toBeNull());
       expect(screen.queryByRole("button", { name: "Send article text" })).toBeNull();
       expect(ai.approveCloudStep).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "On-device first" }));
@@ -607,17 +675,20 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       expect(ai.approveCloudStep).not.toHaveBeenCalled();
     });
 
-    it("AI mode becoming On-device only while a cloud read runs: the cloud reader refuses and the error state shows", async () => {
+    it("AI mode becoming On-device only while a cloud read runs: the cloud reader refuses, nothing is written, and the panel returns to the no-model card", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
-      let release: () => void = () => {};
-      vi.mocked(readActivePage).mockImplementation(() => new Promise((resolve) => (release = () => resolve(BILL_STORY))));
       await openCloud();
+      const release = holdRead();
       send();
       await screen.findByText(CLOUD_LOADING);
       await setStored({ aiMode: "device-only" });
       await act(async () => release());
-      expect(await screen.findByRole("heading", { name: "The cloud read did not finish" })).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(); // no way back to the cloud from here
+      // The door refused; with no model and no cloud, the panel goes back to the no-model card (F: no dead end).
+      expect(await screen.findByText(/Sidebar is set to On-device only/)).toBeTruthy();
+      expect(screen.getByRole("heading", { name: CANNOT_RUN })).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "The cloud read did not finish" })).toBeNull();
+      expect(calls.map((c) => c.method)).toEqual(["checkCandidates"]);
+      expect(await hoisted.ledger.mine()).toEqual([]); // the refused call wrote nothing
       expect(ai.finishCloudStep).toHaveBeenCalledTimes(1);
     });
 
@@ -633,7 +704,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
         await vi.waitFor(() => expect(consentCard()).toBeNull());
         expect(await screen.findByRole("button", { name: "Read this article" })).toBeTruthy();
         expect(ai.approveCloudStep).not.toHaveBeenCalled();
-        expect(readActivePage).not.toHaveBeenCalled();
+        expect(ai.cloudReader).not.toHaveBeenCalled();
       } finally {
         vi.useRealTimers();
       }
@@ -660,6 +731,160 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("B: a related search that fails after a cloud read does not say the article went nowhere", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    lookupWrites(async () => {
+      throw Object.assign(new Error("no such bill"), { code: "functions/not-found" });
+    });
+    await openCloud();
+    send();
+    const look = await screen.findByRole("button", { name: "Look for related bills" }); // the number matched no record
+    expect(calls.map((c) => c.method)).toEqual(["checkCandidates"]); // the cloud read sent the sentences
+    fireEvent.click(look);
+    await screen.findByRole("region", { name: RELATED_CONSENT });
+    setOnLine(false);
+    send();
+    expect(await screen.findByRole("heading", { name: "Could not search the official records" })).toBeTruthy();
+    expect(screen.getByText("This story does not cite a bill number, and the search for related bills did not finish. The privacy ledger shows what was sent.")).toBeTruthy();
+    expect(screen.queryByText(/Your article was not sent anywhere/)).toBeNull();
+  });
+
+  describe("C: the ledger cannot be read after a cloud step: the footer makes no claim", () => {
+    const claims = () => screen.getByRole("contentinfo").textContent!;
+    beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
+
+    it("a cloud read that finished", async () => {
+      await openCloud();
+      vi.spyOn(hoisted.ledger, "mine").mockRejectedValue(new Error("storage unavailable"));
+      send();
+      expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+      expect(claims()).not.toContain("Nothing has been sent.");
+      expect(claims()).not.toContain("Sent from this page");
+      expect(within(screen.getByRole("contentinfo")).getByRole("button", { name: "View privacy ledger" })).toBeTruthy();
+    });
+
+    it("a cloud read that failed", async () => {
+      failOn = "checkCandidates";
+      await openCloud();
+      vi.spyOn(hoisted.ledger, "mine").mockRejectedValue(new Error("storage unavailable"));
+      send();
+      expect(await screen.findByRole("heading", { name: "The cloud read did not finish" })).toBeTruthy();
+      expect(claims()).not.toContain("Nothing has been sent.");
+      expect(claims()).not.toContain("Sent from this page");
+    });
+
+    it("a cloud related search", async () => {
+      vi.mocked(readActivePage).mockResolvedValue(NO_NUMBER_STORY);
+      searchWrites();
+      await openCloud();
+      send();
+      fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+      await screen.findByRole("region", { name: RELATED_CONSENT });
+      expect(claims()).toContain("Nothing has been sent."); // true so far: the read sent nothing
+      vi.spyOn(hoisted.ledger, "mine").mockRejectedValue(new Error("storage unavailable"));
+      send();
+      expect(await screen.findByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
+      expect(claims()).not.toContain("Nothing has been sent.");
+      expect(claims()).not.toContain("Sent from this page");
+    });
+  });
+
+  describe("F: no dead ends when the cloud is switched off and there is no model", () => {
+    const switchOff = async () => {
+      fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
+      await vi.waitFor(() => expect(screen.getByRole("button", { name: "On-device only" }).getAttribute("aria-pressed")).toBe("true"));
+    };
+
+    it("'The cloud read did not finish' goes back to the no-model card", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      failOn = "checkCandidates";
+      await openCloud();
+      send();
+      expect(await screen.findByRole("heading", { name: "The cloud read did not finish" })).toBeTruthy();
+      await switchOff();
+      expect(await screen.findByRole("heading", { name: CANNOT_RUN })).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "The cloud read did not finish" })).toBeNull();
+      expect(screen.getByText(/Sidebar is set to On-device only, so it will not use the cloud\./)).toBeTruthy();
+    });
+
+    it("a no-number result shows the plain card, without a 'Look for related bills' button that cannot work", async () => {
+      vi.mocked(readActivePage).mockResolvedValue(NO_NUMBER_STORY);
+      await openCloud();
+      send();
+      await screen.findByRole("button", { name: "Look for related bills" });
+      await switchOff();
+      await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Look for related bills" })).toBeNull());
+      expect(screen.getByRole("heading", { name: "No bill number found in this story" })).toBeTruthy();
+      expect(screen.getByText("Sidebar read this article on your device and did not find a bill cited by number.")).toBeTruthy();
+    });
+
+    it("a cloud result with cards stays on screen", async () => {
+      await openCloud();
+      send();
+      expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+      await switchOff();
+      await vi.waitFor(() => expect(store.aiMode).toBe("device-only"));
+      expect(screen.getByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Use cloud for this article" })).toBeNull();
+    });
+  });
+
+  describe("G: the settings card", () => {
+    it("a mode chosen before the first read of the store finishes is not overwritten by it", async () => {
+      let late: (v: Record<string, unknown>) => void = () => {};
+      const realGet = chrome.storage.local.get;
+      let first = true;
+      // No change events here: their reload would land after the stale read by luck and hide the bug (Chrome does not order them).
+      (chrome.storage as unknown as { onChanged: unknown }).onChanged = undefined;
+      chrome.storage.local.get = (async (key: string) => {
+        if (key === "aiMode" && first) {
+          first = false;
+          return new Promise((resolve) => (late = resolve));
+        }
+        return realGet(key);
+      }) as never;
+      render(<App />);
+      fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
+      await vi.waitFor(() => expect(screen.getByRole("button", { name: "On-device only" }).getAttribute("aria-pressed")).toBe("true"));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20)); // the save and its own reload finish first
+      });
+      expect(store.aiMode).toBe("device-only");
+      await act(async () => {
+        late({ aiMode: "device-first" }); // the stale first read lands last
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(screen.getByRole("button", { name: "On-device only" }).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
+    });
+
+    it("a failed save shows the stored mode and says so; no unsaved mode is ever shown", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      render(<App />);
+      expect(await screen.findByRole("button", { name: "Continue with cloud" })).toBeTruthy();
+      chrome.storage.local.set = (async () => {
+        throw new Error("quota");
+      }) as never;
+      fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
+      expect(screen.getByRole("button", { name: "On-device first" }).getAttribute("aria-pressed")).toBe("true");
+      expect(await screen.findByText("Could not save this setting. Try again.")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "On-device first" }).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByRole("button", { name: "On-device only" }).getAttribute("aria-pressed")).toBe("false");
+      expect(screen.getByRole("button", { name: "Continue with cloud" })).toBeTruthy();
+    });
+
+    it("opening the card moves focus to its heading", async () => {
+      render(<App />);
+      fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
+      const heading = screen.getByRole("heading", { name: "Settings" });
+      expect(document.activeElement).toBe(heading);
+      expect(heading.getAttribute("tabindex")).toBe("-1");
+    });
   });
 
   it("only the consent card mints approvals: approveCloudStep appears in no other file under apps/extension/src", () => {

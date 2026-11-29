@@ -1,14 +1,17 @@
 import { useId, useRef, useState } from "react";
-import { approveCloudStep, type CloudApproval } from "@sidebar/ai";
+import { approveCloudStep, finishCloudStep, type CloudApproval } from "@sidebar/ai";
 
 // The amber card of mockups/PanelRelated.dc.html ("Use the cloud for this one?"), for article text.
 // Hard rule 2(a): asked every time, says exactly what would be sent, no "always allow".
+// `sent`: the ledger's account of the same send, in the past tense (the card says what would be sent; the ledger, what was).
 export const CONSENT_COPY = {
   read: {
+    sent: "With your approval, Sidebar sent the sentences of this article that mention a bill number, plus its headline and dateline, to Google's Gemini model in the cloud.",
     title: "Use the cloud for this article?",
     body: "The on-device model is not ready on this computer. To find the bills in this story, Sidebar would send the sentences that mention a bill number, plus the headline and dateline, to Google's Gemini model in the cloud. Your profile and notes stay here. Sidebar asks every time.",
   },
   related: {
+    sent: "With your approval, Sidebar sent the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud.",
     title: "Use the cloud to look for related bills?",
     body: "To find this story's topic, Sidebar would send the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud. Your profile and notes stay here. Sidebar asks every time.",
   },
@@ -16,9 +19,28 @@ export const CONSENT_COPY = {
 
 // Plain buttons, not HeroUI: the amber fill and border are fixed colours, and a HeroUI variant would fight them.
 const BUTTON = "min-h-11 flex-1 rounded-lg px-3 text-[13px] font-semibold";
+const MAX_TITLE = 90;
 
-export function ArticleCloudConsent({ step, onSend, onStay }: { step: "read" | "related"; onSend: (approval: CloudApproval) => void; onStay: () => void }) {
-  const { title, body } = CONSENT_COPY[step];
+// The article being approved: its title (at most 90 characters, the last an ellipsis), else the page's host.
+function articleLabel({ title, url }: { title: string; url?: string }): string {
+  const t = title.trim();
+  if (t) return t.length > MAX_TITLE ? `${t.slice(0, MAX_TITLE - 1)}…` : t;
+  try {
+    return url ? new URL(url).host : "";
+  } catch {
+    return "";
+  }
+}
+
+export function ArticleCloudConsent({ step, article, onSend, onStay }: {
+  step: "read" | "related";
+  /** The page this consent is for, read when the card opened. */
+  article?: { title: string; url?: string };
+  onSend: (approval: CloudApproval) => void;
+  onStay: () => void;
+}) {
+  const { title, body, sent: describes } = CONSENT_COPY[step];
+  const label = article ? articleLabel(article) : "";
   const headingId = useId();
   // One consent, one approval: the ref blocks a second press at once (state alone updates too late); the state disables the buttons.
   const sent = useRef(false);
@@ -27,11 +49,14 @@ export function ArticleCloudConsent({ step, onSend, onStay }: { step: "read" | "
     if (sent.current) return;
     sent.current = true;
     setDone(true);
+    let approval: CloudApproval | null = null;
     try {
-      onSend(approveCloudStep(step, body));
+      approval = approveCloudStep(step, describes);
+      onSend(approval);
     } catch (error) {
-      // Nothing started: release the latch so the reader is not left on a dead card.
+      // Nothing started: revoke what was minted, then release the latch so the reader is not left on a dead card.
       console.error("Could not start the cloud step", error);
+      if (approval) finishCloudStep(approval);
       sent.current = false;
       setDone(false);
     }
@@ -43,6 +68,7 @@ export function ArticleCloudConsent({ step, onSend, onStay }: { step: "read" | "
     <section aria-labelledby={headingId} className="flex flex-col gap-2.5 rounded-xl border border-[#F2C894] bg-[#FDF0E1] p-3.5">
       <h2 id={headingId} className="text-sm font-semibold text-[#7A3A05]">{title}</h2>
       <p className="text-[13px] leading-[1.45] text-[#7A3A05]">{body}</p>
+      {label && <p className="text-[13px] font-semibold leading-[1.45] text-[#7A3A05]">{`Article: ${label}`}</p>}
       <div className="flex gap-2">
         {/* The only place an approval is minted: pressing this button. */}
         <button type="button" className={`${BUTTON} border-0 bg-[#9A4A06] text-white hover:bg-[#7A3A05] active:bg-[#5F2D04] disabled:opacity-60`} disabled={done} onClick={send}>
