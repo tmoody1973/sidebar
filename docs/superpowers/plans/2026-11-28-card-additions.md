@@ -189,4 +189,4 @@ it("keeps Save to docket as the only primary button", ...)   // getAllByRole("bu
 
 ### Task 5 (Tarik's Chrome, after re-timing): live check
 
-Not code. After the Chrome restart: reinstall `apps/extension/dist`, open one federal story (A1) and the Spanish La Nacion story (C7). Check: action text and committee appear; quote matches the article; Copy context pastes the paragraph; C7 summary is Spanish with the On-device badge. Record results in `docs/qa/article-tests.md` notes.
+Not code. After the Chrome restart: reinstall `apps/extension/dist`, open one federal story (A1) and the Spanish La Nacion story (C6). Check: action text and committee appear; quote matches the article; Copy context pastes the paragraph; C6 summary is Spanish (if it shows a card) with the On-device badge. Record results in `docs/qa/article-tests.md` notes.
