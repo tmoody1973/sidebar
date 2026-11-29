@@ -18,19 +18,28 @@ export class CloudNotApprovedError extends Error {
   }
 }
 
+// Calls one approved step may make, mirroring the panel: apps/extension/src/panel/pipeline.ts:122 (checkCandidates
+// once) and :153-159 (checkTitleFits once per lookup round, at most two rounds); panel/related.ts:44 and :78.
+// A call past its allowance is refused, so a forgotten approval cannot read a second article.
+const ALLOWANCE = {
+  read: { checkCandidates: 1, checkTitleFits: 2, findIssues: 0, judgeRelatedMany: 0 },
+  related: { checkCandidates: 0, checkTitleFits: 0, findIssues: 1, judgeRelatedMany: 1 },
+} as const satisfies Record<CloudApproval["step"], Record<keyof Reader, number>>;
+
 const LATER_ROWS = "Part of the same approved cloud step.";
 const ERROR_SENTENCE = " The cloud model returned an error.";
 
 // Live approvals, keyed by the object this file minted: a copy or a hand-made literal is not in here.
-// The value is `describes`, kept here out of the UI's reach. `firstRowWritten` outlives finishCloudStep, so a call
+// The value (the step, `describes` and the calls used so far) is kept here, out of the UI's reach. `firstRowWritten` outlives finishCloudStep, so a call
 // still in flight when the step is finished writes its row as a later row of the same group.
-const live = new WeakMap<CloudApproval, string>();
+type Entry = { step: CloudApproval["step"]; describes: string; used: Partial<Record<keyof Reader, number>> };
+const live = new WeakMap<CloudApproval, Entry>();
 const firstRowWritten = new WeakSet<CloudApproval>();
 
 /** The only way to mint an approval. `describes` is the exact text the reader was shown about what will be sent. */
 export function approveCloudStep(step: CloudApproval["step"], describes: string): CloudApproval {
   const approval: CloudApproval = Object.freeze({ id: crypto.randomUUID(), step });
-  live.set(approval, describes);
+  live.set(approval, { step, describes, used: {} });
   return approval;
 }
 
@@ -50,7 +59,7 @@ function cloudAsk(approval: CloudApproval): Ask {
   return async ({ prompt, schema, task }) => {
     // 1 and 2: refuse before anything is created, sent or written.
     if (!live.has(approval)) throw new CloudNotApprovedError();
-    const describes = live.get(approval)!;
+    const { describes } = live.get(approval)!;
     const { ai, ledger, config, cloudAllowed } = getState();
     if (!cloudAllowed || !(await cloudAllowed())) throw new CloudNotApprovedError();
     if (!live.has(approval)) throw new CloudNotApprovedError(); // finished while the mode was being read
@@ -65,7 +74,10 @@ function cloudAsk(approval: CloudApproval): Ask {
     try {
       result = await model.generateContent(prompt);
     } catch (error) {
-      await ledger.append({ ...base, where: "cloud", sent: `${rowText(approval, describes)}${ERROR_SENTENCE}` });
+      // A failed ledger write must not hide the model's error; it is logged and the model's error is thrown.
+      await ledger
+        .append({ ...base, where: "cloud", sent: `${rowText(approval, describes)}${ERROR_SENTENCE}` })
+        .catch((writeError: unknown) => console.error("Could not write the ledger row for a failed cloud call", writeError));
       throw error;
     }
     // ponytail: anything but an explicit on-device report counts as cloud; over-reporting the cloud is the safe direction.
@@ -75,7 +87,22 @@ function cloudAsk(approval: CloudApproval): Ask {
   };
 }
 
-/** The reader engine wired to the cloud for one approved step: one candidate ask, then all bills per fit round. */
+// Uses one of the approval's calls for `method`, or refuses before any ask. A refused call uses nothing.
+function spend(approval: CloudApproval, method: keyof Reader): void {
+  const entry = live.get(approval);
+  const used = entry?.used[method] ?? 0;
+  if (!entry || used >= (ALLOWANCE[entry.step]?.[method] ?? 0)) throw new CloudNotApprovedError();
+  live.set(approval, { ...entry, used: { ...entry.used, [method]: used + 1 } });
+}
+
+/** The reader engine wired to the cloud for one approved step: one candidate ask, then all bills per fit round.
+ *  Methods outside the approval's step, or past its allowance, reject with CloudNotApprovedError. */
 export function cloudReader(approval: CloudApproval): Reader {
-  return makeReader(cloudAsk(approval), { fitsPerAsk: "all" });
+  const reader = makeReader(cloudAsk(approval), { fitsPerAsk: "all" });
+  return {
+    checkCandidates: async (input) => (spend(approval, "checkCandidates"), reader.checkCandidates(input)),
+    checkTitleFits: async (items) => (spend(approval, "checkTitleFits"), reader.checkTitleFits(items)),
+    findIssues: async (input) => (spend(approval, "findIssues"), reader.findIssues(input)),
+    judgeRelatedMany: async (input) => (spend(approval, "judgeRelatedMany"), reader.judgeRelatedMany(input)),
+  };
 }

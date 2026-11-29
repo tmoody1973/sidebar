@@ -7,8 +7,10 @@ import { firebaseAiMock, generateContent, getGenerativeModel, respond, setLangua
 vi.mock("firebase/ai", () => firebaseAiMock);
 
 const ai = await import("../src/index");
+const { setState } = await import("../src/state");
 let ledger = createLedger(memoryStore());
 let allowed = true;
+let beforeAllowed: (() => void) | null = null;
 const DESCRIBES = "The article's text (4,210 characters) and its headline, to Google's cloud model.";
 const LATER = "Part of the same approved cloud step.";
 const config = { ...ai.DEFAULT_AI_CONFIG, cloudReadModelName: "read-model-under-test" };
@@ -27,8 +29,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   generateContent.mockReset();
   allowed = true;
+  beforeAllowed = null;
   ledger = createLedger(memoryStore());
-  ai.initAi({ app: {} as never, ledger, config, cloudAllowed: async () => allowed });
+  ai.initAi({ app: {} as never, ledger, config, cloudAllowed: async () => (beforeAllowed?.(), allowed) });
   initModels = modelOpts(); // models initAi made; cleared so each test sees only the models its asks create
   getGenerativeModel.mockClear();
   setLanguageModel("unavailable");
@@ -153,6 +156,129 @@ describe("consented cloud reader", () => {
     expect(rows.map((r) => r.sent)).toEqual([DESCRIBES, "The article's text, to look for related bills."]);
     expect(read.id).not.toBe(related.id);
     expect((await ledger.totals()).articleTextSent).toBe(2);
+  });
+});
+
+const kinds = () => respond(JSON.stringify({ kinds: ["US bill", "US bill"] }), "in_cloud");
+const fitPair = () => {
+  respond(JSON.stringify({ bill1: "fits", bill2: "fits" }), "in_cloud");
+  respond(JSON.stringify({ bill1: "fits", bill2: "fits" }), "in_cloud");
+};
+const story = { headline: "Border bills", text: "Story text." };
+const issues = () => respond(JSON.stringify({ topics: ["border security"], jurisdiction: "US", lawmakers: [] }), "in_cloud");
+const judged = () => {
+  respond(JSON.stringify({ bill1: "same policy" }), "in_cloud");
+  respond(JSON.stringify({ bill1: "same policy" }), "in_cloud");
+};
+async function expectRefusedAndNothingNew(call: Promise<unknown>, sends: number, rows: number) {
+  await expect(call).rejects.toBeInstanceOf(ai.CloudNotApprovedError);
+  expect(generateContent).toHaveBeenCalledTimes(sends);
+  expect(await ledger.list()).toHaveLength(rows);
+}
+
+describe("an approval covers only its own step and a fixed number of calls", () => {
+  it("a read approval refuses the related step's calls: nothing sent, nothing written", async () => {
+    const reader = ai.cloudReader(ai.approveCloudStep("read", DESCRIBES));
+    await expectRefusedAndNothingNew(reader.findIssues(story), 0, 0);
+    await expectRefusedAndNothingNew(reader.judgeRelatedMany({ ...story, titles: ["A bill"] }), 0, 0);
+    expect(getGenerativeModel).not.toHaveBeenCalled();
+  });
+
+  it("a related approval refuses the read step's calls: nothing sent, nothing written", async () => {
+    const reader = ai.cloudReader(ai.approveCloudStep("related", DESCRIBES));
+    await expectRefusedAndNothingNew(reader.checkCandidates(candidates), 0, 0);
+    await expectRefusedAndNothingNew(reader.checkTitleFits(fits), 0, 0);
+    expect(getGenerativeModel).not.toHaveBeenCalled();
+  });
+
+  it("a read approval allows one checkCandidates and two checkTitleFits, then refuses", async () => {
+    const reader = ai.cloudReader(ai.approveCloudStep("read", DESCRIBES));
+    kinds();
+    await reader.checkCandidates(candidates);
+    await expectRefusedAndNothingNew(reader.checkCandidates(candidates), 1, 1);
+    fitPair();
+    await reader.checkTitleFits(fits);
+    fitPair();
+    await reader.checkTitleFits(fits);
+    await expectRefusedAndNothingNew(reader.checkTitleFits(fits), 5, 5);
+  });
+
+  it("a related approval allows exactly one findIssues and one judgeRelatedMany", async () => {
+    const reader = ai.cloudReader(ai.approveCloudStep("related", DESCRIBES));
+    issues();
+    await reader.findIssues(story);
+    await expectRefusedAndNothingNew(reader.findIssues(story), 1, 1);
+    judged();
+    expect(await reader.judgeRelatedMany({ ...story, titles: ["A bill"] })).toHaveLength(1);
+    await expectRefusedAndNothingNew(reader.judgeRelatedMany({ ...story, titles: ["A bill"] }), 3, 3);
+  });
+
+  it("counts per approval, not per reader: a second reader on the same approval gets no fresh allowance", async () => {
+    const approval = ai.approveCloudStep("read", DESCRIBES);
+    kinds();
+    await ai.cloudReader(approval).checkCandidates(candidates);
+    await expectRefusedAndNothingNew(ai.cloudReader(approval).checkCandidates(candidates), 1, 1);
+  });
+
+  it("a fresh approval starts from zero", async () => {
+    kinds();
+    await ai.cloudReader(ai.approveCloudStep("read", DESCRIBES)).checkCandidates(candidates);
+    kinds();
+    await ai.cloudReader(ai.approveCloudStep("read", DESCRIBES)).checkCandidates(candidates);
+    expect(generateContent).toHaveBeenCalledTimes(2);
+  });
+
+  it("a refused extra call does not use up or revoke the calls still allowed", async () => {
+    const reader = ai.cloudReader(ai.approveCloudStep("read", DESCRIBES));
+    kinds();
+    await reader.checkCandidates(candidates);
+    await expectRefusedAndNothingNew(reader.checkCandidates(candidates), 1, 1);
+    await expectRefusedAndNothingNew(reader.findIssues(story), 1, 1);
+    fitPair();
+    await reader.checkTitleFits(fits);
+    fitPair();
+    await reader.checkTitleFits(fits);
+    expect(generateContent).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe("consented ask robustness", () => {
+  it("refuses when the step is finished while the AI mode is being read", async () => {
+    const approval = ai.approveCloudStep("read", DESCRIBES);
+    beforeAllowed = () => ai.finishCloudStep(approval);
+    await expectRefusedAndNothingNew(ai.cloudReader(approval).checkCandidates(candidates), 0, 0);
+    expect(getGenerativeModel).not.toHaveBeenCalled();
+  });
+
+  it("refuses when no cloudAllowed was given at all", async () => {
+    setState({ ai: {} as never, ledger, config });
+    await expectRefusedAndNothingNew(ai.cloudReader(ai.approveCloudStep("read", DESCRIBES)).checkCandidates(candidates), 0, 0);
+    expect(getGenerativeModel).not.toHaveBeenCalled();
+  });
+
+  it("a response with no inferenceSource is logged as cloud", async () => {
+    generateContent.mockResolvedValueOnce({ response: { text: () => JSON.stringify({ kinds: ["US bill", "US bill"] }), inferenceSource: undefined } });
+    await ai.cloudReader(ai.approveCloudStep("read", DESCRIBES)).checkCandidates(candidates);
+    expect((await ledger.list())[0]!.where).toBe("cloud");
+  });
+
+  it("a response the SDK reports as on-device is logged as on-device and is not counted as article text sent", async () => {
+    respond(JSON.stringify({ kinds: ["US bill", "US bill"] }), "on_device");
+    await ai.cloudReader(ai.approveCloudStep("read", DESCRIBES)).checkCandidates(candidates);
+    expect((await ledger.list())[0]!.where).toBe("on-device");
+    expect((await ledger.totals()).articleTextSent).toBe(0);
+  });
+
+  it("if the ledger cannot write the error row, the model's own error is still the one thrown", async () => {
+    const quota = new Error("[429] quota exceeded");
+    const disk = new Error("ledger write failed");
+    const broken = { ...createLedger(memoryStore()), append: () => Promise.reject(disk) };
+    ai.initAi({ app: {} as never, ledger: broken, config, cloudAllowed: async () => true });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    generateContent.mockRejectedValueOnce(quota);
+    await expect(ai.cloudReader(ai.approveCloudStep("read", DESCRIBES)).checkCandidates(candidates)).rejects.toBe(quota);
+    expect(logged).toHaveBeenCalledWith(expect.any(String), disk);
+    logged.mockRestore();
   });
 });
 
