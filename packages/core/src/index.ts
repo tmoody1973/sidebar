@@ -10,3 +10,4 @@ export * from "./changed";
 export * from "./members";
 export * from "./govinfo";
 export * from "./members-us";
+export * from "./committee";
