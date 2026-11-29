@@ -3,10 +3,15 @@
 
 export const TOKEN_URL = "https://us-central1-gen-lang-client-0217307669.cloudfunctions.net/issueAppCheckToken";
 
+// App Check keeps one pending provider call and makes every later request wait on it, so a request that never
+// answers would block all lookups. Each request here has a deadline that covers the response body too.
+const DEADLINE_MS = 10_000;
+
 export async function fetchAppCheckToken(
   getIdToken: () => Promise<string>,
   fetchFn: typeof fetch = fetch,
   log: () => Promise<void> = async () => {},
+  deadlineMs = DEADLINE_MS,
 ): Promise<{ token: string; expireTimeMillis: number }> {
   const idToken = await getIdToken();
   await log(); // rule 5: the ledger row is written before the request leaves
@@ -14,6 +19,7 @@ export async function fetchAppCheckToken(
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
     body: JSON.stringify({ data: {} }),
+    signal: AbortSignal.timeout(deadlineMs),
   });
   if (!res.ok) throw new Error(`App Check token unavailable (${res.status})`);
   const { result } = (await res.json()) as { result: { token: string; expireTimeMillis: number } };
@@ -30,6 +36,7 @@ export async function refreshIdToken(
   apiKey: string,
   fetchFn: typeof fetch = fetch,
   log: () => Promise<void> = async () => {},
+  deadlineMs = DEADLINE_MS,
 ): Promise<string> {
   if (!user) throw new Error("Not signed in yet");
   await log(); // rule 5: the ledger row is written before the request leaves
@@ -37,6 +44,7 @@ export async function refreshIdToken(
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(user.refreshToken)}`,
+    signal: AbortSignal.timeout(deadlineMs),
   });
   if (!res.ok) throw new Error(`Sign-in refresh failed (${res.status})`);
   return ((await res.json()) as { id_token: string }).id_token;

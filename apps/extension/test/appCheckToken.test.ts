@@ -59,3 +59,25 @@ describe("refreshIdToken", () => {
     expect(order).toEqual(["log", "fetch"]);
   });
 });
+
+// A fetch that never answers until its signal aborts, as a stalled server would.
+const stalled = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason))));
+
+describe("deadlines: a stalled request must not hold App Check forever", () => {
+  it("refreshIdToken gives up at its deadline", async () => {
+    await expect(refreshIdToken({ refreshToken: "r1" }, "KEY", stalled as unknown as typeof fetch, async () => {}, 20)).rejects.toThrow();
+  });
+
+  it("fetchAppCheckToken gives up at its deadline", async () => {
+    await expect(fetchAppCheckToken(async () => "id-token", stalled as unknown as typeof fetch, async () => {}, 20)).rejects.toThrow();
+  });
+
+  it("both send a 10 s abort signal by default", async () => {
+    const seen: (AbortSignal | null | undefined)[] = [];
+    const ok = vi.fn(async (_u: string, init?: RequestInit) => { seen.push(init?.signal); return new Response(JSON.stringify({ id_token: "x", result: { token: "t", expireTimeMillis: 1 } }), { status: 200 }); });
+    await refreshIdToken({ refreshToken: "r1" }, "KEY", ok as unknown as typeof fetch);
+    await fetchAppCheckToken(async () => "id-token", ok as unknown as typeof fetch);
+    expect(seen).toHaveLength(2);
+    expect(seen.every((s) => s instanceof AbortSignal && !s.aborted)).toBe(true);
+  });
+});
