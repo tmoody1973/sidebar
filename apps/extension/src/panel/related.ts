@@ -51,7 +51,7 @@ export async function findRelated(page: Pick<Page, "title" | "text">, deps: Rela
 
   const memberIds =
     jurisdiction === "us"
-      ? [...new Set(issues.lawmakers.flatMap((l) => matchMember(deps.members, { name: l.name, chamber: l.chamber === "Assembly" ? null : l.chamber, state: l.state }) ?? []))].slice(0, 3)
+      ? [...new Set(issues.lawmakers.flatMap((l) => matchMember(deps.members, { name: l.name }) ?? []))].slice(0, 3)
       : [];
 
   let candidates: Candidate[];

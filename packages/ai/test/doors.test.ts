@@ -217,13 +217,14 @@ describe("stories with no bill number (private door)", () => {
     respond(JSON.stringify({
       topics: ["artificial intelligence", "financial risk", "AI: \"regulators\"", "artificial intelligence", "a", "x".repeat(60), "markets", "banks"],
       jurisdiction: "US",
-      lawmakers: [{ name: "Rep. Bill Foster", chamber: "House", state: "IL" }, { name: "", chamber: "unknown" }],
+      lawmakers: ["Rep. Bill Foster", "", 7, "Maxine Waters", "Sean Casten", "Sam Liccardo"],
     }));
     const r = await ai.findIssues({ headline: "Foster bill would bolster tech use to monitor AI financial risks", text: "Story text. ".repeat(2000) });
     expect(r).toEqual({
       topics: ["artificial intelligence", "financial risk", "AI regulators", "markets"],
       jurisdiction: "US",
-      lawmakers: [{ name: "Rep. Bill Foster", chamber: "House", state: "IL" }],
+      // Names only: code finds chamber and state in the member list. At most three are kept.
+      lawmakers: [{ name: "Rep. Bill Foster" }, { name: "Maxine Waters" }, { name: "Sean Casten" }],
     });
     const prompt = String(generateContent.mock.calls[0]![0]);
     expect(prompt).toContain("HEADLINE: Foster bill would bolster tech use to monitor AI financial risks");

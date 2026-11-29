@@ -38,7 +38,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
     "Read this news story. topics: 2 to 4 short search phrases (1 to 3 words each) naming the policy issues it covers, " +
     "in the words an official bill title would use. jurisdiction: 'US' if it is about the U.S. Congress or federal law, " +
     "'Wisconsin' if about the Wisconsin Legislature, 'other state' for another state, 'unclear' otherwise. " +
-    "lawmakers: members of Congress or state legislators named in the story, with chamber and two-letter state if stated. " +
+    "lawmakers: full names of members of Congress or state legislators named in the story. " +
     "Use only what the story says.",
   promptJudgeRelated:
     // One answer per numbered BILL; see judgeRelatedMany. Single-bill wording tested in Chrome 2026-11-28 on E1.

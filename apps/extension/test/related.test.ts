@@ -6,7 +6,7 @@ import { findRelated, type RelatedDeps } from "../src/panel/related";
 const MEMBERS: Member[] = [{ id: "F000454", first: "Bill", last: "Foster", nickname: null, full: "Bill Foster", chamber: "House", state: "IL" }];
 const page = { title: "Foster bill would bolster tech use to monitor AI financial risks", text: "Story. ".repeat(100) };
 const issues = (over: Partial<Issues> = {}): Issues => ({
-  topics: ["AI risk monitoring", "financial stress testing"], jurisdiction: "US", lawmakers: [{ name: "Rep. Bill Foster", chamber: "House", state: "IL" }], ...over,
+  topics: ["AI risk monitoring", "financial stress testing"], jurisdiction: "US", lawmakers: [{ name: "Rep. Bill Foster" }], ...over,
 });
 const FOUND = [
   { billId: "us-119-hr-9902", title: "Federal Naming Standards Act", sponsorId: "F000454" },

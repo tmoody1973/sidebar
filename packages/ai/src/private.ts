@@ -17,7 +17,6 @@ export type TitleFit = "fits" | "does not fit" | "unsure";
 
 const JURISDICTIONS: readonly CandidateJurisdiction[] = ["US", "Wisconsin", "other state", "unclear"];
 const FITS: readonly TitleFit[] = ["fits", "does not fit", "unsure"];
-const CHAMBERS = ["House", "Senate", "Assembly"] as const;
 const JUDGMENTS = ["same policy", "same broad area only", "different"] as const;
 
 let candidateModel: GenerativeModel | null = null;
@@ -50,12 +49,9 @@ export function createPrivateModels(ai: AI): void {
       properties: {
         topics: Schema.array({ items: Schema.string() }),
         jurisdiction: Schema.enumString({ enum: [...JURISDICTIONS] }),
-        lawmakers: Schema.array({
-          items: Schema.object({
-            properties: { name: Schema.string(), chamber: Schema.enumString({ enum: [...CHAMBERS, "unknown"] }), state: Schema.string() },
-            optionalProperties: ["state"],
-          }),
-        }),
+        // Names only: writing chamber and state for each person doubled this ask (2026-11-29, E1: 6.3–10 s with
+        // them, 4.5–5.6 s without). Code finds chamber and state in the member list.
+        lawmakers: Schema.array({ items: Schema.string() }),
       },
     }),
   );
@@ -128,8 +124,6 @@ export async function checkTitleFit(input: { snippet: string; officialTitle: str
 
 export interface Lawmaker {
   name: string;
-  chamber: (typeof CHAMBERS)[number] | null;
-  state: string | null;
 }
 export interface Issues {
   topics: string[];
@@ -154,14 +148,9 @@ function cleanTopics(raw: unknown): string[] {
 
 function cleanLawmakers(raw: unknown): Lawmaker[] {
   return (Array.isArray(raw) ? raw : [])
-    .map((l) => l as { name?: unknown; chamber?: unknown; state?: unknown })
-    .filter((l) => typeof l.name === "string" && l.name.trim().length > 0)
+    .filter((name): name is string => typeof name === "string" && name.trim().length > 0)
     .slice(0, 3)
-    .map((l) => ({
-      name: String(l.name).trim(),
-      chamber: CHAMBERS.includes(l.chamber as Lawmaker["chamber"] & string) ? (l.chamber as Lawmaker["chamber"]) : null,
-      state: typeof l.state === "string" && /^[A-Za-z]{2}$/.test(l.state) ? l.state.toUpperCase() : null,
-    }));
+    .map((name) => ({ name: name.trim() }));
 }
 
 export async function findIssues(input: { headline: string; text: string }): Promise<Issues> {
