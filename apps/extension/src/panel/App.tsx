@@ -156,8 +156,8 @@ export function App() {
   });
 
   const modelReady = status === "available";
-  // Filled until a read has produced something; after that, reading again is not the screen's main action.
-  const readIsSecondary = view.kind === "failed" || (view.kind === "done" && view.result.state !== "unreadable");
+  // Read is filled unless the results area shows its own filled button (each screen has one).
+  const readIsSecondary = view.kind === "done" && resultsHavePrimary(view.result, view.related, navigator.onLine);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-[#101828]">
@@ -274,6 +274,16 @@ function OfflineCard({ found }: { found: string[] }) {
       {shown && (n === 0 ? <p className="text-sm text-[#344054]">No bill numbers were found.</p> : <ul className="flex flex-col gap-1 text-sm font-medium">{found.map((f) => <li key={f}>{f}</li>)}</ul>)}
     </>
   );
+}
+
+// Whether Results renders a filled button for these inputs. Keep in step with the branches of Results below.
+export function resultsHavePrimary(result: PipelineResult, related: RelatedResult | "searching" | null, online: boolean): boolean {
+  if (related === null && needsRelated(result) && online) return true; // Look for related bills
+  if (related === "searching") return true; // no button yet; Read is not the main action mid-search
+  if (related) return related.state === "error"; // Retry; related bills and "none" show no filled button
+  if (result.state === "offline") return true; // Show what was found
+  if (result.state === "results") return result.cards.length > 0; // Save to docket / Retry
+  return false;
 }
 
 export function Results({ result, related, saved, onRetry, onLookForRelated, onSummarySettled }: {

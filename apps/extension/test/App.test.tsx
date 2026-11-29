@@ -190,4 +190,15 @@ describe("header, footer links and the Read button", () => {
     fireEvent.click(within(foot).getByRole("button", { name: "Open my docket" }));
     expect(chrome.tabs.create).toHaveBeenCalledWith({ url: "docket.html" });
   });
+
+  it("a read that ends in 'No pending legislation found': Read stays the filled button", async () => {
+    vi.mocked(readActivePage).mockResolvedValue(NO_NUMBER_STORY);
+    vi.mocked(ai.checkCandidates).mockResolvedValue([] as never);
+    vi.mocked(ai.findIssues).mockResolvedValue({ topics: [], jurisdiction: null, lawmakers: [] } as never);
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Read this article" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+    await screen.findByRole("heading", { name: "No pending legislation found for this story" });
+    expect(screen.getByRole("button", { name: "Read this article" }).className).toContain("button--primary");
+  });
 });

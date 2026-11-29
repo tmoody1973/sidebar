@@ -14,7 +14,7 @@ vi.mock("../src/firebase", () => ({
   openOnTheWeb: vi.fn(), searchRelated: vi.fn(), startFirebase: vi.fn(),
 }));
 
-const { Reading, Results, PanelFooter } = await import("../src/panel/App");
+const { Reading, Results, PanelFooter, resultsHavePrimary } = await import("../src/panel/App");
 
 const createTab = vi.fn();
 beforeEach(() => {
@@ -128,5 +128,30 @@ describe("panel footer", () => {
     render(<PanelFooter rows={[searchRow]} searching />);
     expect(screen.queryByText(/Sent from this page|Nothing has been sent/)).toBeNull();
     expect(screen.getByRole("button", { name: "View privacy ledger" })).toBeTruthy();
+  });
+});
+
+describe("resultsHavePrimary mirrors which Results branches render a filled button", () => {
+  const card = { kind: "card" } as never;
+  const lookupErr = { kind: "error" } as never;
+  const none = { state: "none" } as never;
+  const rel = { state: "related" } as never;
+  const err = { state: "error" } as never;
+  const table: [string, unknown, unknown, boolean, boolean][] = [
+    ["no number, online: Look for related bills", { state: "empty" }, null, true, true],
+    ["bills found but none matched, online: prompt", { state: "results", cards: [], dropped: 1 }, null, true, true],
+    ["related search running", { state: "empty" }, "searching", true, true],
+    ["related search failed: Retry", { state: "empty" }, err, true, true],
+    ["related bills listed: links only", { state: "empty" }, rel, true, false],
+    ["related none", { state: "empty" }, none, true, false],
+    ["unreadable", { state: "unreadable" }, null, true, false],
+    ["empty while offline: plain card", { state: "empty" }, null, false, false],
+    ["offline card: Show what was found", { state: "offline", found: [] }, null, false, true],
+    ["results with no cards while offline", { state: "results", cards: [], dropped: 0 }, null, false, false],
+    ["bill card: Save to docket", { state: "results", cards: [card], dropped: 0 }, null, true, true],
+    ["lookup error card: Retry", { state: "results", cards: [lookupErr], dropped: 0 }, null, true, true],
+  ];
+  it.each(table)("%s", (_n, result, related, online, expected) => {
+    expect(resultsHavePrimary(result as never, related as never, online)).toBe(expected);
   });
 });
