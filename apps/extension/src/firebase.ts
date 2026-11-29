@@ -9,6 +9,7 @@ import { getAuth, signInAnonymously } from "firebase/auth/web-extension";
 import { getFirestore } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { fetchAndActivate, getRemoteConfig, getValue } from "firebase/remote-config";
+import { chromeStorageAiMode } from "@sidebar/ui";
 import { fetchAppCheckToken, refreshIdToken } from "./appCheckToken";
 
 const firebaseConfig = {
@@ -47,6 +48,7 @@ initializeAppCheck(app, {
 });
 export const auth = getAuth(app);
 export const ledger = createLedger(chromeStorageStore());
+const aiMode = chromeStorageAiMode();
 export const db = getFirestore(app);
 const functions = getFunctions(app);
 const remoteConfig = getRemoteConfig(app);
@@ -61,6 +63,7 @@ const RC_KEYS = {
   promptJudgeRelated: "prompt_judge_related",
   summaryCharCutoff: "summary_char_cutoff",
   cloudModelName: "cloud_model_name",
+  cloudReadModelName: "cloud_read_model_name",
 } as const satisfies Record<keyof AiConfig, string>;
 
 async function loadConfig(): Promise<AiConfig> {
@@ -85,6 +88,7 @@ async function loadConfig(): Promise<AiConfig> {
     promptJudgeRelated: s("promptJudgeRelated"),
     summaryCharCutoff: cutoff > 0 ? cutoff : DEFAULT_AI_CONFIG.summaryCharCutoff,
     cloudModelName: s("cloudModelName"),
+    cloudReadModelName: s("cloudReadModelName"),
   };
 }
 
@@ -101,7 +105,7 @@ export async function ensureSignedIn(): Promise<string> {
 let ready: Promise<void> | null = null;
 export function startFirebase(): Promise<void> {
   ready ??= (async () => {
-    initAi({ app, ledger, config: await loadConfig() });
+    initAi({ app, ledger, config: await loadConfig(), cloudAllowed: async () => (await aiMode.get()) === "device-first" });
   })().catch((error: unknown) => {
     ready = null;
     throw error;

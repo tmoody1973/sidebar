@@ -8,7 +8,7 @@ const ai = await import("../src/index");
 
 beforeEach(() => {
   vi.clearAllMocks();
-  ai.initAi({ app: {} as never, ledger: createLedger(memoryStore()) });
+  ai.initAi({ app: {} as never, ledger: createLedger(memoryStore()), cloudAllowed: async () => false });
   setLanguageModel("available");
 });
 

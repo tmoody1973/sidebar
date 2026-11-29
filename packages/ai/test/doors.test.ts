@@ -12,7 +12,7 @@ let ledger = createLedger(memoryStore());
 beforeEach(() => {
   vi.clearAllMocks();
   ledger = createLedger(memoryStore());
-  ai.initAi({ app: {} as never, ledger });
+  ai.initAi({ app: {} as never, ledger, cloudAllowed: async () => false });
   setLanguageModel("available");
 });
 

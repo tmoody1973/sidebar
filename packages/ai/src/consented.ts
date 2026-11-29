@@ -1,0 +1,81 @@
+// CONSENTED CLOUD DOOR. The one file that may send article text to a cloud model (CLAUDE.md rule 2, exception (a);
+// decisions 015 and 020). It works only with an approval that approveCloudStep minted after the reader's click,
+// and only while the reader's AI mode allows the cloud. It never imports the private door.
+
+import { getGenerativeModel, InferenceMode, type TypedSchema } from "firebase/ai";
+import { makeReader, type Ask, type Reader } from "./reader";
+import { getState } from "./state";
+
+export interface CloudApproval {
+  readonly id: string;
+  readonly step: "read" | "related";
+}
+
+export class CloudNotApprovedError extends Error {
+  constructor() {
+    super("Cloud reading was not approved for this step. Nothing was sent.");
+    this.name = "CloudNotApprovedError";
+  }
+}
+
+const LATER_ROWS = "Part of the same approved cloud step.";
+const ERROR_SENTENCE = " The cloud model returned an error.";
+
+// Live approvals, keyed by the object this file minted: a copy or a hand-made literal is not in here.
+// The value is `describes`, kept here out of the UI's reach. `firstRowWritten` outlives finishCloudStep, so a call
+// still in flight when the step is finished writes its row as a later row of the same group.
+const live = new WeakMap<CloudApproval, string>();
+const firstRowWritten = new WeakSet<CloudApproval>();
+
+/** The only way to mint an approval. `describes` is the exact text the reader was shown about what will be sent. */
+export function approveCloudStep(step: CloudApproval["step"], describes: string): CloudApproval {
+  const approval: CloudApproval = Object.freeze({ id: crypto.randomUUID(), step });
+  live.set(approval, describes);
+  return approval;
+}
+
+/** Revokes the approval: every later ask with it is refused. */
+export function finishCloudStep(approval: CloudApproval): void {
+  live.delete(approval);
+}
+
+// Claimed synchronously before the append, so exactly one row of a group carries `describes`.
+function rowText(approval: CloudApproval, describes: string): string {
+  if (firstRowWritten.has(approval)) return LATER_ROWS;
+  firstRowWritten.add(approval);
+  return describes;
+}
+
+function cloudAsk(approval: CloudApproval): Ask {
+  return async ({ prompt, schema, task }) => {
+    // 1 and 2: refuse before anything is created, sent or written.
+    if (!live.has(approval)) throw new CloudNotApprovedError();
+    const describes = live.get(approval)!;
+    const { ai, ledger, config, cloudAllowed } = getState();
+    if (!cloudAllowed || !(await cloudAllowed())) throw new CloudNotApprovedError();
+    if (!live.has(approval)) throw new CloudNotApprovedError(); // finished while the mode was being read
+    // 3: a new model per call, created here and never in initAi.
+    const model = getGenerativeModel(ai, {
+      mode: InferenceMode.ONLY_IN_CLOUD,
+      inCloudParams: { model: config.cloudReadModelName, generationConfig: { responseMimeType: "application/json", responseSchema: schema as TypedSchema } },
+    });
+    const base = { task, door: "private" as const, group: approval.id };
+    // 4 and 5: call, then one ledger row. A thrown call may already have left the device: log it as cloud (rule 5).
+    let result: Awaited<ReturnType<typeof model.generateContent>>;
+    try {
+      result = await model.generateContent(prompt);
+    } catch (error) {
+      await ledger.append({ ...base, where: "cloud", sent: `${rowText(approval, describes)}${ERROR_SENTENCE}` });
+      throw error;
+    }
+    // ponytail: anything but an explicit on-device report counts as cloud; over-reporting the cloud is the safe direction.
+    const where = result.response.inferenceSource === "on_device" ? "on-device" : "cloud";
+    await ledger.append({ ...base, where, sent: rowText(approval, describes) });
+    return result.response.text();
+  };
+}
+
+/** The reader engine wired to the cloud for one approved step: one candidate ask, then all bills per fit round. */
+export function cloudReader(approval: CloudApproval): Reader {
+  return makeReader(cloudAsk(approval), { fitsPerAsk: "all" });
+}
