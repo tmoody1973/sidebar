@@ -4,16 +4,23 @@ import { approveCloudStep, finishCloudStep, type CloudApproval } from "@sidebar/
 // The amber card of mockups/PanelRelated.dc.html ("Use the cloud for this one?"), for article text.
 // Hard rule 2(a): asked every time, says exactly what would be sent, no "always allow".
 // `sent`: the ledger's account of the same send, in the past tense (the card says what would be sent; the ledger, what was).
+// The read step's card and ledger text share one phrase, so they cannot drift apart. It is what packages/core
+// candidates.ts snippetAround sends for every number: the sentence before, the one that names it and the one after.
+const AROUND = "the sentences around each bill number";
+const WINDOW = "(the one before, the one that names it and the one after)";
+const TO_GEMINI = "to Google's Gemini model in the cloud.";
+const STAYS = "Your profile and notes stay here. Sidebar asks every time.";
 export const CONSENT_COPY = {
   read: {
-    sent: "With your approval, Sidebar sent the sentences of this article that mention a bill number, plus its headline and dateline, to Google's Gemini model in the cloud.",
+    sent: `With your approval, Sidebar sent ${AROUND} in this article ${WINDOW}, plus its headline and dateline, ${TO_GEMINI}`,
     title: "Use the cloud for this article?",
-    body: "The on-device model is not ready on this computer. To find the bills in this story, Sidebar would send the sentences that mention a bill number, plus the headline and dateline, to Google's Gemini model in the cloud. Your profile and notes stay here. Sidebar asks every time.",
+    body: `The on-device model is not ready on this computer. To find the bills in this story, Sidebar would send ${AROUND} ${WINDOW}, plus the headline and dateline, ${TO_GEMINI} ${STAYS}`,
   },
   related: {
-    sent: "With your approval, Sidebar sent the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud.",
+    sent: `With your approval, Sidebar sent the headline and the first 6,000 characters of this article ${TO_GEMINI}`,
     title: "Use the cloud to look for related bills?",
-    body: "To find this story's topic, Sidebar would send the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud. Your profile and notes stay here. Sidebar asks every time.",
+    // The search's own ledger row (firebase.ts searchRelated) records the search words and member IDs it sends.
+    body: `To find this story's topic, Sidebar would send the headline and the first 6,000 characters of this article ${TO_GEMINI} A few search words, and the ID numbers of any lawmakers it recognizes, would then go to Sidebar's server to search the official records. ${STAYS}`,
   },
 } as const;
 

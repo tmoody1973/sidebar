@@ -8,14 +8,14 @@ import { ArticleCloudConsent, CONSENT_COPY } from "../src/panel/ArticleCloudCons
 
 afterEach(() => { cleanup(); approve.mockClear(); finish.mockClear(); });
 
-const READ_SENT = "With your approval, Sidebar sent the sentences of this article that mention a bill number, plus its headline and dateline, to Google's Gemini model in the cloud.";
+const READ_SENT = "With your approval, Sidebar sent the sentences around each bill number in this article (the one before, the one that names it and the one after), plus its headline and dateline, to Google's Gemini model in the cloud.";
 const RELATED_SENT = "With your approval, Sidebar sent the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud.";
 
 describe("ArticleCloudConsent", () => {
   it("read step: exact copy, no checkbox, nothing approved on render", () => {
     render(<ArticleCloudConsent step="read" onSend={vi.fn()} onStay={vi.fn()} />);
     expect(screen.getByText("Use the cloud for this article?")).toBeTruthy();
-    expect(screen.getByText("The on-device model is not ready on this computer. To find the bills in this story, Sidebar would send the sentences that mention a bill number, plus the headline and dateline, to Google's Gemini model in the cloud. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
+    expect(screen.getByText("The on-device model is not ready on this computer. To find the bills in this story, Sidebar would send the sentences around each bill number (the one before, the one that names it and the one after), plus the headline and dateline, to Google's Gemini model in the cloud. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(approve).not.toHaveBeenCalled();
   });
@@ -23,7 +23,7 @@ describe("ArticleCloudConsent", () => {
   it("related step: exact copy", () => {
     render(<ArticleCloudConsent step="related" onSend={vi.fn()} onStay={vi.fn()} />);
     expect(screen.getByText("Use the cloud to look for related bills?")).toBeTruthy();
-    expect(screen.getByText("To find this story's topic, Sidebar would send the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
+    expect(screen.getByText("To find this story's topic, Sidebar would send the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud. A few search words, and the ID numbers of any lawmakers it recognizes, would then go to Sidebar's server to search the official records. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
   });
 
   it("Send approves once with the step and the past-tense ledger text (not the card's conditional body), and passes the approval on", () => {
@@ -40,6 +40,15 @@ describe("ArticleCloudConsent", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send article text" }));
     expect(approve).toHaveBeenCalledWith("read", READ_SENT);
     expect(CONSENT_COPY.read.body).toContain("Sidebar would send"); // the card itself is unchanged
+  });
+
+  it("I1: the read card and its ledger text describe the same send, from one shared phrase", () => {
+    const shared = "the sentences around each bill number";
+    const window = "(the one before, the one that names it and the one after)";
+    for (const text of [CONSENT_COPY.read.body, CONSENT_COPY.read.sent]) {
+      expect(text).toContain(shared);
+      expect(text).toContain(window);
+    }
   });
 
   describe("the article line", () => {
