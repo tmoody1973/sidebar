@@ -114,3 +114,13 @@ describe("wisconsinAnalysis", () => {
     expect(wisconsinAnalysis("<html><body>Not found</body></html>")).toBeNull();
   });
 });
+
+describe("policyArea", () => {
+  it("fromCongressGov keeps the official Congress.gov policy area", () => {
+    expect(hr1().policyArea).toBe("Economics and Public Finance");
+  });
+  it("fromOpenStates has no official policy area", () => {
+    const ab50 = fromOpenStates((fixture("openstates-wi-2025-ab50.json") as { results: unknown[] }).results[0], "2026-05-25", NOW);
+    expect(ab50.policyArea).toBeNull();
+  });
+});

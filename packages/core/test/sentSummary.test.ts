@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lookupSent, searchSent, sentSummary } from "../src/sentSummary";
+import { lookupSent, searchSent, searchSources, sentSummary } from "../src/sentSummary";
 
 // Real-shaped rows: the same builders the apps use to write the ledger.
 const lookup = (n: string, source = "Congress.gov", label = `${n}, 119th Congress`) => ({
@@ -154,4 +154,53 @@ describe("approved cloud reads", () => {
     expect(sentSummary([step, { ...step, door: "none" }])).toBe("Sent from this page: see the privacy ledger."));
   it("an unreadable search row beats an approved step", () =>
     expect(sentSummary([step, { task: "Search for related bills", where: "lookup", sent: "x" }])).toBe("Sent from this page: see the privacy ledger."));
+  it("source names: live is today's wording; the index names Sidebar's index; both parse and the footer is the same", () => {
+    expect(searchSources("us", "live")).toBe("Congress.gov and GovInfo");
+    expect(searchSources("wi", undefined)).toBe("Open States");
+    expect(searchSources("us", "index")).toBe("Sidebar's index of Congress.gov records");
+    expect(searchSources("wi", "index")).toBe("Sidebar's index of the Wisconsin Legislature's subject index");
+    const row = (sources: string) => [{ task: "Search for related bills", where: "lookup", sent: searchSent(["rent", "U.S. tariffs"], ["F000454"], sources) }];
+    const live = sentSummary(row(searchSources("us", "live")));
+    expect(sentSummary(row(searchSources("us", "index")))).toBe(live);
+    expect(sentSummary(row(searchSources("wi", "index")))).toBe(live);
+    expect(live).toBe("Sent from this page: topic keywords (rent, U.S. tariffs) and 1 lawmaker ID. Article text sent: none.");
+  });
+  it("policy areas: the clause is written after member IDs, joined with semicolons (area names hold commas), and parses", () => {
+    expect(searchSent(["rent"], ["F000454"], "Open States", "device", ["Arts, Culture, Religion", "Animals"])).toBe(
+      "Search words chosen on your device: rent. Member IDs: F000454. Policy areas: Arts, Culture, Religion; Animals. Sidebar's server then searched Open States.",
+    );
+    expect(searchSent(["rent"], [], "Open States", "cloud", ["Animals"])).toBe("Search words chosen by the cloud model: rent. Policy areas: Animals. Sidebar's server then searched Open States.");
+    expect(searchSent(["rent"], [], "Open States", "device", [])).toBe(searchSent(["rent"], [], "Open States")); // none sent: no clause
+  });
+});
+
+describe("the footer counts policy areas", () => {
+  const rowOf = (ids: string[], areas?: readonly string[], words = ["rent", "U.S. tariffs"]) =>
+    ({ task: "Search for related bills", where: "lookup", sent: searchSent(words, ids, "Congress.gov and GovInfo", "device", areas) });
+  const TWO = ["Arts, Culture, Religion", "Animals"];
+  it("without lawmaker IDs: keywords and the areas, never 'only'", () => {
+    expect(sentSummary([rowOf([], TWO)])).toBe("Sent from this page: topic keywords (rent, U.S. tariffs) and 2 policy areas. Article text sent: none.");
+    expect(sentSummary([rowOf([], ["Animals"])])).toBe("Sent from this page: topic keywords (rent, U.S. tariffs) and 1 policy area. Article text sent: none.");
+  });
+  it("with lawmaker IDs: areas before the IDs", () =>
+    expect(sentSummary([rowOf(["F000454"], TWO)])).toBe("Sent from this page: topic keywords (rent, U.S. tariffs), 2 policy areas and 1 lawmaker ID. Article text sent: none."));
+  it("with bill numbers: the bill part first, as today", () => {
+    expect(sentSummary([lookup("S. 1"), rowOf([], TWO, ["a", "b"])])).toBe("Sent from this page: the bill number, topic keywords (a, b) and 2 policy areas. Article text sent: none.");
+    expect(sentSummary([lookup("S. 1"), lookup("H.R. 2"), rowOf(["F000454"], ["Animals"], ["a", "b"])])).toBe(
+      "Sent from this page: 2 bill numbers, topic keywords (a, b), 1 policy area and 1 lawmaker ID. Article text sent: none.",
+    );
+  });
+  it("counts distinct areas across rows; a row without areas adds none", () =>
+    expect(sentSummary([rowOf([], TWO), rowOf([], ["Animals"]), search("rent")])).toBe(
+      "Sent from this page: topic keywords (rent, U.S. tariffs) and 2 policy areas. Article text sent: none.",
+    ));
+  it("with an approved cloud read", () =>
+    expect(sentSummary([rowOf([], ["Animals"], ["a", "b"]), { task: "Read article", where: "cloud", door: "private", group: "g1", sent: "Article text" }])).toBe(
+      "Sent from this page: topic keywords (a, b) and 1 policy area. Article text sent: yes, to the cloud with your approval.",
+    ));
+  it("rows that sent no areas give byte-identical footers to today's", () => {
+    expect(sentSummary([rowOf([])])).toBe("Sent from this page: topic keywords only (rent, U.S. tariffs). Article text sent: none.");
+    expect(sentSummary([rowOf(["F000454"])])).toBe("Sent from this page: topic keywords (rent, U.S. tariffs) and 1 lawmaker ID. Article text sent: none.");
+    expect(sentSummary([lookup("S. 1"), rowOf([], [], ["a", "b"])])).toBe("Sent from this page: the bill number and topic keywords (a, b). Article text sent: none.");
+  });
 });

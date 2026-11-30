@@ -14,7 +14,7 @@ let beforeAllowed: (() => void) | null = null;
 const DESCRIBES = "The article's text (4,210 characters) and its headline, to Google's cloud model.";
 // A later request of a step says what THAT request carried (the first row carries the approval's own description).
 const FITS_LATER = "Part of the same approved cloud step: the sentences around each bill number that matched an official record, sent again with that record's official titles and the start of its summary.";
-const JUDGE_LATER = "Part of the same approved cloud step: the headline and the first 2,500 characters of the article, sent again with the official titles of the bills the search found.";
+const JUDGE_LATER = "Part of the same approved cloud step: the headline and the first 2,500 characters of the article, sent again with the official titles and descriptions of the bills the search found.";
 const config = { ...ai.DEFAULT_AI_CONFIG, cloudReadModelName: "read-model-under-test" };
 
 type Opts = { mode: string; inCloudParams?: { model: string; generationConfig?: { responseMimeType?: string; responseSchema?: unknown } } };

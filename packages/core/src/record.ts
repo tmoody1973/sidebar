@@ -23,6 +23,8 @@ export interface BillRecord {
   shortTitle: string | null;
   /** Other distinct titles (short, popular, as introduced), for matching what articles call the bill. */
   otherTitles: string[];
+  /** Official Congress.gov policy area (federal bills); null when the source has none (Wisconsin). */
+  policyArea?: string | null;
   sponsor: { name: string; party: string | null; state: string | null; district: string | null; url: string | null } | null;
   cosponsorCount: number | null;
   originChamber: "House" | "Senate" | "Assembly" | null;
@@ -134,6 +136,7 @@ export function fromCongressGov(billRes: unknown, actionsRes: unknown, summaries
     displayNumber: displayNumber(parts),
     title: str(bill.title) ?? "",
     ...federalTitles(titlesRes, str(bill.title) ?? ""),
+    policyArea: str(obj(bill.policyArea).name),
     sponsor: federalSponsor(arr(bill.sponsors)[0]),
     cosponsorCount: typeof count === "number" ? count : null,
     originChamber: origin(bill.originChamber),
@@ -176,6 +179,7 @@ export function fromOpenStates(raw: unknown, sessionEndDate: string | null, now 
     displayNumber: displayNumber(parseBillId(id)!),
     title: str(b.title) ?? "",
     shortTitle: null,
+    policyArea: null,
     otherTitles: [...new Set(arr(b.other_titles).map((t) => str(obj(t).title)).filter((t): t is string => t !== null))].slice(0, 10),
     sponsor: stateSponsor(sponsorships),
     cosponsorCount: sponsorships.length > 0 ? sponsorships.length - 1 : null,

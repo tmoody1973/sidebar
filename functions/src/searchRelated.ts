@@ -2,9 +2,11 @@
 // (on-device, or the cloud model under the reader's approval) only judges them (rule 4). Input is keywords and member IDs, never article text.
 
 import { HttpsError } from "firebase-functions/https";
-import { billIdFromGovinfo, congressForDate, wiSessionForDate } from "@sidebar/core";
-import { warn } from "firebase-functions/logger";
+import { billIdFromGovinfo, congressForDate, POLICY_AREAS, wiSessionForDate } from "@sidebar/core";
+import { error as logError, warn } from "firebase-functions/logger";
 import { getJson, type FetchJson } from "./upstream";
+import { loadIndex, searchIndex } from "./index/search";
+import type { IndexStore } from "./index/store";
 
 export interface RelatedDeps {
   keys: { congress: string; openStates: string };
@@ -15,8 +17,12 @@ export interface RelatedDeps {
   memberCache: BillCache;
   /** Each phrase's search results, shared by all readers (public data). Key: `${jurisdiction}-${session or congress}-${phrase.toLowerCase()}`. */
   searchCache: BillCache;
+  /** The nightly index of official bill descriptions. When it is fresh, searches are answered from it. */
+  indexStore: Pick<IndexStore, "read">;
 }
-interface BillCache { get(key: string): Promise<{ bills: RelatedBill[]; fetchedAt: number } | null>; set(key: string, value: { bills: RelatedBill[]; fetchedAt: number }): Promise<void> }
+/** A bill as the live sources and the caches hold it: no index fields yet. */
+export type Found = Omit<RelatedBill, "subjects" | "line" | "source">;
+interface BillCache { get(key: string): Promise<{ bills: Found[]; fetchedAt: number } | null>; set(key: string, value: { bills: Found[]; fetchedAt: number }): Promise<void> }
 export interface RelatedBill {
   billId: string;
   title: string;
@@ -24,6 +30,12 @@ export interface RelatedBill {
   sponsorId: string | null;
   /** The request's keywords, in request order, whose search returned this bill. Empty for a bill that came only from a member's list. */
   matched: string[];
+  /** Index only: the bill's official headings that contain every word of a keyword (at most 3). Empty from the live search. */
+  subjects: string[];
+  /** Index only: the official description line that matches best. Null from the live search. */
+  line: string | null;
+  /** Which path answered. Old panels ignore it. */
+  source: "index" | "live";
 }
 
 const MAX_RESULTS = 20;
@@ -40,19 +52,23 @@ const CACHE_MS = 24 * 3_600_000;
 const SEQUENCE_BUDGET_MS = 20_000;
 const FIRST_ATTEMPT = { firstAttemptMs: 4000 };
 
-function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] } {
-  const d = (data ?? {}) as { jurisdiction?: unknown; keywords?: unknown; memberIds?: unknown };
+function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[]; policyAreas: string[]; withSource: boolean } {
+  const d = (data ?? {}) as { jurisdiction?: unknown; keywords?: unknown; memberIds?: unknown; policyAreas?: unknown; withSource?: unknown };
+  const policyAreas = d.policyAreas === undefined ? [] : d.policyAreas;
   const keywords = Array.isArray(d.keywords) ? d.keywords : null;
   const memberIds = Array.isArray(d.memberIds) ? d.memberIds : [];
   const ok =
     (d.jurisdiction === "us" || d.jurisdiction === "wi") &&
     keywords !== null && keywords.length >= 1 && keywords.length <= 5 && keywords.every((k) => typeof k === "string" && KEYWORD.test(k)) &&
-    memberIds.length <= 3 && memberIds.every((m) => typeof m === "string" && MEMBER_ID.test(m));
+    memberIds.length <= 3 && memberIds.every((m) => typeof m === "string" && MEMBER_ID.test(m)) &&
+    (d.withSource === undefined || typeof d.withSource === "boolean") &&
+    Array.isArray(policyAreas) && policyAreas.length <= 2 && policyAreas.every((a) => typeof a === "string" && POLICY_AREAS.includes(a));
   if (!ok) throw new HttpsError("invalid-argument", "Search terms are not valid.");
-  return { jurisdiction: d.jurisdiction as "us" | "wi", keywords: keywords as string[], memberIds: memberIds as string[] };
+  return { jurisdiction: d.jurisdiction as "us" | "wi", keywords: keywords as string[], memberIds: memberIds as string[], policyAreas: policyAreas as string[], withSource: d.withSource === true };
 }
 
-async function cached(cache: BillCache, d: RelatedDeps, key: string, fetch: () => Promise<RelatedBill[]>): Promise<RelatedBill[]> {
+// place: which cache, for the log. Never the key: it holds a search phrase or a member ID.
+async function cached(cache: BillCache, place: "member lists" | "phrase results", d: RelatedDeps, key: string, fetch: () => Promise<Found[]>): Promise<Found[]> {
   // A cache that fails must never block the search: fall back to the official source.
   const hit = await cache.get(key).catch(() => null);
   // A list stored by an earlier deployment may lack `matched`: read it as "no phrase known". A damaged entry (not a list,
@@ -62,14 +78,15 @@ async function cached(cache: BillCache, d: RelatedDeps, key: string, fetch: () =
       .filter((b) => b && typeof b.billId === "string" && typeof b.title === "string")
       .map((b) => ({ ...b, matched: Array.isArray(b.matched) ? b.matched : [] }));
   const bills = await fetch();
-  await cache.set(key, { bills, fetchedAt: d.now().getTime() }).catch((error: unknown) => warn("Cache write failed", { key, error: String(error) }));
+  // The error's name only: a message can quote the document path, which is the key.
+  await cache.set(key, { bills, fetchedAt: d.now().getTime() }).catch((error: unknown) => warn("Cache write failed", { cache: place, failure: error instanceof Error ? error.name : "error" }));
   return bills;
 }
 
 const memberBills = (d: RelatedDeps, memberId: string, congress: number) =>
-  cached(d.memberCache, d, `${memberId}-${congress}`, () => fetchMemberBills(d, memberId, congress));
+  cached(d.memberCache, "member lists", d, `${memberId}-${congress}`, () => fetchMemberBills(d, memberId, congress));
 
-async function fetchMemberBills(d: RelatedDeps, memberId: string, congress: number): Promise<RelatedBill[]> {
+async function fetchMemberBills(d: RelatedDeps, memberId: string, congress: number): Promise<Found[]> {
   const url = `https://api.congress.gov/v3/member/${memberId}/sponsored-legislation?format=json&limit=250&api_key=${encodeURIComponent(d.keys.congress)}`;
   type Item = { congress?: number; type?: string; number?: string; title?: string; latestAction?: { actionDate?: string } };
   const items = ((await getJson(d.fetchJson, url, undefined, FIRST_ATTEMPT)) as { sponsoredLegislation?: Item[] } | null)?.sponsoredLegislation ?? [];
@@ -80,7 +97,7 @@ async function fetchMemberBills(d: RelatedDeps, memberId: string, congress: numb
     .map((i) => ({ billId: `us-${congress}-${i.type!.toLowerCase()}-${i.number}`, title: i.title!, sponsorId: memberId, matched: [] }));
 }
 
-async function govinfo(d: RelatedDeps, phrase: string, congress: number): Promise<RelatedBill[]> {
+async function govinfo(d: RelatedDeps, phrase: string, congress: number): Promise<Found[]> {
   const query = `collection:BILLS AND congress:${congress} AND ("${phrase}")`;
   const body = JSON.stringify({ query, pageSize: PER_PHRASE, offsetMark: "*", sorts: [{ field: "score", sortOrder: "DESC" }] });
   const url = `https://api.govinfo.gov/search?api_key=${encodeURIComponent(d.keys.congress)}`;
@@ -91,7 +108,7 @@ async function govinfo(d: RelatedDeps, phrase: string, congress: number): Promis
   });
 }
 
-async function openStates(d: RelatedDeps, phrase: string, session: number): Promise<RelatedBill[]> {
+async function openStates(d: RelatedDeps, phrase: string, session: number): Promise<Found[]> {
   const url = new URL("https://v3.openstates.org/bills");
   url.searchParams.set("jurisdiction", "wi");
   url.searchParams.set("session", String(session));
@@ -105,14 +122,14 @@ async function openStates(d: RelatedDeps, phrase: string, session: number): Prom
 }
 
 /** Result 1 of each list, then result 2 of each, and so on. */
-function interleave(lists: RelatedBill[][]): RelatedBill[] {
+function interleave(lists: Found[][]): Found[] {
   const longest = Math.max(0, ...lists.map((l) => l.length));
   return Array.from({ length: longest }, (_, i) => lists.flatMap((l) => (l[i] ? [l[i]!] : []))).flat();
 }
 
 /** One entry per bill: matched phrases unioned in request order, a non-null sponsorId kept. */
-function merge(bills: RelatedBill[], keywords: string[]): RelatedBill[] {
-  const byId = new Map<string, RelatedBill>();
+function merge(bills: Found[], keywords: string[]): Found[] {
+  const byId = new Map<string, Found>();
   for (const b of bills) {
     const prev = byId.get(b.billId);
     byId.set(b.billId, prev ? { ...prev, sponsorId: prev.sponsorId ?? b.sponsorId, matched: [...prev.matched, ...b.matched] } : b);
@@ -131,18 +148,41 @@ async function inSequence<T, R>(items: T[], run: (item: T) => Promise<R>, now: (
   return out;
 }
 
-export async function searchRelatedHandler(data: unknown, uid: string | undefined, d: RelatedDeps): Promise<RelatedBill[]> {
+/** What a request with `withSource: true` gets: which path answered, even when it found nothing. */
+export interface RelatedAnswer { source: "index" | "live"; bills: RelatedBill[] }
+
+/** The bare list for an old panel; `{ source, bills }` when the request says `withSource: true` (rule 5: the panel logs where the words went). */
+export async function searchRelatedHandler(data: unknown, uid: string | undefined, d: RelatedDeps): Promise<RelatedBill[] | RelatedAnswer> {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in first.");
   const parsed = parse(data);
+  const answer = await answerFor(parsed, uid, d);
+  return parsed.withSource ? answer : answer.bills;
+}
+
+async function answerFor(parsed: ReturnType<typeof parse>, uid: string, d: RelatedDeps): Promise<RelatedAnswer> {
   const { jurisdiction, memberIds } = parsed;
   // A repeated keyword is searched once; the first spelling wins (the cache key is lowercased).
   const keywords = parsed.keywords.filter((k, i) => parsed.keywords.findIndex((o) => o.toLowerCase() === k.toLowerCase()) === i);
+  // Answered from the nightly index when it is fresh: no upstream request, no phrase cache, and the fresh-lookup limit
+  // below is NOT counted (it protects the upstream services, which this path never calls).
+  const indexId = jurisdiction === "us" ? `us-${congressForDate(d.now())}` : `wi-${wiSessionForDate(d.now())}`;
+  const index = await loadIndex(d.indexStore, indexId, d.now().getTime());
+  if (index) {
+    try {
+      // Wisconsin records carry no sponsor, so memberIds has no effect there; policy areas are federal only.
+      return { source: "index", bills: searchIndex(index, keywords, { policyAreas: jurisdiction === "us" ? parsed.policyAreas : [], memberIds: jurisdiction === "us" ? memberIds : [] }) };
+    } catch (failure) {
+      // One malformed stored record must not take the search down until the next build: the live path answers, under its
+      // own rules. Logged: the index id and the failure only, never a phrase, member ID or account.
+      logError("The bill index search failed; answering from the live search", { id: indexId, reason: failure instanceof Error ? failure.message : "error" });
+    }
+  }
   if (!d.allowFetch(uid)) throw new HttpsError("resource-exhausted", "Too many searches for now. Try again later.");
 
   const congress = congressForDate(d.now());
   const period = jurisdiction === "us" ? congress : wiSessionForDate(d.now());
   const phraseSearch = (phrase: string) =>
-    cached(d.searchCache, d, `${jurisdiction}-${period}-${phrase.toLowerCase()}`, () => (jurisdiction === "us" ? govinfo(d, phrase, congress) : openStates(d, phrase, period))).then(
+    cached(d.searchCache, "phrase results", d, `${jurisdiction}-${period}-${phrase.toLowerCase()}`, () => (jurisdiction === "us" ? govinfo(d, phrase, congress) : openStates(d, phrase, period))).then(
       (bills) => bills.map((b) => ({ ...b, matched: [phrase] })), // a stored result is shared by every reader of the phrase, whatever its case
     );
   const members = jurisdiction === "us" ? memberIds.map((id) => memberBills(d, id, congress)) : [];
@@ -153,7 +193,7 @@ export async function searchRelatedHandler(data: unknown, uid: string | undefine
   const unavailable = () => new HttpsError("unavailable", "The official records could not be reached.");
   if ([...memberSettled, ...phraseSettled].every((s) => s.status === "rejected")) throw unavailable();
 
-  const fulfilled = (list: PromiseSettledResult<RelatedBill[]>[]) => list.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
+  const fulfilled = (list: PromiseSettledResult<Found[]>[]) => list.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
   // A phrase refused or never started (the budget) means the search is not complete, whatever the other phrases found:
   // the panel may then say "no bill matches" only for a place whose every phrase was searched. Member lists are a bonus
   // source and do not count. The phrases that did answer are already stored, so the reader's Retry asks only for the rest.
@@ -163,5 +203,8 @@ export async function searchRelatedHandler(data: unknown, uid: string | undefine
   if (incomplete) throw unavailable();
   // One round-robin over member lists then phrases, so members cannot crowd phrase results out of the twenty.
   // Only lists that answered take part; each phrase keeps its own request-order rank through `matched`.
-  return merge(interleave([...fulfilled(memberSettled), ...fulfilled(phraseSettled)]), keywords).slice(0, MAX_RESULTS);
+  const bills = merge(interleave([...fulfilled(memberSettled), ...fulfilled(phraseSettled)]), keywords)
+    .slice(0, MAX_RESULTS)
+    .map((b) => ({ ...b, subjects: [], line: null, source: "live" as const }));
+  return { source: "live", bills };
 }

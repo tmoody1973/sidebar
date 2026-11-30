@@ -57,7 +57,7 @@ describe("lookupBillHandler", () => {
 
   it("returns a cached record under 6 hours old without fetching", async () => {
     const d = deps();
-    d.store.set("us-119-hr-1", { billId: "us-119-hr-1", otherTitles: [], fetchedAt: NOW.getTime() - HOUR });
+    d.store.set("us-119-hr-1", { billId: "us-119-hr-1", otherTitles: [], policyArea: null, fetchedAt: NOW.getTime() - HOUR });
     expect(await call(d, "us-119-hr-1")).toMatchObject({ billId: "us-119-hr-1" });
     expect(d.fetchJson).not.toHaveBeenCalled();
   });
@@ -77,7 +77,7 @@ describe("lookupBillHandler", () => {
 
   it("still serves a cached bill to an account over the limit", async () => {
     const d = deps({ allowFetch: () => false });
-    d.store.set("us-119-hr-1", { billId: "us-119-hr-1", otherTitles: [], fetchedAt: NOW.getTime() - HOUR });
+    d.store.set("us-119-hr-1", { billId: "us-119-hr-1", otherTitles: [], policyArea: null, fetchedAt: NOW.getTime() - HOUR });
     expect(await call(d, "us-119-hr-1")).toMatchObject({ billId: "us-119-hr-1" });
   });
 
@@ -86,6 +86,17 @@ describe("lookupBillHandler", () => {
     d.store.set("us-119-hr-1", { billId: "us-119-hr-1", fetchedAt: NOW.getTime() - HOUR });
     expect(await call(d, "us-119-hr-1")).toMatchObject({ shortTitle: "One Big Beautiful Bill Act" });
     expect(d.fetchJson).toHaveBeenCalled();
+  });
+
+  it("refetches a cached record saved before policy areas were stored; serves one with policyArea null", async () => {
+    const stale = deps();
+    stale.store.set("us-119-hr-1", { billId: "us-119-hr-1", otherTitles: [], fetchedAt: NOW.getTime() - HOUR });
+    expect(await call(stale, "us-119-hr-1")).toMatchObject({ policyArea: "Economics and Public Finance" });
+    expect(stale.fetchJson).toHaveBeenCalled();
+    const fresh = deps();
+    fresh.store.set("us-119-hr-1", { billId: "us-119-hr-1", otherTitles: [], policyArea: null, fetchedAt: NOW.getTime() - HOUR });
+    await call(fresh, "us-119-hr-1");
+    expect(fresh.fetchJson).not.toHaveBeenCalled();
   });
 
   it("maps a Congress.gov 404 to not-found", async () => {

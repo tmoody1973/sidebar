@@ -2,7 +2,7 @@
 // (access is controlled by Auth, Firestore rules and App Check). Data API keys live only in Functions.
 
 import { DEFAULT_AI_CONFIG, initAi, type AiConfig } from "@sidebar/ai";
-import { chromeStorageStore, createLedger, displayNumber, lookupSent, ordinal, parseBillId, searchSent, timed, type BillRecord } from "@sidebar/core";
+import { chromeStorageStore, createLedger, displayNumber, lookupSent, ordinal, parseBillId, searchSent, searchSources, timed, type BillRecord } from "@sidebar/core";
 import { initializeApp } from "firebase/app";
 import { CustomProvider, initializeAppCheck } from "firebase/app-check";
 import { getAuth, signInAnonymously } from "firebase/auth/web-extension";
@@ -114,8 +114,10 @@ export function startFirebase(): Promise<void> {
 }
 
 const lookupBillCallable = httpsCallable<{ billId: string }, BillRecord>(functions, "lookupBill");
-type RelatedCandidate = { billId: string; title: string; sponsorId: string | null; matched: string[] };
-const searchRelatedCallable = httpsCallable<{ jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }, RelatedCandidate[]>(functions, "searchRelated");
+type RelatedCandidate = { billId: string; title: string; sponsorId: string | null; matched: string[]; subjects?: string[]; line?: string | null };
+type RelatedAnswer = RelatedCandidate[] | { source: "index" | "live"; bills: RelatedCandidate[] };
+type SearchRequest = { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[]; withSource: true; policyAreas?: string[] };
+const searchRelatedCallable = httpsCallable<SearchRequest, RelatedAnswer>(functions, "searchRelated");
 const mintSignInPassCallable = httpsCallable<Record<string, never>, { token: string }>(functions, "mintSignInPass");
 
 export const WEB_URL = "https://sidebar-law.web.app";
@@ -138,12 +140,25 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
   return (await timed(`server: lookup ${billId}`, () => lookupBillCallable({ billId }))).data;
 }
 
-// Stories with no bill number: only search words chosen on the device and member IDs are sent (rule 5 row).
+// Stories with no bill number: only search words chosen on the device, member IDs and official policy areas are sent.
 // chosenBy: who picked the words, for the ledger row only; it is not sent to the server.
-export async function searchRelated({ chosenBy, ...input }: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[]; chosenBy?: "device" | "cloud" }): Promise<RelatedCandidate[]> {
+// The row is written BEFORE the request, with the live wording (the worst case: the words may go on to the official
+// sites). Only an answer whose response-level source is "index" corrects it to the index wording. A live answer, a bare
+// array, an unknown source or a failed call leave it as written. If the correction itself fails the row overstates, which
+// is the safe direction; it never fails the search or hides the answer.
+export async function searchRelated({ chosenBy, ...input }: SearchRequest & { chosenBy?: "device" | "cloud" }): Promise<RelatedAnswer> {
   await ensureSignedIn();
-  const sources = input.jurisdiction === "us" ? "Congress.gov and GovInfo" : "Open States";
-  await ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, sources, chosenBy) });
-  return (await timed(`server: search related (${input.jurisdiction})`, () => searchRelatedCallable(input))).data;
+  const row = await ledger.append({
+    task: "Search for related bills", where: "lookup", door: "none",
+    sent: searchSent(input.keywords, input.memberIds, searchSources(input.jurisdiction, "live"), chosenBy, input.policyAreas),
+  });
+  const answer = (await timed(`server: search related (${input.jurisdiction})`, () => searchRelatedCallable(input))).data;
+  if (!Array.isArray(answer) && answer?.source === "index") {
+    try {
+      await ledger.amend(row.id, { sent: searchSent(input.keywords, input.memberIds, searchSources(input.jurisdiction, "index"), chosenBy, input.policyAreas) });
+    } catch (error) {
+      console.error("Search row could not be corrected to the index wording; it keeps the live wording", error);
+    }
+  }
+  return answer;
 }
-

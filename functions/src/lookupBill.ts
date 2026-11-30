@@ -76,8 +76,8 @@ export async function lookupBillHandler(data: unknown, uid: string | undefined, 
   if (!parts || typeof billId !== "string") throw new HttpsError("invalid-argument", "Not a valid bill ID.");
 
   const cached = await d.cache.get(billId);
-  // Records cached before titles were stored lack otherTitles; treat them as stale.
-  if (cached && Array.isArray(cached.otherTitles) && d.now().getTime() - cached.fetchedAt < CACHE_MS) return cached;
+  // Records cached before titles (otherTitles) or policy areas were stored are stale.
+  if (cached && Array.isArray(cached.otherTitles) && "policyArea" in cached && d.now().getTime() - cached.fetchedAt < CACHE_MS) return cached;
   if (!d.allowFetch(uid)) throw new HttpsError("resource-exhausted", "Too many lookups for now. Try again later.");
 
   let record: BillRecord;

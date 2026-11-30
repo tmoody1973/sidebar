@@ -6,11 +6,13 @@
   "scripts": {
     "test": "vitest run",
     "test:ui": "vitest --ui",
+    "test:e2e": "playwright test -c apps/web/playwright.config.ts",
     "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/ai --noEmit && tsc -p apps/extension --noEmit && tsc -p apps/web --noEmit && tsc -p functions --noEmit",
     "test:rules": "npx -y firebase-tools@latest emulators:exec --only firestore --project demo-sidebar \"vitest run --config rules-test/vitest.config.ts\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",
+    "@playwright/test": "1.65.1",
     "@sidebar/core": "workspace:*",
     "@testing-library/react": "16.3.3",
     "@types/chrome": "0.3.9",

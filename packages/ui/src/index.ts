@@ -1,5 +1,10 @@
 export { Badge, type BadgeKind } from "./Badge";
-export { ModelStatusChip } from "./ModelStatusChip";
+export { ModelStatusChip, modelStatusText } from "./ModelStatusChip";
+export { AppShell, navItems, type AppShellProps, type NavItem, type NavKey } from "./shell/AppShell";
+export { DeviceNote, type DeviceNoteProps } from "./shell/DeviceNote";
+export { PlannedPage } from "./shell/PlannedPage";
+export { NotFoundPage } from "./shell/NotFoundPage";
+export { downloadText } from "./download";
 export { DocketPage, type DocketPageProps } from "./docket/DocketPage";
 export { copyEntry, listDocket, markSeen, removeBill, saveBill, type DocketEntry } from "./docket/data";
 export { useOptimisticSave } from "./docket/useOptimisticSave";
@@ -9,3 +14,4 @@ export { chromeStorageConsent, decideSummary, localStorageConsent, type CloudCon
 export { AiModeControl, CloudConsentControl } from "./AiModeControl";
 export { chromeStorageAiMode, localStorageAiMode, type AiMode, type AiModeStore } from "./aiMode";
 export { LedgerPage } from "./ledger/LedgerPage";
+export { LandingPage, type LandingPageProps } from "./landing/LandingPage";

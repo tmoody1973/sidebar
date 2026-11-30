@@ -16,4 +16,10 @@
 
 **How we'll know if this was right:** The same eleven stories are run again, on the device and in the cloud, with the rule in place. The state budget bill and the one-word matches no longer appear, the data-center story still shows its bills, and every bill shown is read against its official title. Whatever unrelated bill remains is written down, with the verdict the model gave it.
 
+**Changed on 2026-11-30:** Once the nightly index of official descriptions and subject headings existed (decision 024), a matched official subject heading was allowed to count as one of the two ties. Reviews on real data then showed that alone let wrong cards back in, so two refinements were made, with Claude making the call on the owner's behalf:
+- A matched heading counts as one tie only when the search phrase has two or more meaningful words, and the shared title word is a different word from the ones in the heading. Otherwise a one-word phrase such as "housing" or "state taxes" would count the same fact twice, as a heading and as a shared title word.
+- The shared words of one search phrase count together as one tie. Two words from the same phrase are one idea, not two independent connections. Nine more common description words ("report(s)", "created", "grant(s)", "modified", "established", "increased", "revised": seven stems) join the list of words that fill official text and do not count.
+
+Why: the wrong cards the reviews reproduced on real data. "Interest Rates on Late Taxes Act" came back for a utility-rate story; "School Freedom Act of 2026" appeared for the phrase "state taxes", filed under "Transfer and inheritance taxes"; the veterans' compensation increase appeared for "rate increase"; and "Insulin cost sharing cap set" appeared through "Food stamp cost-sharing". What it costs: fewer "same subject area" cards. A miss is preferred to a wrong card. Known limit: two generic words from two different phrases can still pass (a Wisconsin bill matched on "financial, regulatory").
+
 **What actually happened:**

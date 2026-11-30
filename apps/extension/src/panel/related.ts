@@ -8,7 +8,13 @@ import { matchMember, sharedKeywords, type Member, type Votes } from "@sidebar/c
 import type { Page } from "./pipeline";
 import { blockedWords, words } from "./names";
 
-type Candidate = { billId: string; title: string; sponsorId: string | null; matched: string[] };
+// subjects, line: official headings and description from the nightly index; a function that predates them sends neither.
+// described: set by the panel (never read from the server) for a Wisconsin index answer, whose records have no title:
+// `title` then holds the official description line, and the reason says so.
+type Candidate = { billId: string; title: string; sponsorId: string | null; matched: string[]; subjects?: string[]; line?: string | null; described?: boolean };
+type SearchAnswer = Candidate[] | { source: "index" | "live"; bills: Candidate[] };
+// The answer is an object from the new function and a bare array from an older one; the ledger row (firebase.ts) is the only reader of `source`.
+const billsOf = (a: SearchAnswer): Candidate[] => (Array.isArray(a) ? a : Array.isArray(a?.bills) ? a.bills : []);
 
 export type Place = "wi" | "us";
 export const PLACES: readonly Place[] = ["wi", "us"];
@@ -18,7 +24,7 @@ export type Stage = { step: "topics" } | { step: "searching"; places: Place[] } 
 export interface RelatedDeps {
   members: readonly Member[];
   findIssues(input: { headline: string; text: string }): Promise<Issues>;
-  searchRelated(input: { jurisdiction: Place; keywords: string[]; memberIds: string[] }): Promise<Candidate[]>;
+  searchRelated(input: { jurisdiction: Place; keywords: string[]; memberIds: string[]; withSource: true; policyAreas?: string[] }): Promise<SearchAnswer>;
   judgeRelatedMany(input: { headline: string; text: string; titles: string[] }): Promise<{ judgment: RelatedJudgment; votes: Votes }[]>;
 }
 
@@ -52,15 +58,28 @@ const MIN_SHARED_FOR_AREA = 2;
 const TITLE_BOILERPLATE = new Set([
   "united", "code", "amend", "title", "section", "chapter", "member", "certain", "various", "requirement", "provision",
   "granting", "rule", "making", "authority", "appropriation", "creating", "requiring", "providing", "penalty", "purpose",
+  // Common in official description lines (Wisconsin candidates are compared by their description): "report" is also
+  // "reports", "grant" also "grants", as sharedKeywords stems them.
+  "report", "created", "grant", "modified", "established", "increased", "revised",
 ]);
 
 // m: the bill's sponsor, only when code found that lawmaker's surname in the story (never on the model's word alone).
-function reasonFor(c: Candidate, shared: string[], m: Member | undefined): string {
+// heading: the bill's first official subject heading, when the index had one (a tie in its own right, written first).
+function reasonFor(c: Candidate, shared: string[], m: Member | undefined, place: Place, heading: string | undefined): string {
   const parts: string[] = [];
+  if (heading) parts.push(place === "us" ? `Congress.gov files this bill under \u201C${heading}\u201D.` : `The Wisconsin Legislature's subject index files this bill under \u201C${heading}\u201D.`);
   if (m) parts.push(`Sponsored by ${m.chamber === "Senate" ? "Sen." : "Rep."} ${m.nickname ?? m.first} ${m.last}, who is named in this story.`);
-  if (shared.length > 0) parts.push(`Title and story both mention: ${shared.slice(0, 3).join(", ")}.`);
+  if (shared.length > 0) parts.push(`${c.described ? "Official description" : "Title"} and story both mention: ${shared.slice(0, 3).join(", ")}.`);
   else if (!m && c.matched[0]) parts.push(`Sidebar's search of the official records for \u201C${c.matched[0]}\u201D returned this bill.`);
   return parts.join(" ");
+}
+
+// The judge reads the title plus the official description when it adds something; cut by code point, never mid-character.
+const JUDGE_TEXT_CHARS = 300;
+function judgeText(c: Candidate): string {
+  const line = typeof c.line === "string" ? c.line.trim() : "";
+  if (!line || line.toLowerCase() === c.title.trim().toLowerCase()) return c.title;
+  return [...`${c.title} \u2014 ${line}`].slice(0, JUDGE_TEXT_CHARS).join("");
 }
 
 const chunks = <T>(xs: readonly T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
@@ -89,7 +108,10 @@ export async function findRelated(
 
   const memberIds = [...new Set(issues.lawmakers.flatMap((l) => matchMember(deps.members, { name: l.name }) ?? []))].slice(0, 3);
   onStage?.({ step: "searching", places: chosen });
-  const settled = await Promise.allSettled(chosen.map((p) => deps.searchRelated({ jurisdiction: p, keywords, memberIds: p === "us" ? memberIds : [] })));
+  const policyAreas = issues.policyAreas ?? []; // a missing or invalid field was already cleaned to [] by the reader (a test double may omit it)
+  const settled = await Promise.allSettled(
+    chosen.map((p) => deps.searchRelated({ jurisdiction: p, keywords, memberIds: p === "us" ? memberIds : [], withSource: true, ...(p === "us" && policyAreas.length > 0 ? { policyAreas } : {}) })),
+  );
   const searched = chosen.filter((_, i) => settled[i]!.status === "fulfilled");
   const failed = chosen.filter((_, i) => settled[i]!.status === "rejected");
   for (const [i, r] of settled.entries()) if (r.status === "rejected") console.error(`Related-bill search failed (${chosen[i]})`, r.reason);
@@ -103,11 +125,19 @@ export async function findRelated(
   const said = new Set(words(`${page.title} ${page.text}`));
   // sharedKeywords clips a final "s" ("risks" → "risk", "business" → "busines"): quote the word as the story has it.
   const asSaid = (shared: string[]) => shared.flatMap((w) => (said.has(w) ? [w] : said.has(`${w}s`) ? [`${w}s`] : []));
+  // Which search phrase each word belongs to (the first that holds it), normalised as the shared words are: the words of
+  // one phrase, or of one hyphenated compound, are one fact and count as one tie ("rate increase" → rate, increase).
+  const phraseOf = new Map<string, number>();
+  keywords.forEach((k, i) => { for (const w of sharedKeywords(k, k)) if (!phraseOf.has(w)) phraseOf.set(w, i); });
   const lists = settled.flatMap((r, i) => {
     if (r.status !== "fulfilled") return [];
-    const ranked = r.value
+    // The Wisconsin index has no bill titles: its "title" is one subject-index line, arbitrary for a many-line bill. The
+    // best-matching official description line is what is shown, judged and compared with the story instead.
+    const described = chosen[i] === "wi" && !Array.isArray(r.value) && r.value?.source === "index";
+    const ranked = billsOf(r.value)
       // The function is deployed apart from the panel: one that predates `matched` sends none, which means "not known".
-      .map((c): Candidate => ({ ...c, matched: Array.isArray(c.matched) ? c.matched : [] }))
+      .map((c): Candidate => ({ ...c, matched: Array.isArray(c.matched) ? c.matched : [], described }))
+      .map((c) => (described && typeof c.line === "string" && c.line.trim() !== "" ? { ...c, title: c.line.trim() } : c))
       .map((c) => {
         const shared = sharedKeywords(storyWords, c.title);
         return { c, shared, score: 2 * c.matched.length + shared.length + (c.sponsorId ? 1 : 0) };
@@ -127,7 +157,7 @@ export async function findRelated(
     // One list after another: the on-device model answers one prompt at a time.
     let verdicts: Awaited<ReturnType<RelatedDeps["judgeRelatedMany"]>>;
     try {
-      verdicts = await deps.judgeRelatedMany({ headline: page.title, text: page.text, titles: list.map((x) => x.c.title) });
+      verdicts = await deps.judgeRelatedMany({ headline: page.title, text: page.text, titles: list.map((x) => judgeText(x.c)) });
     } catch (error) {
       // The first list failing, or a later one when nothing was picked, is the caller's error card, never "none matched".
       if (judged === 0) throw error;
@@ -145,9 +175,18 @@ export async function findRelated(
       // The sponsor counts as named only when code finds the surname in the story: the lawmaker list is the model's.
       const sponsor = c.sponsorId ? deps.members.find((m) => m.id === c.sponsorId) : undefined;
       const named = sponsor !== undefined && words(sponsor.last).every((w) => said.has(w)) ? sponsor : undefined;
-      const ties = shared.filter((w) => !TITLE_BOILERPLATE.has(w) && asSaid([w]).length > 0).length;
+      // A heading from the index (it holds every word of one search phrase) is one tie; the model's own policy areas never are.
+      const heading = Array.isArray(c.subjects) ? c.subjects.find((x) => typeof x === "string" && x.trim() !== "") : undefined;
+      const counted = shared.filter((w) => !TITLE_BOILERPLATE.has(w) && asSaid([w]).length > 0);
+      // The heading is a second fact only when some counted title word is not one of its own words: "rates" in the title
+      // and in "Interest, dividends, interest rates" is one fact counted twice. Same normalisation as the shared words.
+      const headingWords = heading ? new Set(sharedKeywords(heading, heading)) : new Set<string>();
+      const headingTie = heading !== undefined && counted.some((w) => !headingWords.has(w));
+      // A word in no phrase is a tie of its own; the words of one phrase together are one.
+      const wordTies = new Set(counted.map((w) => (phraseOf.has(w) ? `phrase ${phraseOf.get(w)}` : `word ${w}`))).size;
+      const ties = wordTies + (headingTie ? 1 : 0);
       if (judgment !== "same policy" && !named && ties < MIN_SHARED_FOR_AREA) continue;
-      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, quoted, named), votes, score });
+      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, quoted, named, place, headingTie ? heading : undefined), votes, score });
     }
   }
   // Same policy first; then stronger agreement (2 of 2 before 2 of 3); then the code score.

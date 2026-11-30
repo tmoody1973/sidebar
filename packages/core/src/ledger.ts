@@ -52,6 +52,26 @@ export function chromeStorageStore(key = "ledger"): LedgerStore {
   };
 }
 
+export type LedgerTotals = { onDevice: number; cloud: number; lookups: number; articleTextSent: number };
+
+export function totalsOf(rows: readonly LedgerRow[]): LedgerTotals {
+  const count = (where: Where) => rows.filter((r) => r.where === where).length;
+  const sentPrivate = rows.filter((r) => r.door === "private" && r.where !== "on-device");
+  return {
+    onDevice: count("on-device"),
+    cloud: count("cloud"),
+    lookups: count("lookup"),
+    // Anything that came through the private door and did not stay on the device: one per approval group, one per ungrouped row.
+    articleTextSent: sentPrivate.filter((r) => !r.group).length + new Set(sentPrivate.flatMap((r) => (r.group ? [r.group] : []))).size,
+  };
+}
+
+/** Monday 00:00 local time of the week holding `now`, in epoch ms. */
+export function startOfWeek(now: Date): number {
+  const daysSinceMonday = (now.getDay() + 6) % 7;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysSinceMonday).getTime();
+}
+
 export function createLedger(store: LedgerStore) {
   // Appends run one after another so parallel lookups never overwrite each other's rows (rule 5).
   // ponytail: serialises within one page; two extension pages appending in the same instant can still race.
@@ -70,22 +90,24 @@ export function createLedger(store: LedgerStore) {
       queue = next.catch(() => undefined);
       return next;
     },
+    // Replaces the wording of one row in place (same id, time and position), in the same queue as append. Only `sent` can
+    // change: it is not what totals count. An unknown id changes nothing. Used to correct a row to the true source once known.
+    amend(id: string, patch: Partial<Pick<LedgerRow, "sent">>): Promise<void> {
+      const next = queue.then(async () => {
+        const rows = await store.read();
+        if (!rows.some((r) => r.id === id)) return;
+        await store.write(rows.map((r) => (r.id === id ? { ...r, ...(patch.sent === undefined ? {} : { sent: patch.sent }) } : r)));
+      });
+      queue = next.catch(() => undefined);
+      return next;
+    },
     list: (): Promise<LedgerRow[]> => store.read(),
     // Stored rows this instance appended (same order as list()); rows dropped by MAX_ROWS are absent.
     async mine(): Promise<LedgerRow[]> {
       return (await store.read()).filter((r) => written.has(r.id));
     },
-    async totals(): Promise<{ onDevice: number; cloud: number; lookups: number; articleTextSent: number }> {
-      const rows = await store.read();
-      const count = (where: Where) => rows.filter((r) => r.where === where).length;
-      const sentPrivate = rows.filter((r) => r.door === "private" && r.where !== "on-device");
-      return {
-        onDevice: count("on-device"),
-        cloud: count("cloud"),
-        lookups: count("lookup"),
-        // Anything that came through the private door and did not stay on the device: one per approval group, one per ungrouped row.
-        articleTextSent: sentPrivate.filter((r) => !r.group).length + new Set(sentPrivate.flatMap((r) => (r.group ? [r.group] : []))).size,
-      };
+    async totals(): Promise<LedgerTotals> {
+      return totalsOf(await store.read());
     },
     clear: (): Promise<void> => store.write([]),
   };

@@ -3,8 +3,9 @@ import { StrictMode, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import { cloudReason, getModelStatus, summarizeOfficial, summarizeOfficialHybrid } from "@sidebar/ai";
 import type { BillRecord } from "@sidebar/core";
-import { BillPage, chromeStorageAiMode, chromeStorageConsent, markSeen, type CloudOption } from "@sidebar/ui";
+import { AppShell, BillPage, chromeStorageAiMode, chromeStorageConsent, markSeen, type CloudOption } from "@sidebar/ui";
 import { db, ensureSignedIn, lookupBill, startFirebase } from "../firebase";
+import { DOCKET_HREF, EXT_NAV } from "./nav";
 
 const billId = new URLSearchParams(location.search).get("id") ?? "";
 
@@ -37,7 +38,11 @@ function Page() {
     }
   }, []);
 
-  return <BillPage billId={billId} lookupBill={lookupBill} summarize={summarize} cloud={cloud} onLoaded={onLoaded} docketHref="docket.html" />;
+  return (
+    <AppShell current="docket" items={EXT_NAV}>
+      <BillPage billId={billId} lookupBill={lookupBill} summarize={summarize} cloud={cloud} onLoaded={onLoaded} docketHref={DOCKET_HREF} />
+    </AppShell>
+  );
 }
 
 const root = document.getElementById("root");

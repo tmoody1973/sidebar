@@ -30,3 +30,7 @@ jobs:
         run: pnpm test
       - name: Build extension, web app and Cloud Functions
         run: pnpm -r build
+      - name: Install the end-to-end test browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: End-to-end tests (fake services, no network)
+        run: pnpm test:e2e

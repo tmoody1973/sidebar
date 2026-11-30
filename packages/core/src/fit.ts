@@ -8,7 +8,7 @@ export function isPlaceholder(r: BillRecord): boolean {
 
 // Words every legislative story and record share; overlap on these proves nothing about the topic.
 // ponytail: hand list; extend when a test article shows a new false overlap.
-const STOP_WORDS = new Set([
+export const STOP_WORDS = new Set([
   "act", "bill", "bills", "the", "and", "for", "with", "that", "this", "from", "into", "other", "purposes",
   "would", "will", "also", "more", "than", "only", "such", "some", "each", "their", "they", "have", "been", "about", "after",
   "under", "which", "these", "those", "must", "made", "make", "makes", "year", "years", "million", "billion",

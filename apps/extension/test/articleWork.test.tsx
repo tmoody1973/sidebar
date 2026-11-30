@@ -116,11 +116,11 @@ describe("the tools: what work can send with", () => {
     const result = hook();
     await run(result, undefined, async (tools) => {
       await tools.checkCandidates({ items: [] });
-      await tools.searchRelated({ jurisdiction: "wi", keywords: ["rent"], memberIds: [] });
+      await tools.searchRelated({ jurisdiction: "wi", keywords: ["rent"], memberIds: [], withSource: true });
     });
     expect(ai.checkCandidates).toHaveBeenCalledTimes(1);
     expect(ai.cloudReader).not.toHaveBeenCalled();
-    expect(fb.searchRelated).toHaveBeenCalledWith({ jurisdiction: "wi", keywords: ["rent"], memberIds: [] }); // words chosen on the device
+    expect(fb.searchRelated).toHaveBeenCalledWith({ jurisdiction: "wi", keywords: ["rent"], memberIds: [], withSource: true }); // words chosen on the device
   });
 
   it("with an approval the model calls go through that approval's cloud reader, and the search row says the cloud chose the words", async () => {
@@ -128,11 +128,11 @@ describe("the tools: what work can send with", () => {
     const result = hook();
     await run(result, APPROVAL, async (tools) => {
       await tools.findIssues({ headline: "h", text: "t" });
-      await tools.searchRelated({ jurisdiction: "wi", keywords: ["rent"], memberIds: [] });
+      await tools.searchRelated({ jurisdiction: "wi", keywords: ["rent"], memberIds: [], withSource: true });
     });
     expect(ai.cloudReader).toHaveBeenCalledWith(APPROVAL);
     expect(ai.findIssues).not.toHaveBeenCalled();
-    expect(fb.searchRelated).toHaveBeenCalledWith({ jurisdiction: "wi", keywords: ["rent"], memberIds: [], chosenBy: "cloud" });
+    expect(fb.searchRelated).toHaveBeenCalledWith({ jurisdiction: "wi", keywords: ["rent"], memberIds: [], withSource: true, chosenBy: "cloud" });
     expect(ids(result.current.rowsOf(A))).toEqual(["Cloud call"]);
   });
 });

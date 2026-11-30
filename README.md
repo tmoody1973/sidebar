@@ -4,7 +4,7 @@
 
 Sidebar is a Chrome extension and a web app that show the legislation behind a news story. Open a story that cites a bill, click Sidebar, and a side panel shows each bill's official title, where it stands, its sponsor, its last action and a link to the official record. Save bills to a docket that tells you when they move.
 
-The article never leaves your computer. Gemini Nano reads it on the device through Firebase AI Logic; plain code looks up the official record; a privacy ledger lists every request Sidebar makes and exactly what it sent.
+The article stays on your computer unless you approve a cloud read for it. Gemini Nano reads it on the device through Firebase AI Logic; plain code looks up the official record; a privacy ledger lists every request Sidebar makes and exactly what it sent.
 
 - Hosted web app: https://sidebar-law.web.app
 - Built for the Firebase #BuildHybridAI 2026 hackathon
@@ -31,12 +31,12 @@ Every model call goes through the Firebase AI Logic client SDK (`firebase/ai`). 
 | --- | --- | --- | --- | --- |
 | `packages/ai/src/private.ts` | `checkCandidates` | `ONLY_ON_DEVICE`, one ask for every bill number in the story | The headline, the dateline and, for each bill-number match, the sentences around it (the one before, the match, the one after) | `apps/extension/src/panel/pipeline.ts` |
 | `packages/ai/src/private.ts` | `checkTitleFits` | `ONLY_ON_DEVICE`, rotated vote (2–3 asks) for each bill, one bill per question | One bill's sentences plus its official titles and the start of its official summary | `apps/extension/src/panel/pipeline.ts` |
-| `packages/ai/src/private.ts` | `findIssues` | `ONLY_ON_DEVICE`; returns the story's topics and the words a bill title would use, as search phrases | The headline and the first 6,000 characters of a story with no bill number | `apps/extension/src/panel/related.ts` |
-| `packages/ai/src/private.ts` | `judgeRelatedMany` | `ONLY_ON_DEVICE`, rotated vote (2–3 asks) for each list of up to four bills; at most two lists per search (eight bills) | The headline, the first 2,500 characters of the story, and up to four official bill titles per list | `apps/extension/src/panel/related.ts` |
+| `packages/ai/src/private.ts` | `findIssues` | `ONLY_ON_DEVICE`; returns the story's topics and the words a bill title would use, as search phrases, and up to two official Congress.gov policy areas (each exactly one of a fixed list of 32; the model cannot add its own) | The headline and the first 6,000 characters of a story with no bill number | `apps/extension/src/panel/related.ts` |
+| `packages/ai/src/private.ts` | `judgeRelatedMany` | `ONLY_ON_DEVICE`, rotated vote (2–3 asks) for each list of up to four bills; at most two lists per search (eight bills) | The headline, the first 2,500 characters of the story, and for up to four bills per list the official title plus, when the bill has one, its official description (Wisconsin: the Legislature's one-line description) | `apps/extension/src/panel/related.ts` |
 | `packages/ai/src/public.ts` | `summarizeOfficial` | `ONLY_ON_DEVICE` | The public official bill summary | `apps/extension/src/panel/BillCard.tsx`, `packages/ui/src/bill/SummaryBlock.tsx` |
 | `packages/ai/src/public.ts` | `summarizeOfficialHybrid` | `PREFER_ON_DEVICE` (fits on the device) or `ONLY_IN_CLOUD` (too long), **only after the reader consents** | The public official bill summary, nothing else | `packages/ui/src/bill/SummaryBlock.tsx` (website and extension bill pages), `apps/extension/src/panel/BillCard.tsx` (only when the reader chose "always") |
 | `packages/ai/src/consented.ts` | `cloudReader(approval)` → `checkCandidates`, `checkTitleFits` | `ONLY_IN_CLOUD`, **only with an approval created by the reader pressing "Send article text"**; one ask for every bill number, then a rotated vote (2–3 asks) covering all the story's bills in one question per round | The same inputs as the two on-device rows above, for the one article named on the consent card: first the sentences around each bill number with the headline and dateline; then, for numbers that matched an official record, those sentences again with the record's official titles and the start of its summary. The consent card says both, and each request's ledger row says what that request carried | `apps/extension/src/panel/articleWork.ts` (cloud read) |
-| `packages/ai/src/consented.ts` | `cloudReader(approval)` → `findIssues`, `judgeRelatedMany` | `ONLY_IN_CLOUD`, **only with a separate approval for the related-bills step** | The same inputs as the two on-device rows above: first the headline and the first 6,000 characters; then, if the search found bills, the headline and the first 2,500 characters again with those bills' official titles, in up to six requests (two lists of up to four bills, 2–3 asks each). The consent card says both | `apps/extension/src/panel/articleWork.ts` (cloud related search) |
+| `packages/ai/src/consented.ts` | `cloudReader(approval)` → `findIssues`, `judgeRelatedMany` | `ONLY_IN_CLOUD`, **only with a separate approval for the related-bills step** | The same inputs as the two on-device rows above: first the headline and the first 6,000 characters; then, if the search found bills, the headline and the first 2,500 characters again with those bills' official titles and descriptions, in up to six requests (two lists of up to four bills, 2–3 asks each). The consent card says both | `apps/extension/src/panel/articleWork.ts` (cloud related search) |
 | `packages/ai/src/index.ts` | `prepareModel` (`initializeDeviceModel`) | on-device download | none | Panel "Get the on-device model" button |
 
 The prompts, answer parsing and voting for both doors live in `packages/ai/src/reader.ts`, which reaches no model: each door hands it a function that asks its own model.
@@ -68,7 +68,9 @@ This covers the check that an official record matches a bill number in the story
 
 Measured on the 21-story test set (`docs/qa/voting-eval.md`): **0 wrong cards** across 19 bill-number stories; 56 on-device decisions, 1 of which needed a tie-break.
 
-Stories with no bill number send nothing until you press **Look for related bills**; with the on-device model, only a few search words chosen on the device and member ID numbers then leave it. With no on-device model, the search can run in the cloud only after its own consent prompt, asked every time; the headline and the start of the article are then sent to the cloud model as well (see the table above). You choose where the search goes: the Wisconsin Legislature, Congress, or both (both are ticked to start). Sidebar drops any search phrase that has a word of the surname of a lawmaker its reading of the story finds (it over-blocks on purpose: every word of the name but a known first name); a member of Congress it recognizes is sent as a member ID instead, to the Congress search only.
+Stories with no bill number send nothing until you press **Look for related bills**; with the on-device model, only a few search words and up to two policy-area names chosen on the device, plus member ID numbers, then leave it (the panel says: "It sends only a few search words and up to two policy-area names chosen on your device, plus member ID numbers for any lawmakers it recognizes — never the article."). With no on-device model, the search can run in the cloud only after its own consent prompt, asked every time; the headline and the start of the article are then sent to the cloud model as well (see the table above). You choose where the search goes: the Wisconsin Legislature, Congress, or both (both are ticked to start). Where those words go: to Sidebar's own server (`searchRelated`), which answers from its nightly index of official bill descriptions and subject headings (see "The nightly index" below) when that index is under 72 hours old, and makes no request to any other site. Only when the index is missing or older than 72 hours does it search live, sending the same words to Congress.gov / GovInfo (Congress) or Open States (Wisconsin). The privacy ledger row is written before the words leave, and says "Sidebar's server then searched Congress.gov and GovInfo" (or "Open States"); when the server answers from the index, Sidebar corrects the row to say "Sidebar's index of Congress.gov records" (or "Sidebar's index of the Wisconsin Legislature's subject index"). Any policy areas sent appear in the row as "Policy areas: …", and the footer counts them ("N policy area(s)"). If the cloud model chose the words (only after your separate approval), the consent card says: "To find this story's topic, Sidebar would send the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud. A few search words, up to two policy-area names, and the ID numbers of any lawmakers it recognizes, would then go to Sidebar's server to search the official records. If that search finds bills, the headline and the first 2,500 characters are sent to the cloud model again, in up to six requests, with those bills' official titles and descriptions, so it can judge which are related. Your profile and notes stay here. Sidebar asks every time."
+
+Sidebar drops any search phrase that has a word of the surname of a lawmaker its reading of the story finds (it over-blocks on purpose: every word of the name but a known first name); a member of Congress it recognizes is sent as a member ID instead, to the Congress search only.
 
 ## Privacy design
 
@@ -77,7 +79,7 @@ Stories with no bill number send nothing until you press **Look for related bill
 - **An off switch.** Settings in the panel has an "AI mode" control. "On-device only" turns off every cloud feature in the extension: cloud reading and cloud summaries. The website is a separate site with its own storage; it has no such control yet and never reads articles.
 - **A guard before every on-device call.** In `@firebase/ai` 3.1.0, `callCloudOrDevice()` sends a request to the cloud when Chrome's `LanguageModel` object is missing, even in `ONLY_ON_DEVICE` mode. So `packages/ai/src/guard.ts` checks that `LanguageModel` exists and reports `available` before every call, and refuses otherwise. Nothing is sent.
 - **Code finds bill numbers, the model judges context.** A regular expression scans the whole article for bill-number patterns; Gemini Nano reads only the sentences around each match. This keeps long articles fast and keeps the model from inventing numbers.
-- **The database accepts only bill IDs.** `firestore.rules` lets a user save exactly four fields per bill (`billId`, `savedAt`, `lastSeenActionDate`, `lastSeenActionText`). A write with anything else, such as an article title, is refused. 17 emulator tests in `rules-test/` prove it.
+- **The database accepts only bill IDs.** `firestore.rules` lets a user save exactly four fields per bill (`billId`, `savedAt`, `lastSeenActionDate`, `lastSeenActionText`). A write with anything else, such as an article title, is refused. 18 emulator tests in `rules-test/` (counted from `rules-test/rules.test.ts`) prove it.
 - **The privacy ledger** is stored only on the device. It lists every request Sidebar's code makes. It does not list Firebase's own background traffic, such as keeping you signed in.
 - **API keys** for Congress.gov (the same key serves GovInfo) and Open States live in Cloud Secret Manager and are used only by the `lookupBill` and `searchRelated` Cloud Functions. They are not in this repository or the extension.
 
@@ -123,7 +125,7 @@ For the website on localhost, App Check runs in debug mode. Put a debug token in
   - **Context7** for current library documentation before writing code against Firebase, Vitest, HeroUI, Tailwind CSS and others.
   - **Firebase agent skills** (installed by `firebase init ailogic`, listed in `skills-lock.json`): `firebase-basics`, `firebase-ai-logic-basics`, `firebase-auth-basics`, `firebase-firestore`, `firebase-hosting-basics`, `firebase-remote-config-basics`, `firestore-rules-creation`, `firebase-security-rules-auditor` and others; the `firestore-rules-author` agent wrote `firestore.rules`.
   - Chrome's **`chrome-extensions`** and **`modern-web-guidance`** skills (Chrome's "Build extensions with coding agents" guidance); the extension keeps `apps/extension/CHROMEWEBSTORE.md`.
-- **Firebase**: AI Logic (hybrid inference, Gemini Nano on device), Authentication (anonymous, custom token, Google), Firestore, Cloud Functions (2nd gen, Node 22), Remote Config, App Check (reCAPTCHA Enterprise), Hosting, Secret Manager.
+- **Firebase**: AI Logic (hybrid inference, Gemini Nano on device), Authentication (anonymous, custom token, Google), Firestore, Cloud Functions (2nd gen, Node 22), Cloud Scheduler (runs `buildBillIndex` nightly at 04:30 America/Chicago), Remote Config, App Check (reCAPTCHA Enterprise), Hosting, Secret Manager.
 
 | Library | Version |
 | --- | --- |
@@ -138,7 +140,17 @@ For the website on localhost, App Check runs in debug mode. Put a debug token in
 | esbuild | 0.28.2 |
 | @firebase/rules-unit-testing | 6.0.0 |
 
-Data sources: [Congress.gov API](https://api.congress.gov/), [GovInfo API](https://api.govinfo.gov/docs/), [Open States API v3](https://docs.openstates.org/api-v3/).
+### The nightly index
+
+`buildBillIndex` (a scheduled Cloud Function, 2 GiB, 540 s limit) builds an index of official bill descriptions and subject headings each night and stores it in the Firestore collection `billIndex` (documents `us-119` and `wi-2025`, each with its bills in numbered chunks). Congress: GovInfo's bulk bill-status files (about 17,400 bills of the 119th Congress; only about a third have a Congress Research Service summary, the rest are indexed by title and subjects). Wisconsin: the Legislature's Subject Index (about 2,700 regular-session bills). `billIndex` is read and written only by Cloud Functions: no rule in `firestore.rules` matches it, so clients are refused. `searchRelated` ranks the index with BM25 (a standard way to score how well a bill's words match a search, giving more weight to rarer words) and falls back to the live search if the index is missing or older than 72 hours. The index holds public record text only.
+
+### Known limits
+
+- **Wisconsin's site refuses Google Cloud.** `docs.legis.wisconsin.gov` answered the nightly job's first request with HTTP 429 (too many requests) twice on 2026-11-30, while the same walk from a home computer worked. The Wisconsin index was therefore built once by hand from the owner's computer on 2026-11-30 (decision 025). The nightly job keeps failing for Wisconsin until there is a lasting fix, and the Wisconsin index stops being used 72 hours after it was built; Wisconsin searches then use the live search, as before.
+- **Wisconsin special-session bills are not indexed** (30 in the May 2026 special session): Sidebar's bill IDs cannot name a special session.
+- **The search words are still the main limit on what is found.** The on-device model chooses them; when its phrases do not contain the words of a bill's description, the bill is missed. Matching is by words, not meaning.
+
+Data sources: [Congress.gov API](https://api.congress.gov/), [GovInfo API](https://api.govinfo.gov/docs/), [Open States API v3](https://docs.openstates.org/api-v3/), GovInfo bulk bill-status files (`govinfo.gov/bulkdata/BILLSTATUS`), and the Wisconsin Legislature's Subject Index (`docs.legis.wisconsin.gov/document/subjectindex`); the last two need no key.
 
 ## Repository layout
 
@@ -148,9 +160,25 @@ packages/ai     the only code that imports firebase/ai: guard, private door, pub
 packages/ui     React screens shared by the extension and the website
 apps/extension  MV3 side panel, docket/bill/ledger pages, CHROMEWEBSTORE.md
 apps/web        the website at sidebar-law.web.app
-functions       lookupBill and mintSignInPass (Cloud Functions)
-docs            PRD, design, decisions (docs/decisions), learning log, QA evidence
+functions       lookupBill, mintSignInPass, searchRelated, issueAppCheckToken and buildBillIndex (Cloud Functions); functions/src/index builds and searches the nightly index
+docs            PRD, design, decisions (docs/decisions), learning log, QA evidence, hackathon submission text (docs/submission)
 ```
+
+## Submission checklist
+
+Mirrors the checklist in `docs/PRD.md`.
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Public GitHub repo with all source and setup steps | Done | https://github.com/tmoody1973/sidebar; "Setup for judges" above |
+| Open source licence visible in the repo's About section | Not checked | `LICENSE` is Apache 2.0 and in the repo; the owner must confirm on GitHub that the About box shows it |
+| No production keys, secrets or personal data in the repo | Done by design | API keys live in Secret Manager (see "Privacy design"); the owner should still run a final secret scan before submitting |
+| Hosted web app URL and extension install steps for judges | Done | https://sidebar-law.web.app; `docs/submission/judges-guide.md` |
+| App Check enabled, debug token documented | Done | "App Check" above; `docs/submission/judges-guide.md` |
+| Text description: how AI Logic is used, features, value | Drafted, not submitted | `docs/submission/devpost-description.md` |
+| Note that the project was built during the submission period, and that Firebase agent skills were used with Claude Code | Drafted | Last section of `docs/submission/devpost-description.md`; "Built with" above; `skills-lock.json` |
+| Demo video, 3 minutes or less, public on YouTube, in English | **Not done** | Beats in `docs/demo-notes.md` |
+| Submitted on Devpost before 2:00 PM PT on Nov 30 | **Not done** | |
 
 ## Licence
 

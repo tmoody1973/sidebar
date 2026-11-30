@@ -35,7 +35,7 @@ export function NoNumberPrompt({ onSearch, lookedUp, nothingSent, cloudSearch = 
       <p className="text-sm leading-relaxed text-[#344054]">
         {cloudSearch
           ? "Sidebar can look for related bills in the official records. Without the on-device model, finding the story's topic means sending part of the article to the cloud, so Sidebar will ask you first."
-          : "Sidebar can look for related bills in the official records. It sends only a few search words chosen on your device, plus member ID numbers for any lawmakers it recognizes — never the article."}
+          : "Sidebar can look for related bills in the official records. It sends only a few search words and up to two policy-area names chosen on your device, plus member ID numbers for any lawmakers it recognizes — never the article."}
       </p>
       <CheckboxGroup name="places" value={places} onChange={(v) => setPlaces(PLACES.filter((p) => v.includes(p)))} className="flex flex-col">
         <Label className="text-sm font-semibold text-[#101828]">Search in</Label>

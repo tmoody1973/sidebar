@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { createLedger, fromInferenceSource, localStorageStore, memoryStore } from "../src/ledger";
+import { createLedger, fromInferenceSource, localStorageStore, memoryStore, startOfWeek, totalsOf } from "../src/ledger";
 
 const row = (over: Partial<Parameters<ReturnType<typeof createLedger>["append"]>[0]> = {}) => ({
   task: "Find bills in article",
@@ -112,5 +112,57 @@ describe("approval groups", () => {
     await ledger.append(row({ where: "cloud", door: "private", group: "b" }));
     expect((await ledger.totals()).articleTextSent).toBe(2);
     expect((await ledger.list())[0]!.group).toBe("b");
+  });
+});
+
+describe("createLedger.amend", () => {
+  it("replaces the sent text of one row; id, time, position and totals stay", async () => {
+    const ledger = createLedger(memoryStore());
+    const a = await ledger.append(row({ where: "lookup", door: "none", sent: "old" }));
+    await ledger.append(row({ sent: "other" }));
+    const before = await ledger.list();
+    const frozen = JSON.stringify(before);
+    const totalsBefore = await ledger.totals();
+    await ledger.amend(a.id, { sent: "new" });
+    const after = await ledger.list();
+    expect(after.map((r) => r.id)).toEqual(before.map((r) => r.id));
+    expect(after[1]).toEqual({ ...before[1], sent: "new" });
+    expect(after[0]).toEqual(before[0]);
+    expect(JSON.stringify(before)).toBe(frozen); // the old row objects were not mutated
+    expect(await ledger.totals()).toEqual(totalsBefore);
+  });
+  it("an unknown id is a no-op that resolves", async () => {
+    const ledger = createLedger(memoryStore());
+    await ledger.append(row());
+    const before = await ledger.list();
+    await expect(ledger.amend("nope", { sent: "x" })).resolves.toBeUndefined();
+    expect(await ledger.list()).toEqual(before);
+  });
+  it("runs in the same queue as append: an amend and a concurrent append both land", async () => {
+    const ledger = createLedger(memoryStore());
+    const a = await ledger.append(row({ sent: "old" }));
+    await Promise.all([ledger.amend(a.id, { sent: "new" }), ledger.append(row({ sent: "second" })), ledger.amend(a.id, { sent: "newer" })]);
+    const rows = await ledger.list();
+    expect(rows.map((r) => r.sent)).toEqual(["second", "newer"]);
+  });
+});
+
+
+describe("totalsOf and startOfWeek", () => {
+  it("totalsOf gives the same result as totals() on the same rows", async () => {
+    const ledger = createLedger(memoryStore());
+    await ledger.append(row());
+    await ledger.append(row({ where: "cloud", door: "private", sent: "Article text", group: "g1" }));
+    await ledger.append(row({ where: "cloud", door: "private", sent: "More article text", group: "g1" }));
+    await ledger.append(row({ where: "lookup", door: "public", sent: "Bill ID: us-118-hr-2" }));
+    await ledger.append(row({ where: "account", door: "none", sent: "Sign in" }));
+    expect(totalsOf(await ledger.list())).toEqual(await ledger.totals());
+    expect(totalsOf([])).toEqual({ onDevice: 0, cloud: 0, lookups: 0, articleTextSent: 0 });
+  });
+
+  it("startOfWeek is Monday 00:00 local time, for a Monday and for the following Sunday", () => {
+    const monday = new Date(2026, 10, 30).getTime();
+    expect(startOfWeek(new Date(2026, 10, 30, 12))).toBe(monday);
+    expect(startOfWeek(new Date(2026, 11, 6, 23, 59))).toBe(monday);
   });
 });

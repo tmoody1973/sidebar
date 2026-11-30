@@ -11,6 +11,10 @@ const TEXT: Record<ModelStatus | "preparing" | "checking", string> = {
   "no-interface": "Sidebar needs Google Chrome",
 };
 
+export function modelStatusText(status: ModelStatus | "preparing" | "checking"): string {
+  return TEXT[status];
+}
+
 export function ModelStatusChip({ status }: { status: ModelStatus | "preparing" | "checking" }) {
   const ready = status === "available";
   return (

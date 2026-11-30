@@ -6,7 +6,7 @@ import { findRelated, type RelatedDeps, type Place, type Stage } from "../src/pa
 const MEMBERS: Member[] = [{ id: "F000454", first: "Bill", last: "Foster", nickname: null, full: "Bill Foster", chamber: "House", state: "IL" }];
 const page = { title: "Foster bill would bolster tech use to monitor AI financial risks", text: "Story. ".repeat(100) };
 const issues = (over: Partial<Issues> = {}): Issues => ({
-  topics: ["AI risk monitoring", "financial stress testing"], billTerms: [], jurisdiction: "US", lawmakers: [{ name: "Rep. Bill Foster" }], ...over,
+  topics: ["AI risk monitoring", "financial stress testing"], billTerms: [], jurisdiction: "US", lawmakers: [{ name: "Rep. Bill Foster" }], policyAreas: [], ...over,
 });
 const FOUND = [
   { billId: "us-119-hr-9902", title: "Federal Naming Standards Act", sponsorId: "F000454", matched: [] },
@@ -45,15 +45,15 @@ describe("findRelated", () => {
     await findRelated(page, d, both);
     const keywords = ["rent increases", "tenant notice", "landlord and tenant", "rental agreements", "eviction"];
     expect(d.searchRelated).toHaveBeenCalledTimes(2);
-    expect(d.searchRelated).toHaveBeenNthCalledWith(1, { jurisdiction: "wi", keywords, memberIds: [] });
-    expect(d.searchRelated).toHaveBeenNthCalledWith(2, { jurisdiction: "us", keywords, memberIds: ["F000454"] });
+    expect(d.searchRelated).toHaveBeenNthCalledWith(1, { jurisdiction: "wi", keywords, memberIds: [], withSource: true });
+    expect(d.searchRelated).toHaveBeenNthCalledWith(2, { jurisdiction: "us", keywords, memberIds: ["F000454"], withSource: true });
   });
 
   it("one place chosen searches only that place", async () => {
     const d = deps();
     await findRelated(page, d, ["us"]);
     expect(d.searchRelated).toHaveBeenCalledTimes(1);
-    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: KW, memberIds: ["F000454"] });
+    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: KW, memberIds: ["F000454"], withSource: true });
   });
 
   it("a bill whose title shares no word with the story is still judged, with a reason from the search phrase", async () => {
@@ -152,13 +152,13 @@ describe("findRelated", () => {
   it("drops phrases that contain a named lawmaker's last name, topics and bill terms alike; only names sends nothing; bill terms alone are searched", async () => {
     const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["Foster AI bill", "financial risk"], billTerms: ["Rep. Foster plan", "stress testing"] })) });
     await findRelated(page, d, ["us"]);
-    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["financial risk", "stress testing"], memberIds: ["F000454"] });
+    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["financial risk", "stress testing"], memberIds: ["F000454"], withSource: true });
     const onlyNames = deps({ findIssues: vi.fn(async () => issues({ topics: ["Bill Foster"], billTerms: ["Foster act"] })) });
     expect(await findRelated(page, onlyNames, ["us"])).toEqual({ state: "none", reason: "not-searched", judged: 0, keywords: [], searched: [] });
     expect(onlyNames.searchRelated).not.toHaveBeenCalled();
     const termsOnly = deps({ findIssues: vi.fn(async () => issues({ topics: [], billTerms: ["financial stability"] })) });
     await findRelated(page, termsOnly, ["us"]);
-    expect(termsOnly.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["financial stability"], memberIds: ["F000454"] });
+    expect(termsOnly.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["financial stability"], memberIds: ["F000454"], withSource: true });
   });
 
   it("reports each stage", async () => {
@@ -502,7 +502,7 @@ describe("findRelated: names stay on the device", () => {
       searchRelated: vi.fn(async () => []),
     });
     await findRelated(page, d, ["us"]);
-    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["farm credit"], memberIds: ["A000000", "A000001", "A000002"] });
+    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["farm credit"], memberIds: ["A000000", "A000001", "A000002"], withSource: true });
   });
 });
 
@@ -532,5 +532,169 @@ describe("findRelated: judging slots and no place", () => {
     expect(d.searchRelated).not.toHaveBeenCalled();
     expect(stages).toEqual([]);
   });
-});
 
+  // ---- Task 4: policy areas, official descriptions, headings, both answer shapes.
+  const AREAS = ["Economics and Public Finance", "Science, Technology, Communications"];
+  it("sends policyAreas on the us search only, and omits the field when none or for wi", async () => {
+    const d = deps({ findIssues: vi.fn(async () => issues({ policyAreas: AREAS })) });
+    await findRelated(page, d, both);
+    expect(d.searchRelated).toHaveBeenNthCalledWith(1, { jurisdiction: "wi", keywords: KW, memberIds: [], withSource: true });
+    expect(d.searchRelated).toHaveBeenNthCalledWith(2, { jurisdiction: "us", keywords: KW, memberIds: ["F000454"], withSource: true, policyAreas: AREAS });
+    const none = deps({ findIssues: vi.fn(async () => issues({ policyAreas: [] })) });
+    await findRelated(page, none, ["us"]);
+    expect(vi.mocked(none.searchRelated).mock.calls[0]![0]).not.toHaveProperty("policyAreas");
+  });
+
+  it("accepts an object answer and a bare array alike", async () => {
+    const obj = deps({ searchRelated: vi.fn(async () => ({ source: "index" as const, bills: FOUND })) });
+    const arr = deps({ searchRelated: vi.fn(async () => FOUND) });
+    expect(await findRelated(page, obj, ["us"])).toEqual(await findRelated(page, arr, ["us"]));
+    const empty = deps({ searchRelated: vi.fn(async () => ({ source: "index" as const, bills: [] })) });
+    expect(await findRelated(page, empty, ["us"])).toMatchObject({ state: "none", reason: "nothing-found" });
+  });
+
+  it("the judge gets the title plus the official description, cut to 300 characters by code point", async () => {
+    const long = "\u{1F600}".repeat(400);
+    const d = deps({
+      searchRelated: vi.fn(async () => [
+        bill(1, "Financial Risk Act", { line: "Requires stress tests of AI at banks." }),
+        bill(2, "Financial Risk Act Two", { line: " financial risk act two " }),
+        bill(3, "Financial Risk Act Three", { line: null }),
+        bill(4, "Financial Risk Act Four", { line: long }),
+        bill(5, "Financial Risk Act Five"),
+      ]),
+    });
+    await findRelated(page, d, ["us"]);
+    const titles = vi.mocked(d.judgeRelatedMany).mock.calls.flatMap((c) => c[0].titles);
+    expect(titles[0]).toBe("Financial Risk Act \u2014 Requires stress tests of AI at banks.");
+    expect(titles[1]).toBe("Financial Risk Act Two");
+    expect(titles[2]).toBe("Financial Risk Act Three");
+    expect([...titles[3]!]).toHaveLength(300);
+    expect(titles[3]!.startsWith("Financial Risk Act Four \u2014 ")).toBe(true);
+    expect(titles[4]).toBe("Financial Risk Act Five");
+  });
+
+  describe("a Wisconsin index candidate is shown and judged by its official description", () => {
+    const area = judgeEach(() => ({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } }));
+    const story = { title: "School funding formula changes", text: "The school funding formula would change." };
+    const budget = { billId: "wi-2025-ab-50", title: "Mike Johnson life care and early intervention services grants: allocation increased [Sec. 2490]", sponsorId: null, matched: ["school funding"], subjects: [], line: "School funding formula: revenue limit adjustment [Sec. 3201]" };
+    const run = (place: Place, answer: unknown, judge = area) =>
+      findRelated(story, deps({ findIssues: vi.fn(async () => issues({ topics: ["school funding"], lawmakers: [] })), searchRelated: vi.fn(async () => answer as never), judgeRelatedMany: judge }), [place]);
+    it("a multi-line record shows and is judged by its best-matching line, not its first line", async () => {
+      const judge = area;
+      const r = await run("wi", { source: "index", bills: [budget] }, judge);
+      expect(vi.mocked(judge).mock.calls.at(-1)![0].titles).toEqual([budget.line]);
+      expect(r).toMatchObject({ state: "related", picks: [{ title: budget.line, reason: "Official description and story both mention: school, funding, formula." }] });
+    });
+    it("rule A compares the description, not the first line: a first line that shares nothing does not hide the tie, and vice versa", async () => {
+      const firstOnly = { ...budget, title: "School funding formula grants", line: "Mike Johnson life care services [Sec. 2490]" };
+      expect(await run("wi", { source: "index", bills: [firstOnly] })).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("a candidate with no line keeps its title", async () => {
+      const r = await run("wi", { source: "index", bills: [{ ...budget, title: "School funding formula grants", line: null }] });
+      expect(r).toMatchObject({ picks: [{ title: "School funding formula grants", reason: "Official description and story both mention: school, funding, formula." }] });
+    });
+    it("us index and Wisconsin live answers keep the title and the title wording", async () => {
+      const titled = { ...budget, title: "School Funding Formula Act", line: "Revenue limits [Sec. 1]" };
+      const us = await run("us", { source: "index", bills: [{ ...titled, billId: "us-119-hr-1" }] });
+      expect(us).toMatchObject({ picks: [{ title: "School Funding Formula Act", reason: "Title and story both mention: school, funding, formula." }] });
+      const live = await run("wi", { source: "live", bills: [titled] });
+      expect(live).toMatchObject({ picks: [{ title: "School Funding Formula Act", reason: "Title and story both mention: school, funding, formula." }] });
+      const bare = await run("wi", [titled]);
+      expect(bare).toEqual(live);
+    });
+  });
+
+  describe("an official heading", () => {
+    const area = judgeEach(() => ({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } }));
+    const run = (place: Place, c: Record<string, unknown>) =>
+      findRelated({ title: "Rent rules tighten", text: "Story." }, deps({ findIssues: vi.fn(async () => issues({ topics: ["rent rules"], lawmakers: [] })), searchRelated: vi.fn(async () => [c as never]), judgeRelatedMany: area }), [place]);
+    it("heading alone does not pass a same-area verdict", async () => {
+      expect(await run("us", bill(1, "Unrelated Matters Act", { subjects: ["Housing and Community Development"] }))).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("heading plus one shared title word passes, and the heading sentence comes first (us)", async () => {
+      const r = await run("us", bill(1, "Rent Relief Act", { subjects: ["Housing and Community Development"], matched: ["rent rules"] }));
+      expect(r).toMatchObject({ state: "related", picks: [{ reason: "Congress.gov files this bill under \u201CHousing and Community Development\u201D. Title and story both mention: rent." }] });
+    });
+    it("the wi heading sentence names the Wisconsin Legislature's subject index", async () => {
+      const r = await run("wi", bill(1, "Rent Relief Act", { subjects: ["Landlord and tenant"] }));
+      expect(r).toMatchObject({ picks: [{ reason: "The Wisconsin Legislature's subject index files this bill under \u201CLandlord and tenant\u201D. Title and story both mention: rent." }] });
+    });
+    it("no heading behaves as today: one shared word is not enough; a model-picked area is never a tie", async () => {
+      const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["rent rules"], lawmakers: [], policyAreas: ["Housing and Community Development"] })), searchRelated: vi.fn(async () => [bill(1, "Rent Relief Act")]), judgeRelatedMany: area });
+      expect(await findRelated({ title: "Rent rules tighten", text: "Story." }, d, ["us"])).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("a 'different' verdict with a matched heading shows no card", async () => {
+      const no = judgeEach(() => ({ judgment: "different", votes: { agree: 2, asked: 2 } }));
+      const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["rent rules"], lawmakers: [] })), searchRelated: vi.fn(async () => [bill(1, "Rent Relief Act", { subjects: ["Housing"], matched: ["rent rules"] })]), judgeRelatedMany: no });
+      expect(await findRelated({ title: "Rent rules tighten", text: "Story." }, d, ["us"])).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("a heading plus only a boilerplate title word shows no card", async () => {
+      const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["rent rules"], lawmakers: [] })), searchRelated: vi.fn(async () => [bill(1, "Amend Unrelated Matters Act", { subjects: ["Housing"] })]), judgeRelatedMany: area });
+      const r = await findRelated({ title: "Lawmakers amend rent rules", text: "Story." }, d, ["us"]);
+      expect(r).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it.each([["not an array", "Housing"], ["an empty string", [""]], ["a number", [123]], ["blanks", ["  "]], ["null", null]])("malformed subjects (%s) are no heading: same result as no subjects, no heading sentence", async (_n, subjects) => {
+      const base = bill(1, "Rent Relief Act", { matched: ["rent rules"] });
+      const without = await run("us", base);
+      const withBad = await run("us", { ...base, subjects });
+      expect(withBad).toEqual(without);
+      expect(withBad.state).toBe("none"); // one shared word alone still fails rule A
+      const shared2 = await run("us", bill(2, "Rent Rules Relief Act", { subjects }));
+      expect(shared2.state === "related" && shared2.picks[0]!.reason).not.toContain("files this bill under");
+    });
+    describe("the heading must be a second, independent fact", () => {
+      const RATES = "Interest, dividends, interest rates";
+      const utility = (c: Record<string, unknown>, judge = area) =>
+        findRelated({ title: "Utility rates rise again", text: "The utility asked to raise its rate." }, deps({ findIssues: vi.fn(async () => issues({ topics: ["utility rates"], lawmakers: [] })), searchRelated: vi.fn(async () => [c as never]), judgeRelatedMany: judge }), ["us"]);
+      it("a heading whose words include the only shared title word is one fact, not two: no card (decision 023's counterexample)", async () => {
+        expect(await utility(bill(1, "Interest Rates on Late Taxes Act", { subjects: [RATES], matched: ["utility rates"] }))).toMatchObject({ state: "none", reason: "none-matched" });
+      });
+      it("a heading plus a shared title word that is not in the heading is two ties: card, heading sentence first", async () => {
+        const r = await utility(bill(1, "Utility Shutoff Protection Act", { subjects: [RATES] }));
+        expect(r).toMatchObject({ state: "related", picks: [{ match: "same area", reason: `Congress.gov files this bill under \u201C${RATES}\u201D. Title and story both mention: utility.` }] });
+      });
+      it("a heading that did not count as a tie is not cited, even when a same-policy verdict shows the card", async () => {
+        const r = await utility(bill(1, "Interest Rates on Late Taxes Act", { subjects: [RATES] }), same);
+        expect(r).toMatchObject({ state: "related", picks: [{ match: "same policy", reason: "Title and story both mention: rate." }] });
+      });
+    });
+    it("a same-policy verdict still shows a bill with no heading and no tie, with no heading sentence", async () => {
+      const d = deps({ searchRelated: vi.fn(async () => [bill(1, "Federal Naming Standards Act", { matched: ["AI risk monitoring"] })]), judgeRelatedMany: same });
+      const r = await findRelated(page, d, ["us"]);
+      expect(r.state === "related" && r.picks[0]!.reason).not.toContain("files this bill under");
+    });
+  });
+
+  describe("one search phrase is one tie", () => {
+    const area = judgeEach(() => ({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } }));
+    const run = (topics: string[], story: { title: string; text: string }, title: string) =>
+      findRelated(story, deps({ findIssues: vi.fn(async () => issues({ topics, lawmakers: [] })), searchRelated: vi.fn(async () => [bill(1, title, { matched: [topics[0]!] })]), judgeRelatedMany: area }), ["us"]);
+    const utility = { title: "Utility seeks rate increase", text: "The utility asked regulators for a rate increase." };
+    it("two shared words that are both words of one phrase are one tie: no card (S4, veterans' compensation)", async () => {
+      expect(await run(["rate increase"], utility, "To provide for an annual increase in the rates of veterans' compensation")).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("a hyphenated compound split in two is one phrase, one tie: no card (S9, insulin cost sharing)", async () => {
+      const story = { title: "Food stamp cost-sharing shifts to the state", text: "The cost-sharing change." };
+      expect(await run(["Food stamp cost-sharing"], story, "Insulin cost sharing cap set")).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("three shared words all from one phrase are still one tie: no card", async () => {
+      const story = { title: "Water rate increase approved", text: "A water rate increase." };
+      expect(await run(["water rate increase"], story, "Water Rate Increase Review Act")).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("two shared words from two different phrases are two ties: card", async () => {
+      const r = await run(["rate increase", "utility bills"], utility, "Utility Rate Relief Act");
+      expect(r).toMatchObject({ state: "related", picks: [{ match: "same area", reason: "Title and story both mention: utility, rate." }] });
+    });
+    it("one word from a phrase plus one word in no phrase are two ties: card", async () => {
+      const r = await run(["rate increase"], utility, "Utility Rate Relief Act");
+      expect(r).toMatchObject({ state: "related", picks: [{ match: "same area", reason: "Title and story both mention: utility, rate." }] });
+    });
+  });
+
+  it("description boilerplate is not a tie: a bill sharing only \u201Ccreated\u201D and \u201Creport\u201D shows no card", async () => {
+    const area = judgeEach(() => ({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } }));
+    const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["office spending"], lawmakers: [] })), searchRelated: vi.fn(async () => [bill(1, "Audit report created")]), judgeRelatedMany: area });
+    expect(await findRelated({ title: "New report created by auditors", text: "A report was created." }, d, ["us"])).toMatchObject({ state: "none", reason: "none-matched" });
+  });
+});
