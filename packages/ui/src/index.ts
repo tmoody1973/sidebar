@@ -14,3 +14,4 @@ export { chromeStorageConsent, decideSummary, localStorageConsent, type CloudCon
 export { AiModeControl, CloudConsentControl } from "./AiModeControl";
 export { chromeStorageAiMode, localStorageAiMode, type AiMode, type AiModeStore } from "./aiMode";
 export { LedgerPage } from "./ledger/LedgerPage";
+export { LandingPage, type LandingPageProps } from "./landing/LandingPage";

@@ -41,7 +41,7 @@ test("the placeholder pages say plainly that they are not built yet", async ({ p
   await expect(page.getByText("Topic watches are not built yet.")).toBeVisible();
   await page.goto("/settings");
   await expect(page.getByText("This page is not built yet.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Go to your docket" })).toHaveAttribute("href", "/");
+  await expect(page.getByRole("link", { name: "Go to your docket" })).toHaveAttribute("href", "/docket");
 });
 
 test("keyboard: Tab walks the four nav links, then the page's first control", async ({ page }) => {
@@ -65,7 +65,7 @@ test("every nav link is at least 44 px tall", async ({ page }) => {
 
 test("phone: the nav stacks above the heading and nothing overflows the page", async ({ page }, info) => {
   test.skip(info.project.name !== "phone", "phone only");
-  for (const path of ["/watches", "/settings", "/nope", "/ledger", "/"]) {
+  for (const path of ["/watches", "/settings", "/nope", "/ledger", "/docket"]) {
     await page.goto(path);
     const h1 = page.getByRole("heading", { level: 1 });
     await expect(h1).toBeVisible();

@@ -1,9 +1,11 @@
 import { navItems } from "@sidebar/ui";
 
-export type Route = { name: "docket" | "ledger" | "watches" | "settings" | "not-found" } | { name: "bill"; billId: string };
+export type AppRoute = { name: "docket" | "ledger" | "watches" | "settings" | "not-found" } | { name: "bill"; billId: string };
+export type Route = { name: "landing" } | AppRoute;
 
 const PAGES: Record<string, Route> = {
-  "/": { name: "docket" },
+  "/": { name: "landing" },
+  "/docket": { name: "docket" },
   "/ledger": { name: "ledger" },
   "/watches": { name: "watches" },
   "/settings": { name: "settings" },
@@ -17,4 +19,10 @@ export function matchRoute(pathname: string): Route {
   return PAGES[path] ?? { name: "not-found" };
 }
 
-export const WEB_NAV = navItems({ docket: "/", watches: "/watches", ledger: "/ledger", settings: "/settings" });
+export const WEB_NAV = navItems({ docket: "/docket", watches: "/watches", ledger: "/ledger", settings: "/settings" });
+
+// The extension opens the site as "/#pass=<token>" to sign the reader in. The front door is the landing page now,
+// so a pass sent to "/" moves to /docket (fragment kept) before the app reads it.
+export function entryPath(pathname: string, hash: string): string {
+  return pathname === "/" && new URLSearchParams(hash.replace(/^#/, "")).has("pass") ? "/docket" : pathname;
+}

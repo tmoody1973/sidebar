@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@heroui/react";
-import { AppShell, BillPage, DeviceNote, DocketPage, LedgerPage, NotFoundPage, PlannedPage, type NavKey } from "@sidebar/ui";
-import { matchRoute, WEB_NAV } from "./routes";
+import { AppShell, BillPage, DeviceNote, DocketPage, LandingPage, LedgerPage, NotFoundPage, PlannedPage, type NavKey } from "@sidebar/ui";
+import { matchRoute, WEB_NAV, type AppRoute } from "./routes";
 import type { Services, WebUser } from "./services";
 
 const SIGN_IN_FAILED = "Could not sign in. Check your connection and reload.";
 const LEDGER_NOTE = "This list covers this website only. The Sidebar extension keeps its own privacy ledger; open it from the panel with View privacy ledger.";
+const REPO_HREF = "https://github.com/tmoody1973/sidebar";
 const billHref = (id: string) => `/bill/${id}`;
 
 function Account({ user, onGoogle }: { user: WebUser | null; onGoogle: () => void }) {
@@ -17,8 +18,14 @@ function Account({ user, onGoogle }: { user: WebUser | null; onGoogle: () => voi
   );
 }
 
+// The front door is the landing page: no app shell, and no sign-in until a signed-in page is opened.
 export function App({ services, pathname }: { services: Services; pathname: string }) {
   const route = matchRoute(pathname);
+  if (route.name === "landing") return <LandingPage appHref="/docket" installHref="#try" repoHref={REPO_HREF} ledgerHref="/ledger" />;
+  return <Signed services={services} route={route} />;
+}
+
+function Signed({ services, route }: { services: Services; route: AppRoute }) {
   const [user, setUser] = useState<WebUser | null>(null);
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -57,13 +64,13 @@ export function App({ services, pathname }: { services: Services; pathname: stri
       {!ready ? (
         <p className="text-sm text-[#344054]">Signing in…</p>
       ) : route.name === "bill" ? (
-        <BillPage billId={route.billId} lookupBill={services.lookupBill} summarize={services.summarize} cloud={services.cloud} onLoaded={onLoaded} docketHref="/" />
+        <BillPage billId={route.billId} lookupBill={services.lookupBill} summarize={services.summarize} cloud={services.cloud} onLoaded={onLoaded} docketHref="/docket" />
       ) : route.name === "ledger" ? (
         <LedgerPage ledger={services.ledger} note={LEDGER_NOTE} />
       ) : route.name === "watches" || route.name === "settings" ? (
-        <PlannedPage page={route.name} docketHref="/" />
+        <PlannedPage page={route.name} docketHref="/docket" />
       ) : route.name === "not-found" ? (
-        <NotFoundPage docketHref="/" />
+        <NotFoundPage docketHref="/docket" />
       ) : (
         <DocketPage
           loadEntries={loadEntries}
