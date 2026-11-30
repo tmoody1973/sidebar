@@ -105,12 +105,18 @@ describe("reader engine, fitsPerAsk 'one' (today's on-device behaviour)", () => 
     expect(r.billTerms).toEqual(["landlord and tenant"]);
   });
 
-  it("a Unicode dash or hyphen in a topic becomes a plain hyphen, so a hyphenated name stays split", async () => {
-    queue({ topics: ["Ocasio\u2011Cortez resolution", "rent \u2014 costs", "tax\u2212credit"], billTerms: ["energy\u2010storage"], jurisdiction: "US", lawmakers: [] });
+  it("a hyphen inside a word stays a hyphen; every other dash is a space, so no '-word' reaches a search query", async () => {
+    queue({
+      topics: ["Ocasio\u2011Cortez resolution", "rent \u2014 costs", "rent\u2014costs", "tax\u2212credit", "rent- costs", "rent -costs"],
+      billTerms: ["energy\u2010storage", "tax-credit", "e-mail rules"], jurisdiction: "US", lawmakers: [],
+    });
     const r = await reader.findIssues({ headline: "h", text: "t" });
-    expect(r.topics).toEqual(["Ocasio-Cortez resolution", "rent costs", "tax-credit"]); // a free-standing dash is not a hyphen: it becomes a space
-    expect(r.billTerms).toEqual(["energy-storage"]);
+    // U+2010 and U+2011 are hyphens; the em dash and the minus sign are punctuation; duplicates collapse ("rent costs").
+    expect(r.topics).toEqual(["Ocasio-Cortez resolution", "rent costs", "tax credit"]);
+    expect(r.billTerms).toEqual(["energy-storage", "tax-credit", "e-mail rules"]);
+    for (const phrase of [...r.topics, ...r.billTerms]) expect(phrase).not.toMatch(/(^|\s)-|-(\s|$)/);
   });
+
 
   it("keeps up to ten named lawmakers", async () => {
     const names = Array.from({ length: 12 }, (_, i) => `Pat Name${i}`);

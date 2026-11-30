@@ -68,7 +68,7 @@ This covers the check that an official record matches a bill number in the story
 
 Measured on the 21-story test set (`docs/qa/voting-eval.md`): **0 wrong cards** across 19 bill-number stories; 56 on-device decisions, 1 of which needed a tie-break.
 
-Stories with no bill number send nothing until you press **Look for related bills**; then only a few search words chosen on the device and member ID numbers leave it. You choose where the search goes: the Wisconsin Legislature, Congress, or both (both are ticked to start). Sidebar drops any search word that contains part of the surname of a lawmaker its reading of the story finds; a member of Congress it recognizes is sent as a member ID instead, to the Congress search only.
+Stories with no bill number send nothing until you press **Look for related bills**; then only a few search words chosen on the device and member ID numbers leave it. You choose where the search goes: the Wisconsin Legislature, Congress, or both (both are ticked to start). Sidebar drops any search phrase that has a word of the surname of a lawmaker its reading of the story finds (it over-blocks on purpose: every word of the name but a known first name); a member of Congress it recognizes is sent as a member ID instead, to the Congress search only.
 
 ## Privacy design
 

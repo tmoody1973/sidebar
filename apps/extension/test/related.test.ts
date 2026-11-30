@@ -334,6 +334,55 @@ describe("findRelated: a subject-area match needs a second tie to the story", ()
   });
 });
 
+describe("findRelated: 'the story names the sponsor' is checked against the story, not taken from the model", () => {
+  // The model lists the lawmakers it thinks the story names. If it is wrong, that member's bills must not pass as
+  // "sponsored by someone named in this story".
+  const quiet = { title: "Regulators weigh new tools to watch AI financial risks", text: "Regulators said banks are exposed to AI financial risks. ".repeat(20) };
+  const invented = (judge: RelatedDeps["judgeRelatedMany"]) =>
+    deps({ findIssues: vi.fn(async () => issues({ lawmakers: [{ name: "Rep. Bill Foster" }] })), searchRelated: vi.fn(async () => [bill(4, "Federal Naming Standards Act", { sponsorId: "F000454" })]), judgeRelatedMany: judge });
+  const area = judgeEach(() => ({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } }));
+
+  it("a lawmaker the story never names gives no second tie: the weak match is not shown", async () => {
+    expect(await findRelated(quiet, invented(area), ["us"])).toMatchObject({ state: "none", reason: "none-matched", judged: 1 });
+  });
+
+  it("and never the sentence 'who is named in this story'", async () => {
+    const r = await findRelated(quiet, invented(same), ["us"]);
+    expect(r.state).toBe("related");
+    expect(r.state === "related" && r.picks[0]!.reason).not.toContain("named in this story");
+  });
+
+  it("when the story does name the lawmaker, the tie and the sentence stand", async () => {
+    const r = await findRelated(page, invented(area), ["us"]); // `page` has "Foster" in its headline
+    expect(r.state === "related" && r.picks[0]!.reason).toContain("Sponsored by Rep. Bill Foster, who is named in this story.");
+  });
+});
+
+describe("findRelated: boilerplate of official titles is not a tie", () => {
+  const area = judgeEach(() => ({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } }));
+  const story = { title: "United States regulators weigh the authority to make a rule on AI financial risks", text: "The United States has a code of rules; members want to amend it, granting new authority. ".repeat(10) };
+  const run = (title: string) => findRelated(story, deps({ findIssues: vi.fn(async () => issues({ lawmakers: [] })), searchRelated: vi.fn(async () => [bill(1, title, { matched: ["AI risk monitoring"] })]), judgeRelatedMany: area }), ["us"]);
+
+  it("'United States Code', 'amend', 'title', 'members', 'granting rule-making authority' do not add up to two shared words", async () => {
+    expect(await run("To amend title 5, United States Code, to require members to file reports")).toMatchObject({ state: "none", reason: "none-matched" });
+    expect(await run("Relating to: financial literacy and granting rule-making authority")).toMatchObject({ state: "none", reason: "none-matched" }); // one real word: financial
+  });
+
+  it("two real shared words still do", async () => {
+    const r = await run("To amend title 5, United States Code, on financial risks");
+    expect(r.state).toBe("related");
+  });
+});
+
+describe("findRelated: two-word surnames", () => {
+  it("a first word that is no member's first name is treated as part of the surname and never sent", async () => {
+    const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["Wasserman housing plan", "rent relief"], lawmakers: [{ name: "Rep. Wasserman Schultz" }] })) });
+    await findRelated(page, d, ["us"]);
+    const sent = vi.mocked(d.searchRelated).mock.calls[0]![0].keywords;
+    expect(sent).toEqual(["rent relief"]);
+  });
+});
+
 describe("findRelated: reasons quote the story's own words", () => {
   it("cites a word as the story has it, never a clipped stem", async () => {
     const story = { title: "Small business owners want easier access to state loans", text: "Small business owners told lawmakers that access to credit is the problem. ".repeat(20) };
@@ -411,9 +460,11 @@ describe("findRelated: names stay on the device", () => {
     expect(calls).toEqual([["AI bill"]]);
   });
 
-  it("neither the first name nor a suffix is blocked", async () => {
-    const { calls } = await sent("John Smith Jr.", { topics: ["Smith farm plan", "john deere", "jr high"] });
-    expect(calls).toEqual([["john deere", "jr high"]]);
+  it("a known first name and a suffix are not blocked", async () => {
+    // "Bill" is a first name in the roster (Bill Foster), so it stays usable; a first word no member has would be
+    // blocked with the surname (see "two-word surnames").
+    const { calls } = await sent("Bill Smith Jr.", { topics: ["Smith farm plan", "farm bill", "jr high"] });
+    expect(calls).toEqual([["farm bill", "jr high"]]);
   });
 
   it("a name that is only a title does not throw, and blocks its own word", async () => {

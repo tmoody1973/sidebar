@@ -140,13 +140,13 @@ function cleanTopics(raw: unknown, max = 3): string[] {
   const out = new Set<string>();
   for (const t of Array.isArray(raw) ? raw : []) {
     if (typeof t !== "string") continue; // only text is a phrase: String(null) or String({}) would become search words
-    // A Unicode dash or hyphen between letters becomes "-": deleting it would join "Ocasio‑Cortez" into one word that no
-    // name check sees. A free-standing dash ("rent — costs") is punctuation, not a hyphen: it becomes a space, so no
-    // lone "-" reaches a search query.
-    const clean = String(t)
-      .replace(/(?<=[\p{L}\p{N}])[\u2010-\u2015\u2212](?=[\p{L}\p{N}])/gu, "-")
+    // A hyphen inside a word stays one (U+2010 and U+2011 become "-"): deleting it would join "Ocasio‑Cortez" into a
+    // word no name check sees. Every other dash is punctuation and becomes a space ("rent — costs", "rent—costs"), and
+    // so does a "-" that is not between letters or numbers: "-costs" in a search query can mean "exclude costs".
+    const clean = t
+      .replace(/(?<=[\p{L}\p{N}])[\u2010\u2011](?=[\p{L}\p{N}])/gu, "-")
       .replace(/[\u2010-\u2015\u2212]/g, " ")
-      .replace(/(^|\s)-+(?=\s|$)/g, " ")
+      .replace(/(?<![\p{L}\p{N}])-+|-+(?![\p{L}\p{N}])/gu, " ")
       .replace(/[^\p{L}\p{N} '’-]/gu, "")
       .replace(/\s+/g, " ")
       .trim();

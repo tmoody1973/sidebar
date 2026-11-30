@@ -46,10 +46,17 @@ const MAX_PHRASES = 5; // the server refuses more
 // 023). It is shown only with a second tie that code checks: the story names the sponsor, or the title shares at least
 // this many of the story's own words. A "same policy" verdict needs none.
 const MIN_SHARED_FOR_AREA = 2;
+// Words that official titles are full of ("To amend title 5, United States Code…", "…and granting rule-making
+// authority"). Sharing them says nothing about the subject, so they do not count toward the tie (stems, as
+// sharedKeywords returns them). They may still be quoted in a reason: it is true that both texts use them.
+const TITLE_BOILERPLATE = new Set([
+  "united", "code", "amend", "title", "section", "chapter", "member", "certain", "various", "requirement", "provision",
+  "granting", "rule", "making", "authority", "appropriation", "creating", "requiring", "providing", "penalty", "purpose",
+]);
 
-function reasonFor(c: Candidate, shared: string[], members: readonly Member[]): string {
+// m: the bill's sponsor, only when code found that lawmaker's surname in the story (never on the model's word alone).
+function reasonFor(c: Candidate, shared: string[], m: Member | undefined): string {
   const parts: string[] = [];
-  const m = c.sponsorId ? members.find((x) => x.id === c.sponsorId) : undefined;
   if (m) parts.push(`Sponsored by ${m.chamber === "Senate" ? "Sen." : "Rep."} ${m.nickname ?? m.first} ${m.last}, who is named in this story.`);
   if (shared.length > 0) parts.push(`Title and story both mention: ${shared.slice(0, 3).join(", ")}.`);
   else if (!m && c.matched[0]) parts.push(`Sidebar's search of the official records for \u201C${c.matched[0]}\u201D returned this bill.`);
@@ -71,7 +78,8 @@ export async function findRelated(
   // Names stay on the device: a phrase with any word of a named lawmaker's name (but the first) is dropped; the matched
   // member goes as an ID instead, to the Congress search only. One tokenizer and one blocked list serve the search phrases
   // and the story words, so they cannot drift. Over-blocking costs recall; a leaked name breaks a promise.
-  const blocked = new Set(issues.lawmakers.flatMap((l) => blockedWords(l.name)));
+  const firstNames = new Set(deps.members.flatMap((m) => words(`${m.first} ${m.nickname ?? ""}`)));
+  const blocked = new Set(issues.lawmakers.flatMap((l) => blockedWords(l.name, (w) => firstNames.has(w))));
   const seen = new Set<string>();
   const keywords = [...issues.topics, ...issues.billTerms]
     .filter((t) => !words(t).some((w) => blocked.has(w)))
@@ -134,9 +142,12 @@ export async function findRelated(
       const { judgment, votes } = verdicts[i]!;
       if (judgment === "different") continue;
       const quoted = asSaid(shared);
-      const namedSponsor = c.sponsorId !== null && deps.members.some((m) => m.id === c.sponsorId);
-      if (judgment !== "same policy" && !namedSponsor && quoted.length < MIN_SHARED_FOR_AREA) continue;
-      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, quoted, deps.members), votes, score });
+      // The sponsor counts as named only when code finds the surname in the story: the lawmaker list is the model's.
+      const sponsor = c.sponsorId ? deps.members.find((m) => m.id === c.sponsorId) : undefined;
+      const named = sponsor !== undefined && words(sponsor.last).every((w) => said.has(w)) ? sponsor : undefined;
+      const ties = shared.filter((w) => !TITLE_BOILERPLATE.has(w) && asSaid([w]).length > 0).length;
+      if (judgment !== "same policy" && !named && ties < MIN_SHARED_FOR_AREA) continue;
+      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, quoted, named), votes, score });
     }
   }
   // Same policy first; then stronger agreement (2 of 2 before 2 of 3); then the code score.

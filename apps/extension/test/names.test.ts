@@ -23,7 +23,7 @@ describe("blockedWords", () => {
     ["Sen. Baldwin, D-Wis.", ["baldwin"]],
     ["Sen. Baldwin D-Wis.", ["baldwin"]],
     ["Baldwin (D-Wis.)", ["baldwin"]],
-    ["FOSTER, Bill", ["foster"]],
+    ["FOSTER, Bill", ["foster", "bill"]], // each comma part is a name on its own: over-blocks the first name, never leaks the surname
     ["Sen. Tammy Baldwin (D-Wis.)", ["baldwin"]],
     ["Alexandria Ocasio-Cortez", ["ocasio", "cortez"]],
     ["Rep. Ocasio-Cortez", ["ocasio", "cortez"]],
@@ -50,12 +50,28 @@ describe("blockedWords", () => {
     ["Rep. Pat Smith (D-Wis.)", ["smith"]],
     ["(D-Ill.) Bill Foster", ["foster"]],
     ["Rep. Bill (William Foster", ["bill"]], // an unclosed bracket ends the name: what is left is blocked whole
+    // A comma list of people: every person is protected. A part that is only a party tag blocks nothing.
+    ["Sen. Tammy Baldwin, Sen. Ron Johnson", ["baldwin", "johnson"]],
+    ["Tammy Baldwin, Ron Johnson", ["baldwin", "johnson"]],
+    ["Reps. Foster, Moore and Pocan", ["foster", "moore", "pocan"]],
+    ["Rep. Bill Foster, Rep. Gwen Moore, and Sen. Baldwin", ["foster", "moore", "baldwin"]],
+    ["Sen. Baldwin, D-Wis.", ["baldwin"]],
+    ["Rep. Kim Schrier, M.D.", ["schrier"]],
   ])("%j blocks %j", (name, expected) => {
     expect([...blockedWords(name)].sort()).toEqual([...expected].sort());
   });
 
   it("a cut that would leave no name keeps the whole name, so the surname is still blocked", () => {
     expect(blockedWords("(D-Ill.) Foster")).toContain("foster");
+  });
+
+  it("a first word that is not a known first name is part of the surname (two-word surnames)", () => {
+    const known = (w: string) => ["bill", "debbie", "lisa"].includes(w);
+    expect([...blockedWords("Rep. Wasserman Schultz", known)].sort()).toEqual(["schultz", "wasserman"]);
+    expect([...blockedWords("Rep. Blunt Rochester", known)].sort()).toEqual(["blunt", "rochester"]);
+    expect(blockedWords("Rep. Debbie Wasserman Schultz", known).sort()).toEqual(["schultz", "wasserman"]);
+    expect(blockedWords("Rep. Bill Foster", known)).toEqual(["foster"]); // a known first name stays usable ("AI bill")
+    expect(blockedWords("Rep. Bill Foster")).toEqual(["foster"]); // with no roster, the first word is taken as a first name
   });
 
   it("never throws on odd input", () => {
