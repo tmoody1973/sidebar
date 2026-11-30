@@ -1,4 +1,4 @@
-# 029: The extension's bill page gets the same tabs as the website
+# 030: The extension's bill page gets the same tabs as the website
 
 **Decision:** The bill page in the extension and on the website is the same component, so the extension gets the new tabs too; its only difference is that Share copies the website address, because a `chrome-extension://` address opens nowhere else.
 

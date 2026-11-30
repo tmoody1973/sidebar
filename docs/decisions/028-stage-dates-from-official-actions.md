@@ -1,4 +1,4 @@
-# 027: Each stage's date comes from the same rules that set the stage
+# 028: Each stage's date comes from the same rules that set the stage
 
 **Decision:** The date under each stage on the Overview comes from code: it is the date of the earliest official action that marks that exact stage, and a stage reached without such an action says "Date not in the record" instead of borrowing another date.
 

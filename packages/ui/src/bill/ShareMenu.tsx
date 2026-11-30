@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Dropdown, Header } from "@heroui/react";
-import { citation, contextParagraph, type BillRecord, type CitationStyle, type StageResult } from "@sidebar/core";
+import { citation, citationStyles, contextParagraph, type BillRecord, type CitationStyle, type StageResult } from "@sidebar/core";
 
 type Key = "link" | "context" | CitationStyle;
 
@@ -11,7 +11,7 @@ const OK: Record<"link" | "context" | "citation", string> = {
 };
 const FAILED = "Could not copy. Try again.";
 const ITEM = "min-h-11 px-3 text-sm";
-const CITATIONS: ReadonlyArray<[CitationStyle, string]> = [["apa", "APA style"], ["mla", "MLA style"], ["chicago", "Chicago style"]];
+const STYLE_LABEL: Record<CitationStyle, string> = { apa: "APA style", mla: "MLA style", chicago: "Chicago style" };
 
 function textFor(key: Key, record: BillRecord, stage: StageResult, shareHref: string): string {
   if (key === "link") return shareHref;
@@ -47,8 +47,8 @@ export function ShareMenu({ record, stage, shareHref }: { record: BillRecord; st
             <Dropdown.Item id="context" textValue="Copy context paragraph" className={ITEM}>Copy context paragraph</Dropdown.Item>
             <Dropdown.Section>
               <Header className="px-3 pt-2 text-xs font-semibold text-[#475467]">Copy citation</Header>
-              {CITATIONS.map(([id, label]) => (
-                <Dropdown.Item key={id} id={id} textValue={label} className={ITEM}>{label}</Dropdown.Item>
+              {citationStyles(record).map((id) => (
+                <Dropdown.Item key={id} id={id} textValue={STYLE_LABEL[id]} className={ITEM}>{STYLE_LABEL[id]}</Dropdown.Item>
               ))}
             </Dropdown.Section>
           </Dropdown.Menu>

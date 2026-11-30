@@ -40,7 +40,7 @@ function Page() {
 
   return (
     <AppShell current="docket" items={EXT_NAV}>
-      <BillPage billId={billId} lookupBill={lookupBill} summarize={summarize} cloud={cloud} onLoaded={onLoaded} docketHref={DOCKET_HREF} shareHref={`${WEB_URL}/bill/${billId}`} />
+      <BillPage billId={billId} lookupBill={lookupBill} summarize={summarize} cloud={cloud} onLoaded={onLoaded} docketHref={DOCKET_HREF} shareOrigin={WEB_URL} />
     </AppShell>
   );
 }

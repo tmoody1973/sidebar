@@ -25,14 +25,15 @@ describe("HistoryTab", () => {
   it("shows the official wording verbatim and Not listed for a missing date", () => {
     render(<HistoryTab record={hr1234({ actions: [action("", "Undated action"), action("2026-03-04", "Introduced in House")] })} />);
     expect(screen.getByText("Not listed")).toBeTruthy();
+    expect(screen.getByText("Not listed").hasAttribute("datetime")).toBe(false);
     expect(screen.getByText("Undated action")).toBeTruthy();
   });
 
   it("says when the list may be cut at the 250 limit, with the official record linked", () => {
     const many = hr1234({ actions: Array.from({ length: 250 }, (_, i) => action("2026-01-01", `Action ${i}`)) });
     render(<HistoryTab record={many} />);
-    const line = screen.getByText(/Showing the 250 most recent actions\./);
-    expect(line.textContent).toBe("Showing the 250 most recent actions. The official record has the full list.");
+    const line = screen.getByText(/Showing the most recent actions the/);
+    expect(line.textContent).toBe("Showing the most recent actions the official record returned.");
     expect(within(line).getByRole("link", { name: "official record" }).getAttribute("href")).toBe(many.officialUrl);
   });
 

@@ -1,4 +1,4 @@
-import { HISTORY_CAP, historyMayBeCut, historyRows, longDate, type BillRecord } from "@sidebar/core";
+import { historyMayBeCut, historyRows, longDate, type BillRecord } from "@sidebar/core";
 import { PlannedCard } from "./PlannedCard";
 
 const NO_ACTIONS = "The official record lists no actions for this bill yet.";
@@ -12,7 +12,7 @@ export function HistoryTab({ record }: { record: BillRecord }) {
         <h2 className="mb-2 text-[15px] font-semibold">Action history</h2>
         {historyMayBeCut(record) && (
           <p className="mb-2 text-[13px] text-[#475467]">
-            Showing the {HISTORY_CAP} most recent actions. The <a href={record.officialUrl} target="_blank" rel="noreferrer" className="text-[#1F4FD8] underline">official record</a> has the full list.
+            Showing the most recent actions the <a href={record.officialUrl} target="_blank" rel="noreferrer" className="text-[#1F4FD8] underline">official record</a> returned.
           </p>
         )}
         {rows.length === 0 ? (
@@ -21,7 +21,7 @@ export function HistoryTab({ record }: { record: BillRecord }) {
           <ol aria-label="Action history">
             {rows.map((row, i) => (
               <li key={i} className="flex gap-4 border-t border-[#F0F2F5] py-3 text-sm">
-                <time dateTime={row.date} className="w-[110px] flex-none text-[#475467]">{longDate(row.date)}</time>
+                <time dateTime={row.date || undefined} className="w-[110px] flex-none text-[#475467]">{longDate(row.date)}</time>
                 <span className="min-w-0 text-[#344054]">{row.text}</span>
               </li>
             ))}

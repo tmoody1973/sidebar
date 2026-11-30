@@ -12,7 +12,7 @@ afterEach(cleanup);
 const setup = (lookup: () => Promise<BillRecord> = async () => hr1234()) => {
   const lookupBill = vi.fn(lookup);
   const summarize = vi.fn(async () => ({ text: "Caps insulin costs.", where: "on-device" as const }));
-  render(<BillPage billId="us-119-hr-1234" lookupBill={lookupBill} summarize={summarize} docketHref="/docket" shareHref="https://sidebar-law.web.app/bill/us-119-hr-1234" />);
+  render(<BillPage billId="us-119-hr-1234" lookupBill={lookupBill} summarize={summarize} docketHref="/docket" shareOrigin="https://sidebar-law.web.app" />);
   return { lookupBill, summarize };
 };
 
@@ -50,6 +50,18 @@ describe("BillPage success", () => {
     expect(summarize).toHaveBeenCalledTimes(1);
   });
 
+  it("builds the share link from the record's bill ID, not the address the reader typed", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const lookupBill = vi.fn(async () => hr1234());
+    render(<BillPage billId="US-119-HR-1234?utm=x" lookupBill={lookupBill} summarize={vi.fn(async () => ({ text: "s", where: "on-device" as const }))} docketHref="/docket" shareOrigin="https://sidebar-law.web.app" />);
+    const share = await screen.findByRole("button", { name: "Share" });
+    share.focus();
+    press(share);
+    press(await screen.findByRole("menuitem", { name: "Copy link to this page" }));
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("https://sidebar-law.web.app/bill/us-119-hr-1234"));
+  });
+
   it("moves between tabs with the arrow keys", async () => {
     setup();
     const first = await screen.findByRole("tab", { name: "Overview" });
@@ -61,7 +73,7 @@ describe("BillPage success", () => {
 
 describe("BillPage other states", () => {
   it("shows a loading line and busy marker while fetching", () => {
-    render(<BillPage billId="x" lookupBill={() => new Promise(() => undefined)} summarize={vi.fn()} docketHref="/docket" shareHref="https://e.test/bill/x" />);
+    render(<BillPage billId="x" lookupBill={() => new Promise(() => undefined)} summarize={vi.fn()} docketHref="/docket" shareOrigin="https://e.test" />);
     expect(screen.getByText("Fetching the official record…")).toBeTruthy();
     expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
   });

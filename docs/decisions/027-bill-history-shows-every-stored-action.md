@@ -1,4 +1,4 @@
-# 026: The History tab shows every action Sidebar already stored
+# 027: The History tab shows every action Sidebar already stored
 
 **Decision:** The History tab lists every official action held in the saved bill record, newest first, with exact duplicates (same date and same words) shown once, and says so plainly when a federal bill holds exactly 250 actions, the most Sidebar asks for.
 

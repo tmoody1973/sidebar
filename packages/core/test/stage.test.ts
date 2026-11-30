@@ -78,3 +78,39 @@ describe("stageFromRecord: Wisconsin", () => {
     expect(stageFromRecord(wi)).toEqual({ reached: 3, outcome: null });
   });
 });
+
+describe("stageFromRecord: branches pinned against the pre-0D implementation", () => {
+  const uncoded = (text: string) => federal("House", [{ text, code: null }]);
+  const wiBill = (...classification: string[][]): BillRecord => ({
+    ...federal("House", []),
+    jurisdiction: "wi",
+    originChamber: "Assembly",
+    actions: classification.map((c, i) => ({ date: `2025-0${i + 1}-01`, text: "x", code: null, classification: c, chamber: "Assembly" })),
+  });
+
+  it("law beats veto in either order (federal)", () => {
+    const law = { text: "Became Public Law No: 119-1.", code: "E40000" };
+    const veto = { text: "Vetoed by President.", code: null };
+    expect(stageFromRecord(federal("House", [law, veto])).outcome).toBe("law");
+    expect(stageFromRecord(federal("House", [veto, law])).outcome).toBe("law");
+  });
+
+  it("uncoded phrases: Presented to President, Signed by President, Reported by the Committee", () => {
+    expect(stageFromRecord(uncoded("Presented to President."))).toEqual({ reached: 3, outcome: null });
+    expect(stageFromRecord(uncoded("Signed by President."))).toEqual({ reached: 4, outcome: "law" });
+    expect(stageFromRecord(uncoded("Reported by the Committee on Finance."))).toEqual({ reached: 1, outcome: null });
+  });
+
+  it("Wisconsin: veto alone, became-law, and law beating veto in either order", () => {
+    expect(stageFromRecord(wiBill(["executive-veto"]))).toEqual({ reached: 0, outcome: "vetoed" });
+    expect(stageFromRecord(wiBill(["became-law"]))).toEqual({ reached: 4, outcome: "law" });
+    expect(stageFromRecord(wiBill(["executive-veto"], ["became-law"])).outcome).toBe("law");
+    expect(stageFromRecord(wiBill(["became-law"], ["executive-veto"])).outcome).toBe("law");
+  });
+
+  it("Wisconsin: a veto beats a failure; a failure stands alone", () => {
+    expect(stageFromRecord(wiBill(["failure"], ["executive-veto"])).outcome).toBe("vetoed");
+    expect(stageFromRecord(wiBill(["executive-veto"], ["failure"])).outcome).toBe("vetoed");
+    expect(stageFromRecord(wiBill(["failure"])).outcome).toBe("failed");
+  });
+});

@@ -1,4 +1,4 @@
-# 031: The sponsor line keeps party and state as plain text
+# 032: The sponsor line keeps party and state as plain text
 
 **Decision:** The sponsor line keeps a sponsor's party and state as plain words in the same position for every bill; the design's sample shows the name only.
 

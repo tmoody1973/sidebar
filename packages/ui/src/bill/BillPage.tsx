@@ -29,11 +29,11 @@ export interface BillPageProps {
   cloud?: CloudOption;
   onLoaded?(record: BillRecord): void;
   docketHref: string;
-  /** The website address of this page. It is what Share copies: it holds only the bill ID. */
-  shareHref: string;
+  /** The website's address (origin only). Share copies `${shareOrigin}/bill/${record.billId}`: only the bill ID, from the record. */
+  shareOrigin: string;
 }
 
-export function BillPage({ billId, lookupBill, summarize, cloud, onLoaded, docketHref, shareHref }: BillPageProps) {
+export function BillPage({ billId, lookupBill, summarize, cloud, onLoaded, docketHref, shareOrigin }: BillPageProps) {
   const [view, setView] = useState<View>({ kind: "loading" });
 
   const load = useCallback(async () => {
@@ -75,12 +75,12 @@ export function BillPage({ billId, lookupBill, summarize, cloud, onLoaded, docke
           <button type="button" onClick={() => void load()} className="min-h-11 self-start rounded-lg border border-[#D0D5DD] px-4 text-sm font-semibold">Retry</button>
         </section>
       )}
-      {view.kind === "ready" && <Ready record={view.record} summarize={summarize} cloud={cloud} shareHref={shareHref} />}
+      {view.kind === "ready" && <Ready record={view.record} summarize={summarize} cloud={cloud} shareOrigin={shareOrigin} />}
     </div>
   );
 }
 
-function Ready({ record, summarize, cloud, shareHref }: { record: BillRecord; summarize: Summarize; cloud?: CloudOption; shareHref: string }) {
+function Ready({ record, summarize, cloud, shareOrigin }: { record: BillRecord; summarize: Summarize; cloud?: CloudOption; shareOrigin: string }) {
   const stage = stageFromRecord(record);
   return (
     <>
@@ -92,7 +92,7 @@ function Ready({ record, summarize, cloud, shareHref }: { record: BillRecord; su
           <p className="text-sm text-[#344054]">{sponsorLine(record)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <ShareMenu record={record} stage={stage} shareHref={shareHref} />
+          <ShareMenu record={record} stage={stage} shareHref={`${shareOrigin}/bill/${record.billId}`} />
           <a href={record.officialUrl} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center rounded-lg bg-[#1F4FD8] px-3.5 text-sm font-semibold text-white no-underline">
             Official record
           </a>

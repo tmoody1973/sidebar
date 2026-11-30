@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { citation, contextParagraph, stageFromRecord } from "@sidebar/core";
+import { citation, contextParagraph, createLedger, memoryStore, stageFromRecord } from "@sidebar/core";
 import { ShareMenu } from "../src/bill/ShareMenu";
-import { hr1234, press, stubResizeObserver } from "./billFixtures";
+import { ab50, hr1234, press, stubResizeObserver } from "./billFixtures";
 
 stubResizeObserver();
 
@@ -98,10 +98,27 @@ describe("ShareMenu", () => {
     expect((await screen.findByRole("status")).textContent).toBe("Could not copy. Try again.");
   });
 
-  it("makes no network request", async () => {
+  it("makes no network request and writes no ledger row", async () => {
+    // ShareMenu is given no ledger; this pins that a ledger sitting beside it is never touched.
+    const store = memoryStore();
+    const write = vi.spyOn(store, "write");
+    const ledger = createLedger(store);
+    const append = vi.spyOn(ledger, "append");
     await open();
     press(screen.getByRole("menuitem", { name: "APA style" }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(await ledger.list()).toEqual([]);
+  });
+
+  it("a Wisconsin bill offers only the MLA citation", async () => {
+    render(<ShareMenu record={ab50()} stage={stageFromRecord(ab50())} shareHref={LINK} />);
+    const trigger = screen.getByRole("button", { name: "Share" });
+    trigger.focus();
+    press(trigger);
+    await screen.findByRole("menu");
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Copy link to this page", "Copy context paragraph", "MLA style"]);
   });
 });
