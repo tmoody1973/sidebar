@@ -260,6 +260,62 @@ describe("findRelated: a judging list that fails", () => {
   });
 });
 
+describe("findRelated: a subject-area match needs a second tie to the story", () => {
+  // Measured 2026-11-30 on eleven real stories: with nothing but the model's "same broad area" between a search hit and
+  // the screen, the state budget bill and one-word matches ("rate" → "interest rates on late taxes") were shown.
+  const area = judgeEach(() => ({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } }));
+  const run = (found: ReturnType<typeof bill>[], judge = area) =>
+    findRelated(page, deps({ findIssues: vi.fn(async () => issues({ lawmakers: [{ name: "Rep. Bill Foster" }] })), searchRelated: vi.fn(async () => found), judgeRelatedMany: judge }), ["us"]);
+  const ids = (r: Awaited<ReturnType<typeof run>>) => (r.state === "related" ? r.picks.map((p) => p.billId) : r.state);
+
+  it("is shown when the title shares two of the story's words", async () => {
+    expect(ids(await run([bill(1, "Financial Risk Act", { matched: ["financial stress testing"] })]))).toEqual(["us-119-hr-1"]);
+  });
+
+  it("is not shown on one shared word", async () => {
+    const r = await run([bill(2, "Financial Literacy Act", { matched: ["financial stress testing"] })]);
+    expect(r).toMatchObject({ state: "none", reason: "none-matched", judged: 1 });
+  });
+
+  it("is not shown when the only tie is that a search phrase returned it", async () => {
+    const r = await run([bill(3, "State finances and appropriations, constituting the executive budget act", { matched: ["AI risk monitoring"] })]);
+    expect(r).toMatchObject({ state: "none", reason: "none-matched", judged: 1 });
+  });
+
+  it("is shown when the story names its sponsor, whatever the title says", async () => {
+    expect(ids(await run([bill(4, "Federal Naming Standards Act", { sponsorId: "F000454" })]))).toEqual(["us-119-hr-4"]);
+  });
+
+  it("a 'same policy' verdict needs no second tie", async () => {
+    const r = await run([bill(3, "State finances and appropriations, constituting the executive budget act", { matched: ["AI risk monitoring"] })], same);
+    expect(ids(r)).toEqual(["us-119-hr-3"]);
+    expect(r.state === "related" && r.picks[0]!.reason).toBe("Sidebar's search of the official records for \u201CAI risk monitoring\u201D returned this bill.");
+  });
+
+  it("drops only the weak ones: the rest are shown and every judged bill is counted", async () => {
+    const r = await run([
+      bill(1, "Financial Risk Act", { matched: ["financial stress testing"] }),
+      bill(2, "Financial Literacy Act", { matched: ["financial stress testing"] }),
+      bill(3, "State finances and appropriations, constituting the executive budget act", { matched: ["AI risk monitoring"] }),
+    ]);
+    expect(ids(r)).toEqual(["us-119-hr-1"]);
+    expect(r).toMatchObject({ judged: 3 });
+  });
+
+  it("one place failed and only weak matches came back: the search is not complete, never 'no bill matches'", async () => {
+    const d = deps({
+      findIssues: vi.fn(async () => issues({ lawmakers: [] })),
+      searchRelated: vi.fn(async ({ jurisdiction }: { jurisdiction: Place }) => {
+        if (jurisdiction === "wi") throw new Error("down");
+        return [bill(2, "Financial Literacy Act", { matched: ["financial stress testing"] })];
+      }) as unknown as RelatedDeps["searchRelated"],
+      judgeRelatedMany: area,
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await findRelated(page, d, both)).toEqual({ state: "error", searched: ["us"], failed: ["wi"] });
+  });
+});
+
 describe("findRelated: reasons quote the story's own words", () => {
   it("cites a word as the story has it, never a clipped stem", async () => {
     const story = { title: "Small business owners want easier access to state loans", text: "Small business owners told lawmakers that access to credit is the problem. ".repeat(20) };

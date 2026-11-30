@@ -39,6 +39,11 @@ const LIST_SIZE = 4; // one on-device ask per list of four
 const MAX_JUDGED = 8;
 const MAX_SHOWN = 3;
 const MAX_PHRASES = 5; // the server refuses more
+// A "same broad area" verdict is the model's weakest yes. Alone it let the state budget bill (which matches every search
+// phrase) and one-word matches ("rate" → "interest rates on late taxes") onto the screen (measured 2026-11-30, decision
+// 023). It is shown only with a second tie that code checks: the story names the sponsor, or the title shares at least
+// this many of the story's own words. A "same policy" verdict needs none.
+const MIN_SHARED_FOR_AREA = 2;
 
 function reasonFor(c: Candidate, shared: string[], members: readonly Member[]): string {
   const parts: string[] = [];
@@ -122,7 +127,10 @@ export async function findRelated(
     for (const [i, { c, shared, score }] of list.entries()) {
       const { judgment, votes } = verdicts[i]!;
       if (judgment === "different") continue;
-      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, asSaid(shared), deps.members), votes, score });
+      const quoted = asSaid(shared);
+      const namedSponsor = c.sponsorId !== null && deps.members.some((m) => m.id === c.sponsorId);
+      if (judgment !== "same policy" && !namedSponsor && quoted.length < MIN_SHARED_FOR_AREA) continue;
+      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, quoted, deps.members), votes, score });
     }
   }
   // Same policy first; then stronger agreement (2 of 2 before 2 of 3); then the code score.
