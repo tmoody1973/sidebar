@@ -32,8 +32,12 @@ const PER_PHRASE = 10;
 const KEYWORD = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,39}$/u; // no quotes, colons or parentheses: nothing that changes a search query
 const MEMBER_ID = /^[A-Z]\d{6}$/;
 // Congress.gov member lists sometimes hang (2026-11-29: a 10 s timeout, then the retry, made the first search 32.7 s).
-// A stored list skips the request; a stuck first attempt is dropped after 4 s and the retry gets the full 10 s.
+// A stored member list or phrase result (24 h) skips the request; a stuck first attempt is dropped after 4 s and the retry gets the full 10 s.
 const CACHE_MS = 24 * 3_600_000;
+// Wisconsin phrases run one at a time, so they get a time budget: no new phrase starts once 20 s have passed.
+// A phrase may start just under the budget and take about 15 s (4 s first attempt, a 429 wait, a 10 s retry),
+// so the Wisconsin search ends within about 35 s, inside the callable's 60 s limit.
+const SEQUENCE_BUDGET_MS = 20_000;
 const FIRST_ATTEMPT = { firstAttemptMs: 4000 };
 
 function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] } {
@@ -111,10 +115,14 @@ function merge(bills: RelatedBill[], keywords: string[]): RelatedBill[] {
   return [...byId.values()].map((b) => ({ ...b, matched: keywords.filter((k) => b.matched.includes(k)) }));
 }
 
-/** Like Promise.allSettled over the items, but each call starts only after the previous one has settled. */
-async function inSequence<T, R>(items: T[], run: (item: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+/** Like Promise.allSettled, but each call starts only after the previous one settled, and none starts once the budget is spent (the first always runs). */
+async function inSequence<T, R>(items: T[], run: (item: T) => Promise<R>, now: () => Date): Promise<PromiseSettledResult<R>[]> {
+  const began = now().getTime();
   const out: PromiseSettledResult<R>[] = [];
-  for (const item of items) out.push((await Promise.allSettled([run(item)]))[0]!);
+  for (const [i, item] of items.entries()) {
+    if (i > 0 && now().getTime() - began >= SEQUENCE_BUDGET_MS) break;
+    out.push((await Promise.allSettled([run(item)]))[0]!);
+  }
   return out;
 }
 
@@ -135,7 +143,7 @@ export async function searchRelatedHandler(data: unknown, uid: string | undefine
   const members = jurisdiction === "us" ? memberIds.map((id) => memberBills(d, id, congress)) : [];
   // One failing source (a bad member ID, a slow API) must not hide the others.
   // Wisconsin phrases go one after another: Open States answered 429 to five quick requests (see upstream.ts), and a refused phrase drops out.
-  const phrases = jurisdiction === "us" ? Promise.allSettled(keywords.map(phraseSearch)) : inSequence(keywords, phraseSearch);
+  const phrases = jurisdiction === "us" ? Promise.allSettled(keywords.map(phraseSearch)) : inSequence(keywords, phraseSearch, d.now);
   const [memberSettled, phraseSettled] = await Promise.all([Promise.allSettled(members), phrases]);
   if ([...memberSettled, ...phraseSettled].every((s) => s.status === "rejected")) throw new HttpsError("unavailable", "The official records could not be reached.");
 

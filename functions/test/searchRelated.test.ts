@@ -216,6 +216,51 @@ describe("searchRelatedHandler: Wisconsin phrases run one at a time", () => {
   });
 });
 
+describe("searchRelatedHandler: Wisconsin time budget", () => {
+  const WI3 = { jurisdiction: "wi", keywords: ["community solar", "data centers", "tax breaks"], memberIds: [] };
+  const clockDeps = (start: Date, fetchJson: RelatedDeps["fetchJson"]) => {
+    let t = start.getTime();
+    return { advance: (ms: number) => (t += ms), d: deps({ now: () => new Date(t), fetchJson }) };
+  };
+  const body = (url: string) => ({ status: 200, body: { results: wiBody[new URL(url).searchParams.get("q")!] ?? [] } });
+
+  it("stops starting Wisconsin phrases once 20 seconds have passed and returns what was found", async () => {
+    let advance!: (ms: number) => number;
+    const fetchJson = vi.fn(async (url: string) => { advance(21_000); return body(url); });
+    const c = clockDeps(NOW, fetchJson);
+    advance = c.advance;
+    const r = await call(c.d, WI3);
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+    expect(r.map((b) => b.billId)).toEqual(["wi-2025-ab-493", "wi-2025-sb-559"]);
+  });
+
+  it("the first phrase always runs", async () => {
+    const fetchJson = vi.fn(async (url: string) => body(url));
+    const c = clockDeps(new Date(NOW.getTime() + 999 * HOUR), fetchJson);
+    await call(c.d, { ...WI3, keywords: ["community solar"] });
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+  });
+
+  it("under the budget every phrase still runs", async () => {
+    let advance!: (ms: number) => number;
+    const fetchJson = vi.fn(async (url: string) => { advance(5_000); return body(url); });
+    const c = clockDeps(NOW, fetchJson);
+    advance = c.advance;
+    await call(c.d, WI3);
+    expect(fetchJson).toHaveBeenCalledTimes(3);
+  });
+
+  it('when the only phrase that ran was refused, the search is "unavailable"', async () => {
+    let advance!: (ms: number) => number;
+    const fetchJson = vi.fn(async (_url: string) => { advance(21_000); throw new Error("429"); });
+    const c = clockDeps(NOW, fetchJson);
+    advance = c.advance;
+    await expect(call(c.d, WI3)).rejects.toMatchObject({ code: "unavailable" });
+    expect(fetchJson.mock.calls.length).toBeLessThanOrEqual(2); // the first phrase's own retry, never a later phrase
+    expect(fetchJson.mock.calls.every((cl) => new URL(cl[0]).searchParams.get("q") === "community solar")).toBe(true);
+  });
+});
+
 describe("searchRelatedHandler: repeated keywords", () => {
   it.each(["wi", "us"])("searches a repeated keyword once (%s) and lists it once in matched", async (jurisdiction) => {
     const d = deps();
