@@ -39,16 +39,19 @@ export function NoNumberPrompt({ onSearch, lookedUp, nothingSent, cloudSearch = 
       </p>
       <CheckboxGroup name="places" value={places} onChange={(v) => setPlaces(PLACES.filter((p) => v.includes(p)))} className="flex flex-col">
         <Label className="text-sm font-semibold text-[#101828]">Search in</Label>
-        {PLACES.map((p) => (
-          <Checkbox key={p} value={p}>
-            <Checkbox.Content className="min-h-11 items-center gap-2.5">
-              <Checkbox.Control>
-                <Checkbox.Indicator />
-              </Checkbox.Control>
-              <Label className="text-sm text-[#344054]">{PLACE_LABEL[p]}</Label>
-            </Checkbox.Content>
-          </Checkbox>
-        ))}
+        {/* One row when both fit, wrapping when they do not; each target stays at least 44 px tall. */}
+        <div className="flex flex-wrap gap-x-6">
+          {PLACES.map((p) => (
+            <Checkbox key={p} value={p}>
+              <Checkbox.Content className="min-h-11 items-center gap-2.5">
+                <Checkbox.Control>
+                  <Checkbox.Indicator />
+                </Checkbox.Control>
+                <Label className="text-sm text-[#344054]">{PLACE_LABEL[p]}</Label>
+              </Checkbox.Content>
+            </Checkbox>
+          ))}
+        </div>
       </CheckboxGroup>
       {/* Always in the page, so the hint is announced when the last box is unticked; empty (and out of the layout) otherwise. */}
       <p id={hintId} role="status" className={none ? "text-sm leading-relaxed text-[#344054]" : "sr-only"}>{none ? "Choose at least one place to search." : ""}</p>

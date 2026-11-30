@@ -84,6 +84,9 @@ export async function findRelated(
   // Lawmaker names are removed first, so "Foster" never matches a foster-care bill.
   const storyWords = words([page.title, ...keywords].join(" ")).filter((w) => !blocked.has(w)).join(" ");
   const perPlace = MAX_JUDGED / searched.length; // places that answered share eight slots: one that answers alone gets all eight (two lists, inside the cloud allowance)
+  // A reason cites only words the story itself uses: the shared words for ranking also come from the legislature's terms.
+  const said = new Set(words(`${page.title} ${page.text}`));
+  const inStory = (w: string) => said.has(w) || said.has(`${w}s`); // sharedKeywords counts "risks" as "risk"
   const lists = settled.flatMap((r, i) => {
     if (r.status !== "fulfilled") return [];
     const ranked = r.value
@@ -97,17 +100,28 @@ export async function findRelated(
       .slice(0, perPlace);
     return chunks(ranked, LIST_SIZE);
   });
-  const judged = lists.reduce((n, l) => n + l.length, 0);
-  if (judged > 0) onStage?.({ step: "judging", count: judged });
+  const planned = lists.reduce((n, l) => n + l.length, 0);
+  if (planned > 0) onStage?.({ step: "judging", count: planned });
 
   const picks: (RelatedPick & { score: number })[] = [];
+  let judged = 0;
   for (const list of lists) {
     // One list after another: the on-device model answers one prompt at a time.
-    const verdicts = await deps.judgeRelatedMany({ headline: page.title, text: page.text, titles: list.map((x) => x.c.title) });
+    let verdicts: Awaited<ReturnType<RelatedDeps["judgeRelatedMany"]>>;
+    try {
+      verdicts = await deps.judgeRelatedMany({ headline: page.title, text: page.text, titles: list.map((x) => x.c.title) });
+    } catch (error) {
+      // The first list failing, or a later one when nothing was picked, is the caller's error card, never "none matched".
+      if (judged === 0) throw error;
+      console.error("Related-bill judging stopped after a list failed; keeping the lists already judged", error);
+      if (picks.length === 0) throw error;
+      break;
+    }
+    judged += list.length;
     for (const [i, { c, shared, score }] of list.entries()) {
       const { judgment, votes } = verdicts[i]!;
       if (judgment === "different") continue;
-      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, shared, deps.members), votes, score });
+      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, shared.filter(inStory), deps.members), votes, score });
     }
   }
   // Same policy first; then stronger agreement (2 of 2 before 2 of 3); then the code score.

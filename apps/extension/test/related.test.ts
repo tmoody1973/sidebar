@@ -197,6 +197,69 @@ describe("findRelated", () => {
   });
 });
 
+describe("findRelated: a reason cites only words the story uses", () => {
+  const grid = { title: "Data centers strain the grid", text: "Story." };
+  const d = () => deps({
+    findIssues: vi.fn(async () => issues({ topics: ["data centers"], billTerms: ["utility ratepayer"], lawmakers: [] })),
+    searchRelated: vi.fn(async () => [bill(1, "Ratepayer Protection Act", { matched: ["utility ratepayer"] })]),
+    judgeRelatedMany: same,
+  });
+
+  it("a word shared only with the legislature's terms is not cited: the search-phrase sentence instead", async () => {
+    const r = await findRelated(grid, d(), ["us"]);
+    expect(r.state === "related" && r.picks[0]!.reason).toBe("Sidebar's search of the official records for \u201Cutility ratepayer\u201D returned this bill.");
+  });
+
+  it("a shared word that the story text uses keeps the shared-words sentence", async () => {
+    const r = await findRelated({ ...grid, text: "Ratepayers will pay more." }, d(), ["us"]);
+    expect(r.state === "related" && r.picks[0]!.reason).toBe("Title and story both mention: ratepayer.");
+  });
+});
+
+describe("findRelated: a judging list that fails", () => {
+  const eight = Array.from({ length: 8 }, (_, i) => bill(i + 1, `Financial Risk Act ${i}`));
+  const judgeThen = (second: () => never | Promise<never>, first = "same policy" as RelatedJudgment) => {
+    let n = 0;
+    return vi.fn(async ({ titles }: { titles: string[] }) => {
+      n += 1;
+      if (n === 1) return titles.map(() => ({ judgment: first, votes: { agree: 2, asked: 2 } }));
+      return second();
+    });
+  };
+
+  it("after a judged list, a failed list stops judging and keeps the picks so far; judged counts only judged lists", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const d = deps({ searchRelated: vi.fn(async () => eight), judgeRelatedMany: judgeThen(() => { throw new Error("model gone"); }) });
+    const r = await findRelated(page, d, ["us"]);
+    expect(r).toMatchObject({ state: "related", judged: 4, searched: ["us"], failed: [] });
+    expect(r.state === "related" && r.picks.map((p) => p.billId)).toEqual(["us-119-hr-1", "us-119-hr-2", "us-119-hr-3"]);
+    expect(error).toHaveBeenCalled();
+    expect(JSON.stringify(error.mock.calls)).not.toContain(page.text.slice(0, 20));
+    error.mockRestore();
+  });
+
+  it("the cloud path: a refused second list keeps the first list's pick", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const refused = Object.assign(new Error("Cloud reading was not approved for this step. Nothing was sent."), { name: "CloudNotApprovedError" });
+    const d = deps({ searchRelated: vi.fn(async () => eight), judgeRelatedMany: judgeThen(() => Promise.reject(refused)) });
+    const r = await findRelated(page, d, ["us"]);
+    expect(r).toMatchObject({ state: "related", judged: 4 });
+    error.mockRestore();
+  });
+
+  it("when the lists judged so far picked nothing, the failure is thrown, never 'none matched'", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const d = deps({ searchRelated: vi.fn(async () => eight), judgeRelatedMany: judgeThen(() => { throw new Error("model gone"); }, "different") });
+    await expect(findRelated(page, d, ["us"])).rejects.toThrow("model gone");
+    error.mockRestore();
+  });
+
+  it("a failed first list is thrown as before", async () => {
+    const d = deps({ searchRelated: vi.fn(async () => eight), judgeRelatedMany: vi.fn(async () => { throw new Error("first gone"); }) });
+    await expect(findRelated(page, d, ["us"])).rejects.toThrow("first gone");
+  });
+});
+
 describe("findRelated: an older server", () => {
   // The panel and the function are deployed separately: a function that predates `matched` must not break the search.
   it("judges bills that come back without the list of phrases that found them", async () => {
