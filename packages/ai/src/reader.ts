@@ -139,6 +139,7 @@ const TOPIC = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{1,39}$/u;
 function cleanTopics(raw: unknown, max = 3): string[] {
   const out = new Set<string>();
   for (const t of Array.isArray(raw) ? raw : []) {
+    if (typeof t !== "string") continue; // only text is a phrase: String(null) or String({}) would become search words
     // A Unicode dash or hyphen between letters becomes "-": deleting it would join "Ocasio‑Cortez" into one word that no
     // name check sees. A free-standing dash ("rent — costs") is punctuation, not a hyphen: it becomes a space, so no
     // lone "-" reaches a search query.

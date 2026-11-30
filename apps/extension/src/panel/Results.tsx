@@ -99,7 +99,7 @@ export function Results({ result, related, saved, searchVia = "device", articleS
 }) {
   if (related === null && needsRelated(result) && navigator.onLine && canSearch) return <NoNumberPrompt onSearch={onLookForRelated} lookedUp={result.state === "results"} nothingSent={nothingSent} cloudSearch={searchVia === "cloud"} initialPlaces={places} />;
   if (related?.state === "searching") return <Reading label={stageLine(related.stage)} />;
-  if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} searched={related.searched} failed={related.failed} via={searchVia} />;
+  if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} searched={related.searched} failed={related.failed} stopped={related.stopped === true} via={searchVia} />;
   if (related?.state === "none") {
     const topic = related.keywords[0];
     // Nothing was searched (no usable phrase, or no place): say why, and claim nothing about what was sent (on the cloud

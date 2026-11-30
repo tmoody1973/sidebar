@@ -45,6 +45,11 @@ describe("blockedWords", () => {
     ["Sen. Van Hollen", ["van", "hollen"]],
     ["de la Cruz", ["de", "la", "cruz"]],
     ["Rep. Monica De La Cruz", ["de", "la", "cruz"]],
+    // A bracketed nickname or tag is removed wherever it sits; it never ends the name early.
+    ["Rep. Pat (P.J.) Smith", ["smith"]],
+    ["Rep. Pat Smith (D-Wis.)", ["smith"]],
+    ["(D-Ill.) Bill Foster", ["foster"]],
+    ["Rep. Bill (William Foster", ["bill"]], // an unclosed bracket ends the name: what is left is blocked whole
   ])("%j blocks %j", (name, expected) => {
     expect([...blockedWords(name)].sort()).toEqual([...expected].sort());
   });

@@ -212,6 +212,16 @@ describe("related bills: where they were checked", () => {
     expect(screen.queryByText(/could not reach/)).toBeNull();
   });
 
+  it("judging stopped before every bill was checked: the screen says the list may not be complete", () => {
+    const STOPPED = "Sidebar could not finish checking the bills it found, so this list may not be complete.";
+    show({ related: { ...related(), judged: 1, searched: ["wi"], stopped: true } as RelatedResult });
+    expect(screen.getByText(STOPPED)).toBeTruthy();
+    expect(screen.getByText(/Sidebar checked 1 official bill from Wisconsin on your device\./)).toBeTruthy();
+    cleanup();
+    show({ related: related() });
+    expect(screen.queryByText(STOPPED)).toBeNull();
+  });
+
   it("two bills shown: 'share'", () => {
     const r = related() as Extract<RelatedResult, { state: "related" }>;
     show({ related: { ...r, picks: [r.picks[0]!, { ...r.picks[0]!, billId: "wi-2025-ab-101" }] } });

@@ -23,7 +23,10 @@ export function blockedWords(names: string): string[] {
   return [...new Set(names.split(BETWEEN_PEOPLE).flatMap(blockedInOne))];
 }
 
-function blockedInOne(name: string): string[] {
+function blockedInOne(raw: string): string[] {
+  // A bracketed part is a nickname or a tag wherever it sits ("Rep. Pat (P.J.) Smith", "(D-Ill.) Bill Foster"): take it
+  // out, so it never ends the name before the surname. An unclosed bracket still ends the name (TAG_START).
+  const name = raw.replace(/\([^()]*\)/g, " ");
   const cut = TAG_START.exec(name);
   const kept = cut ? name.slice(0, cut.index) : name;
   // A cut that leaves no word ("(D-Ill.) Foster") would block nothing: keep the whole name instead.

@@ -19,7 +19,8 @@ export const placeNames = (places: readonly Place[], joiner: "and" | "or" = "and
 // "Related bills", never "the bill": the story cites no number, so these are matches by topic.
 // via: where the bills were judged; a cloud search says so and carries the Cloud badge (one source badge per card).
 // searched: the places whose records answered; failed: the places that could not be reached (bills shown from the others only).
-export function RelatedBills({ picks, judged, searched, failed, via = "device" }: { picks: RelatedPick[]; judged: number; searched: readonly Place[]; failed: readonly Place[]; via?: "device" | "cloud" }) {
+// stopped: judging ended before every found bill was checked; `searched` then holds only the places whose bills were judged.
+export function RelatedBills({ picks, judged, searched, failed, stopped = false, via = "device" }: { picks: RelatedPick[]; judged: number; searched: readonly Place[]; failed: readonly Place[]; stopped?: boolean; via?: "device" | "cloud" }) {
   return (
     <section className="flex flex-col gap-3" aria-labelledby="related-heading">
       <div className="flex flex-col gap-1">
@@ -27,6 +28,7 @@ export function RelatedBills({ picks, judged, searched, failed, via = "device" }
         <p className="text-xs leading-relaxed text-[#475467]">
           {`This story does not cite a bill number. Sidebar checked ${judged} official ${judged === 1 ? "bill" : "bills"} from ${placeNames(searched)} ${via === "cloud" ? "with the cloud model" : "on your device"}. Showing ${picks.length} that ${picks.length === 1 ? "shares" : "share"} this story's subject. Check the official text before relying on them.`}
         </p>
+        {stopped && <p className="text-xs leading-relaxed text-[#475467]">Sidebar could not finish checking the bills it found, so this list may not be complete.</p>}
         {failed.length > 0 && (
           <p className="text-xs leading-relaxed text-[#475467]">{`Sidebar could not reach the records for ${placeNames(failed)}, so this shows ${placeNames(searched)} only.`}</p>
         )}

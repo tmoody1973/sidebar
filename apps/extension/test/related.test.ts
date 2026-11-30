@@ -231,11 +231,29 @@ describe("findRelated: a judging list that fails", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const d = deps({ searchRelated: vi.fn(async () => eight), judgeRelatedMany: judgeThen(() => { throw new Error("model gone"); }) });
     const r = await findRelated(page, d, ["us"]);
-    expect(r).toMatchObject({ state: "related", judged: 4, searched: ["us"], failed: [] });
+    expect(r).toMatchObject({ state: "related", judged: 4, searched: ["us"], failed: [], stopped: true });
     expect(r.state === "related" && r.picks.map((p) => p.billId)).toEqual(["us-119-hr-1", "us-119-hr-2", "us-119-hr-3"]);
     expect(error).toHaveBeenCalled();
     expect(JSON.stringify(error.mock.calls)).not.toContain(page.text.slice(0, 20));
     error.mockRestore();
+  });
+
+  it("two places: when the second place's list fails, only the place whose bills were judged is named, and the result says judging stopped", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const d = deps({
+      searchRelated: vi.fn(async ({ jurisdiction }: { jurisdiction: Place }) =>
+        jurisdiction === "wi" ? [{ billId: "wi-2025-ab-1", title: "Financial Risk Act", sponsorId: null, matched: ["AI risk monitoring"] }] : eight.slice(0, 2)) as unknown as RelatedDeps["searchRelated"],
+      judgeRelatedMany: judgeThen(() => { throw new Error("model gone"); }),
+    });
+    const r = await findRelated(page, d, both);
+    expect(r).toMatchObject({ state: "related", judged: 1, searched: ["wi"], failed: [], stopped: true });
+    error.mockRestore();
+  });
+
+  it("a search that judged every list does not say judging stopped", async () => {
+    const r = await findRelated(page, deps({ searchRelated: vi.fn(async () => eight), judgeRelatedMany: same }), ["us"]);
+    expect(r.state).toBe("related");
+    expect(r).not.toHaveProperty("stopped");
   });
 
   it("the cloud path: a refused second list keeps the first list's pick", async () => {

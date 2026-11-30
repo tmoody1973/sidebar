@@ -98,6 +98,13 @@ describe("reader engine, fitsPerAsk 'one' (today's on-device behaviour)", () => 
     for (let i = 0; i < 3; i++) expect(await reader.findIssues({ headline: "h", text: "t" })).toMatchObject({ topics: ["ai"], billTerms: [] });
   });
 
+  it("only text counts as a phrase: null, numbers and objects from the model are dropped, not turned into words", async () => {
+    queue({ topics: [null, 2026, { a: 1 }, ["x"], true, "rent increases"], billTerms: [null, 42, "landlord and tenant"], jurisdiction: "US", lawmakers: [] });
+    const r = await reader.findIssues({ headline: "h", text: "t" });
+    expect(r.topics).toEqual(["rent increases"]);
+    expect(r.billTerms).toEqual(["landlord and tenant"]);
+  });
+
   it("a Unicode dash or hyphen in a topic becomes a plain hyphen, so a hyphenated name stays split", async () => {
     queue({ topics: ["Ocasio\u2011Cortez resolution", "rent \u2014 costs", "tax\u2212credit"], billTerms: ["energy\u2010storage"], jurisdiction: "US", lawmakers: [] });
     const r = await reader.findIssues({ headline: "h", text: "t" });

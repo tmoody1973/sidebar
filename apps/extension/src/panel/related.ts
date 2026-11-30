@@ -30,7 +30,9 @@ export interface RelatedPick {
   votes: Votes;
 }
 export type RelatedResult =
-  | { state: "related"; picks: RelatedPick[]; judged: number; keywords: string[]; searched: Place[]; failed: Place[] }
+  // stopped: judging ended before every found bill was checked (a later list failed); `searched` then names only the
+  // places whose bills were judged, so the screen never says a place's bills were checked when they were not.
+  | { state: "related"; picks: RelatedPick[]; judged: number; keywords: string[]; searched: Place[]; failed: Place[]; stopped?: true }
   // not-searched: no usable phrase (nothing sent); nothing-found: no bill came back; none-matched: judged, all different
   | { state: "none"; reason: "not-searched" | "nothing-found" | "none-matched"; judged: number; keywords: string[]; searched: Place[] }
   | { state: "error"; searched: Place[]; failed: Place[] };
@@ -104,14 +106,16 @@ export async function findRelated(
       })
       .sort((a, b) => b.score - a.score) // stable: the server's order breaks ties
       .slice(0, perPlace);
-    return chunks(ranked, LIST_SIZE);
+    return chunks(ranked, LIST_SIZE).map((items) => ({ place: chosen[i]!, items }));
   });
-  const planned = lists.reduce((n, l) => n + l.length, 0);
+  const planned = lists.reduce((n, l) => n + l.items.length, 0);
   if (planned > 0) onStage?.({ step: "judging", count: planned });
 
   const picks: (RelatedPick & { score: number })[] = [];
   let judged = 0;
-  for (const list of lists) {
+  let stopped = false;
+  const judgedPlaces = new Set<Place>();
+  for (const { place, items: list } of lists) {
     // One list after another: the on-device model answers one prompt at a time.
     let verdicts: Awaited<ReturnType<RelatedDeps["judgeRelatedMany"]>>;
     try {
@@ -121,9 +125,11 @@ export async function findRelated(
       if (judged === 0) throw error;
       console.error("Related-bill judging stopped after a list failed; keeping the lists already judged", error);
       if (picks.length === 0) throw error;
+      stopped = true;
       break;
     }
     judged += list.length;
+    judgedPlaces.add(place);
     for (const [i, { c, shared, score }] of list.entries()) {
       const { judgment, votes } = verdicts[i]!;
       if (judgment === "different") continue;
@@ -137,7 +143,12 @@ export async function findRelated(
   const strength = (p: RelatedPick) => p.votes.agree / p.votes.asked;
   const shown = [...picks].sort((a, b) => (a.match !== b.match ? (a.match === "same policy" ? -1 : 1) : strength(b) - strength(a) || b.score - a.score)).slice(0, MAX_SHOWN);
 
-  if (shown.length > 0) return { state: "related", judged, keywords, searched, failed, picks: shown.map(({ score: _score, ...p }) => p) };
+  if (shown.length > 0) {
+    const picked = shown.map(({ score: _score, ...p }) => p);
+    return stopped
+      ? { state: "related", judged, keywords, searched: searched.filter((p) => judgedPlaces.has(p)), failed, picks: picked, stopped: true }
+      : { state: "related", judged, keywords, searched, failed, picks: picked };
+  }
   // A failed place means the search is not complete: never say "no bill matches" on half an answer.
   if (failed.length > 0) return { state: "error", searched, failed };
   return { state: "none", reason: judged === 0 ? "nothing-found" : "none-matched", judged, keywords, searched };
