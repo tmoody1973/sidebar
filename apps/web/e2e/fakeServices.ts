@@ -2,7 +2,7 @@
 // Not part of the production bundle. `?fake=loading|empty|error` (read once) makes the lists never settle, come back empty, or fail.
 import { createLedger, memoryStore, type BillAction, type BillRecord, type LedgerRow } from "@sidebar/core";
 import type { ModelStatus } from "@sidebar/ai";
-import { localStorageAiMode, localStorageConsent, localStorageSettings, type DocketEntry, type SettingsStore } from "@sidebar/ui";
+import { deleteEverything, exportData, localStorageAiMode, localStorageConsent, localStorageSettings, type DocketEntry, type SettingsStore } from "@sidebar/ui";
 import type { Services } from "../src/services";
 
 const FAKE = new URLSearchParams(globalThis.location?.search ?? "").get("fake");
@@ -155,8 +155,11 @@ const brokenSettings = (): SettingsStore => ({
   clear: () => Promise.reject(new Error("fake settings failure")),
 });
 
+const fakeLedger = makeLedger();
+const fakeSettings: SettingsStore = new URLSearchParams(globalThis.location?.search ?? "").get("settings") === "broken" ? brokenSettings() : localStorageSettings();
+
 export const services: Services = {
-  ledger: makeLedger(),
+  ledger: fakeLedger,
   ready: async () => ({ message: null }),
   watchUser: (cb) => {
     cb({ email: "reader@example.com", hasGoogle: true });
@@ -186,10 +189,20 @@ export const services: Services = {
   },
   markSeen: async () => undefined,
   modelStatus: async () => modelNow,
-  settings: new URLSearchParams(globalThis.location?.search ?? "").get("settings") === "broken" ? brokenSettings() : localStorageSettings(),
+  settings: fakeSettings,
   prepareModel: prepareFake,
-  exportData: async () => "{}",
-  deleteEverything: async () => ({ kind: "done" }),
+  // The real export and delete orchestration, wired to fakes only: nothing here can reach Firestore, Auth or a real account.
+  exportData: async () => exportData({ settings: fakeSettings, ledger: fakeLedger, loadEntries: async () => SAVED.map(entryFor), now: new Date(2026, 10, 30, 12) }),
+  deleteEverything: async () =>
+    deleteEverything({
+      online: true,
+      loadEntries: async () => SAVED.map(entryFor),
+      removeBill: async () => undefined,
+      deleteUserDoc: async () => undefined,
+      deleteAccount: async () => undefined,
+      ledger: fakeLedger,
+      settings: fakeSettings,
+    }),
   summarize: (async () => ({ text: "A sample summary.", where: "on-device" })) as unknown as Services["summarize"],
   cloud: {
     reason: async () => null,

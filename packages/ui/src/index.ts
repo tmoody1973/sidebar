@@ -19,6 +19,8 @@ export { LandingPage, type LandingPageProps } from "./landing/LandingPage";
 export { SettingsPage, type SettingsPageProps } from "./settings/SettingsPage";
 export { OnboardingPage, type OnboardingPageProps } from "./onboarding/OnboardingPage";
 export { chromeStorageSettings, localStorageSettings, memorySettings, type DeviceSettings, type SettingsStore } from "./settings/store";
+export { exportData } from "./settings/exportData";
+export { deleteEverything } from "./settings/deleteEverything";
 export { applyLedgerRetention } from "./settings/retention";
 export { useDeviceSetting } from "./settings/useDeviceSetting";
 export { REQUIREMENTS_URL, useModelSetup, type ModelSetupDeps } from "./model/useModelSetup";
