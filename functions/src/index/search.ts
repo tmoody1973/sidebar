@@ -2,7 +2,7 @@
 // Ranking is rarity-weighted word overlap (BM25): a word few bills contain counts for more than a common one,
 // and a long record does not win just by being long.
 
-import { KNOWN_POLICY_AREAS, STOP_WORDS } from "@sidebar/core";
+import { FUNCTION_WORDS, KNOWN_POLICY_AREAS, STOP_WORDS } from "@sidebar/core";
 import { warn } from "firebase-functions/logger";
 import type { RelatedBill } from "../searchRelated";
 import type { IndexedBill } from "./types";
@@ -19,12 +19,9 @@ const SPONSOR_SHARE = 0.25;
 const MAX_RESULTS = 20;
 const MAX_SUBJECTS = 3;
 
-/** Words that carry no subject on their own; dropped like STOP_WORDS. Two-letter subject words ("AI", "UW", "EV") are kept. */
-export const FUNCTION_WORDS = new Set([
-  "a", "an", "as", "at", "be", "by", "do", "he", "if", "in", "is", "it", "me", "my", "no", "of", "on", "or", "so", "to", "up", "us", "we",
-  "all", "and", "any", "are", "but", "can", "did", "for", "had", "has", "her", "him", "his", "how", "its", "may", "nor", "not", "off",
-  "our", "out", "own", "per", "she", "the", "too", "was", "who", "why", "yet", "you", "act", "acts", "bill", "bills",
-]);
+// FUNCTION_WORDS (words that carry no subject on their own; two-letter subject words like "AI" are kept) lives in core,
+// shared with the watch form's "has no topic word" check.
+export { FUNCTION_WORDS };
 
 /**
  * The one tokenizer for bills, phrases and headings: lower-cased runs of ASCII letters and digits; one-character,
