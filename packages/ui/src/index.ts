@@ -1,4 +1,5 @@
-export { Badge, type BadgeKind } from "./Badge";
+export { BrandMark } from "./BrandMark";
+export { Badge,type BadgeKind } from "./Badge";
 export { ModelStatusChip, modelStatusText } from "./ModelStatusChip";
 export { AppShell, navItems, type AppShellProps, type NavItem, type NavKey } from "./shell/AppShell";
 export { DeviceNote, type DeviceNoteProps } from "./shell/DeviceNote";

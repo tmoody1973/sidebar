@@ -15,6 +15,16 @@ const LINKS = {
 
 const page = () => render(<LandingPage {...LINKS} />);
 
+describe("LandingPage brand lockup", () => {
+  it("puts the aria-hidden mark beside the text Sidebar in the header and the footer", () => {
+    page();
+    for (const region of [screen.getByRole("banner"), screen.getByRole("contentinfo")]) {
+      expect(region.textContent).toContain("Sidebar");
+      expect(region.querySelector("svg[data-brand-mark]")?.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+});
+
 describe("LandingPage", () => {
   it("has one h1, the tagline", () => {
     page();
