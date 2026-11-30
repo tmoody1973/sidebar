@@ -42,8 +42,9 @@ export const lookupBill = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API_KE
 
 export const mintSignInPass = onCall({ maxInstances: 5 }, (request) => mintSignInPassHandler(request.auth?.uid, (uid) => getAuth().createCustomToken(uid)));
 
-// Related-bill searches: each makes up to 4 upstream requests, so a lower per-account limit than lookups.
-const searchesPerAccount = createRateLimiter(30, 3_600_000);
+// Related-bill searches: each call searches one place with up to 5 phrases, plus up to 3 member lists for Congress, so a lower
+// per-account limit than lookups. A search of both places is two calls, so 60 calls an hour is 30 two-place searches.
+const searchesPerAccount = createRateLimiter(60, 3_600_000);
 
 export const searchRelated = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API_KEY], maxInstances: 5 }, (request) =>
   searchRelatedHandler(request.data, request.auth?.uid, {
@@ -55,6 +56,10 @@ export const searchRelated = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API
     memberCache: {
       get: async (key) => ((await getFirestore().doc(`memberBills/${key}`).get()).data() as { bills: RelatedBill[]; fetchedAt: number } | undefined) ?? null,
       set: async (key, value) => void (await getFirestore().doc(`memberBills/${key}`).set(value)),
+    },
+    searchCache: {
+      get: async (key) => ((await getFirestore().doc(`relatedSearch/${key}`).get()).data() as { bills: RelatedBill[]; fetchedAt: number } | undefined) ?? null,
+      set: async (key, value) => void (await getFirestore().doc(`relatedSearch/${key}`).set(value)),
     },
   }),
 );

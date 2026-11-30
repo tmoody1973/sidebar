@@ -21,6 +21,7 @@ export interface Lawmaker {
 }
 export interface Issues {
   topics: string[];
+  billTerms: string[];
   jurisdiction: CandidateJurisdiction;
   lawmakers: Lawmaker[];
 }
@@ -42,6 +43,7 @@ export interface Reader {
 const ISSUES_SCHEMA = Schema.object({
   properties: {
     topics: Schema.array({ items: Schema.string() }),
+    billTerms: Schema.array({ items: Schema.string() }),
     jurisdiction: Schema.enumString({ enum: [...JURISDICTIONS] }),
     // Names only: writing chamber and state for each person doubled this ask (2026-11-29, E1: 6.3–10 s with
     // them, 4.5–5.6 s without). Code finds chamber and state in the member list.
@@ -134,19 +136,31 @@ const RANK_STORY_CHARS = 2500;
 // Same rule the server enforces: no quotes, colons or parentheses in a search term.
 const TOPIC = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{1,39}$/u;
 
-function cleanTopics(raw: unknown): string[] {
+function cleanTopics(raw: unknown, max = 3): string[] {
   const out = new Set<string>();
   for (const t of Array.isArray(raw) ? raw : []) {
-    const clean = String(t).replace(/[^\p{L}\p{N} '’-]/gu, "").replace(/\s+/g, " ").trim();
+    if (typeof t !== "string") continue; // only text is a phrase: String(null) or String({}) would become search words
+    // A hyphen inside a word stays one (U+2010 and U+2011 become "-"): deleting it would join "Ocasio‑Cortez" into a
+    // word no name check sees. Every other dash is punctuation and becomes a space ("rent — costs", "rent—costs"), and
+    // so does a "-" that is not between letters or numbers: "-costs" in a search query can mean "exclude costs".
+    const clean = t
+      .replace(/(?<=[\p{L}\p{N}])[\u2010\u2011](?=[\p{L}\p{N}])/gu, "-")
+      .replace(/[\u2010-\u2015\u2212]/g, " ")
+      .replace(/(?<![\p{L}\p{N}])-+|-+(?![\p{L}\p{N}])/gu, " ")
+      .replace(/[^\p{L}\p{N} '’-]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim();
     if (TOPIC.test(clean)) out.add(clean);
   }
-  return [...out].slice(0, 4);
+  return [...out].slice(0, max);
 }
 
+// Up to ten: every name kept is blocked from the search words (the panel sends at most three member IDs).
+const MAX_LAWMAKERS = 10;
 function cleanLawmakers(raw: unknown): Lawmaker[] {
   return (Array.isArray(raw) ? raw : [])
     .filter((name): name is string => typeof name === "string" && name.trim().length > 0)
-    .slice(0, 3)
+    .slice(0, MAX_LAWMAKERS)
     .map((name) => ({ name: name.trim() }));
 }
 
@@ -204,13 +218,14 @@ export function makeReader(ask: Ask, opts: { fitsPerAsk: "one" | "all" }): Reade
     const prompt = `${config.promptFindIssues}\n\nHEADLINE: ${input.headline.slice(0, 200)}\nSTORY:\n${input.text.slice(0, STORY_CHARS)}`;
     const parsed = parseJson(await ask({ prompt, schema: ISSUES_SCHEMA, task: "Find the story's topics" }));
     const jurisdiction = JURISDICTIONS.includes(parsed?.jurisdiction as CandidateJurisdiction) ? (parsed!.jurisdiction as CandidateJurisdiction) : "unclear";
-    return { topics: cleanTopics(parsed?.topics), jurisdiction, lawmakers: cleanLawmakers(parsed?.lawmakers) };
+    return { topics: cleanTopics(parsed?.topics), billTerms: cleanTopics(parsed?.billTerms), jurisdiction, lawmakers: cleanLawmakers(parsed?.lawmakers) };
   }
 
-  // Decision-style: fixed answers, no free text; code writes the reasons (rule 4). All bills go in one question,
-  // because Chrome answers on-device prompts one at a time (measured 2026-11-29: 4 asks in a row 5.28 s, 4 at once
-  // 5.28 s) and each ask costs ~0.9 s before any text. Same vote per bill as before: two agreeing answers settle a
-  // bill; a third ask covers only the unsettled ones; no majority counts as "different" (a miss, never a wrong card).
+  // Decision-style: fixed answers, no free text; code writes the reasons (rule 4). One question per list of up to four
+  // bills (the panel sends one list after another), because Chrome answers on-device prompts one at a time (measured
+  // 2026-11-29: 4 asks in a row 5.28 s, 4 at once 5.28 s) and each ask costs ~0.9 s before any text. Same vote per bill
+  // as before: two agreeing answers settle a bill; a third ask covers only the unsettled ones; no majority counts as
+  // "different" (a miss, never a wrong card).
   async function judgeRelatedMany(input: { headline: string; text: string; titles: string[] }): Promise<Judged[]> {
     if (input.titles.length === 0) return [];
     const { config } = getState();

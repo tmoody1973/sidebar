@@ -114,7 +114,7 @@ export function startFirebase(): Promise<void> {
 }
 
 const lookupBillCallable = httpsCallable<{ billId: string }, BillRecord>(functions, "lookupBill");
-type RelatedCandidate = { billId: string; title: string; sponsorId: string | null };
+type RelatedCandidate = { billId: string; title: string; sponsorId: string | null; matched: string[] };
 const searchRelatedCallable = httpsCallable<{ jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }, RelatedCandidate[]>(functions, "searchRelated");
 const mintSignInPassCallable = httpsCallable<Record<string, never>, { token: string }>(functions, "mintSignInPass");
 

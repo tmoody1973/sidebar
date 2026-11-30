@@ -79,10 +79,56 @@ describe("reader engine, fitsPerAsk 'one' (today's on-device behaviour)", () => 
   it("findIssues sends today's prompt once", async () => {
     queue({ topics: ["ai", "banks"], jurisdiction: "US", lawmakers: ["A B"] });
     const text = "Story. ".repeat(2000);
-    expect(await reader.findIssues({ headline: "H".repeat(300), text })).toEqual({ topics: ["ai", "banks"], jurisdiction: "US", lawmakers: [{ name: "A B" }] });
+    expect(await reader.findIssues({ headline: "H".repeat(300), text })).toEqual({ topics: ["ai", "banks"], billTerms: [], jurisdiction: "US", lawmakers: [{ name: "A B" }] });
     expect(sent).toHaveLength(1);
     expect(sent[0]!.task).toBe("Find the story's topics");
     expect(sent[0]!.prompt).toBe(`${C.promptFindIssues}\n\nHEADLINE: ${"H".repeat(200)}\nSTORY:\n${text.slice(0, 6000)}`);
+  });
+
+  it("findIssues returns the story's topics and the bill-title terms", async () => {
+    const answer = { topics: ["ACA premiums", "health insurance costs"], billTerms: ["premium tax credit", "health insurance marketplace"], jurisdiction: "US", lawmakers: [] };
+    queue(answer);
+    expect(await reader.findIssues({ headline: "h", text: "t" })).toEqual(answer);
+    expect(JSON.stringify(sent[0]!.schema)).toContain('"billTerms"');
+    expect(sent[0]!.prompt).toContain("billTerms:");
+  });
+
+  it("missing or malformed billTerms become an empty list", async () => {
+    queue({ topics: ["ai"], jurisdiction: "US", lawmakers: [] }, { topics: ["ai"], billTerms: "tax credit", jurisdiction: "US", lawmakers: [] }, { topics: ["ai"], billTerms: [7, "::"], jurisdiction: "US", lawmakers: [] });
+    for (let i = 0; i < 3; i++) expect(await reader.findIssues({ headline: "h", text: "t" })).toMatchObject({ topics: ["ai"], billTerms: [] });
+  });
+
+  it("only text counts as a phrase: null, numbers and objects from the model are dropped, not turned into words", async () => {
+    queue({ topics: [null, 2026, { a: 1 }, ["x"], true, "rent increases"], billTerms: [null, 42, "landlord and tenant"], jurisdiction: "US", lawmakers: [] });
+    const r = await reader.findIssues({ headline: "h", text: "t" });
+    expect(r.topics).toEqual(["rent increases"]);
+    expect(r.billTerms).toEqual(["landlord and tenant"]);
+  });
+
+  it("a hyphen inside a word stays a hyphen; every other dash is a space, so no '-word' reaches a search query", async () => {
+    queue({
+      topics: ["Ocasio\u2011Cortez resolution", "rent \u2014 costs", "rent\u2014costs", "tax\u2212credit", "rent- costs", "rent -costs"],
+      billTerms: ["energy\u2010storage", "tax-credit", "e-mail rules"], jurisdiction: "US", lawmakers: [],
+    });
+    const r = await reader.findIssues({ headline: "h", text: "t" });
+    // U+2010 and U+2011 are hyphens; the em dash and the minus sign are punctuation; duplicates collapse ("rent costs").
+    expect(r.topics).toEqual(["Ocasio-Cortez resolution", "rent costs", "tax credit"]);
+    expect(r.billTerms).toEqual(["energy-storage", "tax-credit", "e-mail rules"]);
+    for (const phrase of [...r.topics, ...r.billTerms]) expect(phrase).not.toMatch(/(^|\s)-|-(\s|$)/);
+  });
+
+
+  it("keeps up to ten named lawmakers", async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `Pat Name${i}`);
+    queue({ topics: ["ai"], jurisdiction: "US", lawmakers: names });
+    expect((await reader.findIssues({ headline: "h", text: "t" })).lawmakers).toEqual(names.slice(0, 10).map((name) => ({ name })));
+  });
+
+  it("more than three of either are cut to three", async () => {
+    queue({ topics: ["aa", "bb", "cc", "dd"], billTerms: ["ee", "ff", "gg", "hh"], jurisdiction: "US", lawmakers: [] });
+    const r = await reader.findIssues({ headline: "h", text: "t" });
+    expect(r.topics).toEqual(["aa", "bb", "cc"]);
+    expect(r.billTerms).toEqual(["ee", "ff", "gg"]);
   });
 
   it("judgeRelatedMany sends today's prompts; the third ask covers only unsettled bills", async () => {

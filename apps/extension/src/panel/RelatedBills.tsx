@@ -1,5 +1,5 @@
 import { Card } from "@heroui/react";
-import type { RelatedPick } from "./related";
+import { PLACE_NAME, type Place, type RelatedPick } from "./related";
 import { agreementLabel, displayNumber, ordinal, parseBillId, type Votes } from "@sidebar/core";
 import { Badge } from "@sidebar/ui";
 
@@ -13,17 +13,25 @@ function where(billId: string): string {
 const agreement = (votes: Votes, via: "device" | "cloud") =>
   via === "cloud" ? `Checked with the cloud model: ${votes.agree} of ${votes.asked} checks agreed (answer order rotated).` : agreementLabel(votes);
 
+// "Wisconsin and Congress", "Wisconsin or Congress", "Congress": the places in the order given (wi, us).
+export const placeNames = (places: readonly Place[], joiner: "and" | "or" = "and") => places.map((p) => PLACE_NAME[p]).join(` ${joiner} `);
+
 // "Related bills", never "the bill": the story cites no number, so these are matches by topic.
 // via: where the bills were judged; a cloud search says so and carries the Cloud badge (one source badge per card).
-export function RelatedBills({ picks, judged, via = "device" }: { picks: RelatedPick[]; judged: number; via?: "device" | "cloud" }) {
+// searched: the places whose records answered; failed: the places that could not be reached (bills shown from the others only).
+// stopped: judging ended before every found bill was checked; `searched` then holds only the places whose bills were judged.
+export function RelatedBills({ picks, judged, searched, failed, stopped = false, via = "device" }: { picks: RelatedPick[]; judged: number; searched: readonly Place[]; failed: readonly Place[]; stopped?: boolean; via?: "device" | "cloud" }) {
   return (
     <section className="flex flex-col gap-3" aria-labelledby="related-heading">
       <div className="flex flex-col gap-1">
         <h2 id="related-heading" className="text-[15px] font-semibold">Related bills</h2>
         <p className="text-xs leading-relaxed text-[#475467]">
-          This story does not cite a bill number. Sidebar checked {judged} official {judged === 1 ? "bill" : "bills"} {via === "cloud" ? "with the cloud model" : "on your device"}. Showing {picks.length} that{" "}
-          {picks.length === 1 ? "shares" : "share"} this story's subject. Check the official text before relying on them.
+          {`This story does not cite a bill number. Sidebar checked ${judged} official ${judged === 1 ? "bill" : "bills"} from ${placeNames(searched)} ${via === "cloud" ? "with the cloud model" : "on your device"}. Showing ${picks.length} that ${picks.length === 1 ? "shares" : "share"} this story's subject. Check the official text before relying on them.`}
         </p>
+        {stopped && <p className="text-xs leading-relaxed text-[#475467]">Sidebar could not finish checking the bills it found, so this list may not be complete.</p>}
+        {failed.length > 0 && (
+          <p className="text-xs leading-relaxed text-[#475467]">{`Sidebar could not reach the records for ${placeNames(failed)}, so this shows ${placeNames(searched)} only.`}</p>
+        )}
       </div>
       {picks.map((pick) => {
         const parts = parseBillId(pick.billId);

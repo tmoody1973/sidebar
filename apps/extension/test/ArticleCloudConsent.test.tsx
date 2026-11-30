@@ -16,7 +16,7 @@ describe("ArticleCloudConsent", () => {
   it("read step: exact copy, no checkbox, nothing approved on render", () => {
     render(<ArticleCloudConsent step="read" article={STORY} onSend={vi.fn()} onStay={vi.fn()} />);
     expect(screen.getByText("Use the cloud for this article?")).toBeTruthy();
-    expect(screen.getByText("The on-device model is not ready on this computer. To find the bills in this story, Sidebar would send the sentences around each bill number (the one before, the one that names it and the one after), plus the headline and dateline, to Google's Gemini model in the cloud. If a number matches an official record, those sentences are sent again with that record's official titles and the start of its summary, so the model can check it is the same bill. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
+    expect(screen.getByText("The on-device model is not ready on this computer. To find the bills in this story, Sidebar would send the sentences around each bill number (the one before, the one that names it and the one after), plus the headline and dateline, to Google's Gemini model in the cloud. If a number matches an official record, those sentences are sent again, in up to six requests, with that record's official titles and the start of its summary, so the model can check it is the same bill. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(approve).not.toHaveBeenCalled();
   });
@@ -24,7 +24,7 @@ describe("ArticleCloudConsent", () => {
   it("related step: exact copy", () => {
     render(<ArticleCloudConsent step="related" article={STORY} onSend={vi.fn()} onStay={vi.fn()} />);
     expect(screen.getByText("Use the cloud to look for related bills?")).toBeTruthy();
-    expect(screen.getByText("To find this story's topic, Sidebar would send the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud. A few search words, and the ID numbers of any lawmakers it recognizes, would then go to Sidebar's server to search the official records. If that search finds bills, the headline and the first 2,500 characters are sent to the cloud model again with those bills' official titles, so it can judge which are related. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
+    expect(screen.getByText("To find this story's topic, Sidebar would send the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud. A few search words, and the ID numbers of any lawmakers it recognizes, would then go to Sidebar's server to search the official records. If that search finds bills, the headline and the first 2,500 characters are sent to the cloud model again, in up to six requests, with those bills' official titles, so it can judge which are related. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
   });
 
   it("Send approves once with the step and the past-tense ledger text (not the card's conditional body), and passes the approval on", () => {

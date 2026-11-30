@@ -100,17 +100,19 @@ describe("App footer", () => {
   it("(b) no bill number: while the search runs the footer shows only the ledger link, then it names the keywords", async () => {
     tabShows(NO_NUMBER_STORY);
     vi.mocked(ai.checkCandidates).mockResolvedValue([] as never);
-    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], jurisdiction: "Wisconsin", lawmakers: [] } as never);
-    let finish: (v: never[]) => void = () => {};
+    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], billTerms: [], jurisdiction: "Wisconsin", lawmakers: [] } as never);
+    const held: ((v: never[]) => void)[] = []; // one search per place (Wisconsin and Congress), each held open
+    const finish = (v: never[]) => held.forEach((resolve) => resolve(v));
     vi.mocked(fb.searchRelated).mockImplementation(async (input) => {
       await hoisted.ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, "Open States") });
-      return new Promise((resolve) => (finish = resolve));
+      return new Promise((resolve) => held.push(resolve));
     });
     await readArticle();
     const look = await screen.findByRole("button", { name: "Look for related bills" });
     expect(footer().textContent).toContain("Nothing has been sent.");
     fireEvent.click(look);
-    expect(await screen.findByText("Looking for related bills…")).toBeTruthy();
+    expect(await screen.findByText("Looking for related bills… searching Wisconsin and Congress.")).toBeTruthy();
+    await vi.waitFor(() => expect(held).toHaveLength(2));
     expect(screen.queryByRole("button", { name: "Read this article" })).toBeNull(); // a second read mid-search would mix the rows
     expect(footer().textContent).toBe("View privacy ledger");
     await act(async () => finish([]));
@@ -168,7 +170,7 @@ describe("App footer", () => {
   it("a device-only related search that fails still says the article was not sent anywhere", async () => {
     tabShows(NO_NUMBER_STORY);
     vi.mocked(ai.checkCandidates).mockResolvedValue([] as never);
-    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], jurisdiction: "Wisconsin", lawmakers: [] } as never);
+    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], billTerms: [], jurisdiction: "Wisconsin", lawmakers: [] } as never);
     vi.mocked(fb.searchRelated).mockRejectedValue(new Error("server down"));
     vi.spyOn(console, "error").mockImplementation(() => {});
     await readArticle();
@@ -180,7 +182,7 @@ describe("App footer", () => {
   it("a failed ledger read after the search does not strand the panel on 'Looking for related bills'", async () => {
     tabShows(NO_NUMBER_STORY);
     vi.mocked(ai.checkCandidates).mockResolvedValue([] as never);
-    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], jurisdiction: "Wisconsin", lawmakers: [] } as never);
+    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], billTerms: [], jurisdiction: "Wisconsin", lawmakers: [] } as never);
     vi.mocked(fb.searchRelated).mockResolvedValue([] as never);
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await readArticle();
@@ -332,11 +334,11 @@ describe("Fix 4: every piece of work for an article records what it sent; when t
   const searchSendsWords = () =>
     vi.mocked(fb.searchRelated).mockImplementation(async (input) => {
       await hoisted.ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, "Open States") });
-      return [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", sponsorId: null }];
+      return [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", sponsorId: null, matched: ["rent increase notice"] }];
     });
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], jurisdiction: "Wisconsin", lawmakers: [] } as never);
+    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], billTerms: [], jurisdiction: "Wisconsin", lawmakers: [] } as never);
   });
 
   it("1: a device read that fails after the bill number was sent: the failed view's footer names the bill number", async () => {
@@ -409,7 +411,7 @@ describe("Fix 4: every piece of work for an article records what it sent; when t
       await readArticle();
       fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
       fireEvent.click(await modelReturns());
-      expect(fb.searchRelated).toHaveBeenCalledTimes(1);
+      expect(fb.searchRelated).toHaveBeenCalledTimes(2); // Wisconsin and Congress, once each
       expect(await screen.findByRole("button", { name: "Look for related bills" })).toBeTruthy();
       expect(claims()).toContain(KEYWORDS);
       expect(claims()).not.toContain("Nothing has been sent.");
@@ -428,7 +430,7 @@ describe("Fix 4: every piece of work for an article records what it sent; when t
     vi.spyOn(hoisted.ledger, "mine").mockRejectedValueOnce(new Error("storage unavailable"));
     fireEvent.click(look);
     expect(await screen.findByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
-    expect(fb.searchRelated).toHaveBeenCalledTimes(1);
+    expect(fb.searchRelated).toHaveBeenCalledTimes(2); // Wisconsin and Congress, once each
     expect(claims()).not.toContain("Nothing has been sent.");
     expect(claims()).not.toContain("Sent from this page");
     // The ledger can be read again: a read of the same page that sends nothing shows the search words the unread ledger held.
@@ -498,15 +500,184 @@ describe("header, footer links and the Read button", () => {
     expect(chrome.tabs.create).toHaveBeenCalledWith({ url: "docket.html" });
   });
 
-  it("a read that ends in 'No pending legislation found': Read stays the filled button", async () => {
+  it("a read that ends with nothing searched: Read stays the filled button", async () => {
     tabShows(NO_NUMBER_STORY);
     vi.mocked(ai.checkCandidates).mockResolvedValue([] as never);
-    vi.mocked(ai.findIssues).mockResolvedValue({ topics: [], jurisdiction: null, lawmakers: [] } as never);
+    vi.mocked(ai.findIssues).mockResolvedValue({ topics: [], billTerms: [], jurisdiction: null, lawmakers: [] } as never);
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Read this article" }));
     fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
-    await screen.findByRole("heading", { name: "No pending legislation found for this story" });
+    await screen.findByRole("heading", { name: "No topic found to search for" });
+    expect(screen.getByText("Sidebar could not pick out a policy topic to search for in this story, so it searched no official records.")).toBeTruthy();
+    expect(fb.searchRelated).not.toHaveBeenCalled();
+    expect(footer().textContent).toContain("Nothing has been sent.");
     expect(screen.getByRole("button", { name: "Read this article" }).className).toContain("button--primary");
+  });
+});
+
+// ---- Related bills: where Sidebar searches (decision 022) and what the loading line says (Task 4) ----
+describe("related bills: the places to search and the loading line", () => {
+  const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+  const places = () => vi.mocked(fb.searchRelated).mock.calls.map(([input]) => input.jurisdiction);
+  const NONE = "No pending legislation found for this story";
+  // The real searchRelated writes one row per call: a two-place search writes two rows with the same words.
+  const searchWrites = (answer: (place: "wi" | "us") => Promise<never[]> = async () => []) =>
+    vi.mocked(fb.searchRelated).mockImplementation(async (input) => {
+      await hoisted.ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, input.jurisdiction === "wi" ? "Open States" : "Congress.gov") });
+      return answer(input.jurisdiction);
+    });
+  beforeEach(() => {
+    tabShows(NO_NUMBER_STORY);
+    vi.mocked(ai.checkCandidates).mockResolvedValue([] as never);
+    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], billTerms: [], jurisdiction: "Wisconsin", lawmakers: [] } as never);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("both places are searched by default", async () => {
+    searchWrites();
+    await readArticle();
+    fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+    expect(await screen.findByRole("heading", { name: NONE })).toBeTruthy();
+    expect(places()).toEqual(["wi", "us"]);
+    expect(screen.getByText('Sidebar found the topic "rent increase notice" but no bill in Wisconsin or Congress matches it yet.')).toBeTruthy();
+  });
+
+  it("only the ticked place is searched", async () => {
+    searchWrites();
+    await readArticle();
+    await screen.findByRole("button", { name: "Look for related bills" });
+    fireEvent.click(box("Congress"));
+    fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
+    expect(await screen.findByRole("heading", { name: NONE })).toBeTruthy();
+    expect(places()).toEqual(["wi"]);
+    expect(screen.getByText('Sidebar found the topic "rent increase notice" but no bill in Wisconsin matches it yet.')).toBeTruthy();
+  });
+
+  it("Retry after a failed search uses the same places", async () => {
+    vi.mocked(fb.searchRelated).mockRejectedValueOnce(new Error("server down"));
+    await readArticle();
+    await screen.findByRole("button", { name: "Look for related bills" });
+    fireEvent.click(box("Wisconsin Legislature"));
+    fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
+    expect(await screen.findByRole("heading", { name: "Could not search the official records" })).toBeTruthy();
+    searchWrites();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("heading", { name: NONE })).toBeTruthy();
+    expect(places()).toEqual(["us", "us"]);
+    expect(screen.getByText('Sidebar found the topic "rent increase notice" but no bill in Congress matches it yet.')).toBeTruthy();
+  });
+
+  it("one place cannot be reached and the other finds nothing: the search is not complete, and Retry searches both again", async () => {
+    searchWrites(async (place) => {
+      if (place === "us") throw new Error("Congress.gov down");
+      return [];
+    });
+    await readArticle();
+    fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+    expect(await screen.findByRole("heading", { name: "Could not search the official records" })).toBeTruthy();
+    expect(screen.getByText("Sidebar searched Wisconsin but could not reach the records for Congress, so the search is not complete. Your article was not sent anywhere.")).toBeTruthy();
+    // One filled button on the screen: Retry. Read this article is the secondary one.
+    expect(screen.getByRole("button", { name: "Read this article" }).className).not.toContain("button--primary");
+    searchWrites();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("heading", { name: NONE })).toBeTruthy();
+    expect(places()).toEqual(["wi", "us", "wi", "us"]);
+  });
+
+  it("reading the article again shows both boxes ticked", async () => {
+    searchWrites();
+    await readArticle();
+    await screen.findByRole("button", { name: "Look for related bills" });
+    fireEvent.click(box("Congress"));
+    fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
+    expect(await screen.findByRole("heading", { name: NONE })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Read this article" }));
+    await screen.findByRole("button", { name: "Look for related bills" });
+    expect(box("Wisconsin Legislature").checked).toBe(true);
+    expect(box("Congress").checked).toBe(true);
+  });
+
+  it("after a two-place search the footer lists each search phrase once (two search rows, the same words)", async () => {
+    searchWrites();
+    await readArticle();
+    fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+    expect(await screen.findByRole("heading", { name: NONE })).toBeTruthy();
+    expect((await hoisted.ledger.mine()).filter((r) => r.task === "Search for related bills")).toHaveLength(2);
+    const text = footer().textContent!;
+    expect(text).toContain("Sent from this page: topic keywords only (rent increase notice). Article text sent: none.");
+    expect(text.split("rent increase notice")).toHaveLength(2); // the phrase appears exactly once
+  });
+
+  it("a story naming a matched member of Congress: the footer lists each phrase once and the one lawmaker ID", async () => {
+    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], billTerms: [], jurisdiction: "US", lawmakers: [{ name: "Sen. Amy Klobuchar" }] } as never);
+    searchWrites();
+    await readArticle();
+    fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+    expect(await screen.findByRole("heading", { name: NONE })).toBeTruthy();
+    const ids = vi.mocked(fb.searchRelated).mock.calls.map(([i]) => [i.jurisdiction, i.memberIds]);
+    expect(ids).toEqual([["wi", []], ["us", ["K000367"]]]);
+    const text = footer().textContent!;
+    expect(text).toContain("Sent from this page: topic keywords (rent increase notice) and 1 lawmaker ID. Article text sent: none.");
+    expect(text.split("rent increase notice")).toHaveLength(2);
+  });
+
+  it("the three loading lines appear in order as the stages advance", async () => {
+    // Each step is held open by hand, and each line is checked while its step is held.
+    let issuesDone: (v: unknown) => void = () => {};
+    vi.mocked(ai.findIssues).mockImplementation((() => new Promise((resolve) => (issuesDone = resolve))) as never);
+    const searches: ((v: unknown) => void)[] = [];
+    vi.mocked(fb.searchRelated).mockImplementation((() => new Promise((resolve) => searches.push(resolve))) as never);
+    const judges: ((v: unknown) => void)[] = [];
+    vi.mocked(ai.judgeRelatedMany).mockImplementation((({ titles }: { titles: string[] }) =>
+      new Promise((resolve) => judges.push(() => resolve(titles.map(() => ({ judgment: "same policy", votes: { agree: 2, asked: 2 } })))))) as never);
+    const line = () => screen.getByRole("status").textContent;
+    await readArticle();
+    fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+    expect(line()).toBe("Looking for related bills… finding this story's topic."); // from the click, before the model answers
+    await act(async () => issuesDone({ topics: ["rent increase notice"], billTerms: [], jurisdiction: "Wisconsin", lawmakers: [] }));
+    await vi.waitFor(() => expect(searches).toHaveLength(2));
+    expect(line()).toBe("Looking for related bills… searching Wisconsin and Congress.");
+    await act(async () => {
+      searches[0]!([{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", sponsorId: null, matched: ["rent increase notice"] }]);
+      searches[1]!([{ billId: "us-119-hr-5408", title: "Renter notice protections", sponsorId: null, matched: ["rent increase notice"] }]);
+    });
+    await vi.waitFor(() => expect(judges).toHaveLength(1));
+    expect(line()).toBe("Looking for related bills… checking 2 official bills against the story.");
+    await act(async () => judges[0]!(undefined));
+    await vi.waitFor(() => expect(judges).toHaveLength(2));
+    expect(line()).toBe("Looking for related bills… checking 2 official bills against the story.");
+    await act(async () => judges[1]!(undefined));
+    const section = await screen.findByRole("region", { name: "Related bills" });
+    expect(within(section).getByText(/Sidebar checked 2 official bills from Wisconsin and Congress on your device\. Showing 2 that share/)).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("one place ticked: the searching line names only that place", async () => {
+    const searches: ((v: unknown) => void)[] = [];
+    vi.mocked(fb.searchRelated).mockImplementation((() => new Promise((resolve) => searches.push(resolve))) as never);
+    await readArticle();
+    await screen.findByRole("button", { name: "Look for related bills" });
+    fireEvent.click(box("Wisconsin Legislature"));
+    fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
+    await vi.waitFor(() => expect(searches).toHaveLength(1));
+    expect(screen.getByRole("status").textContent).toBe("Looking for related bills… searching Congress.");
+    await act(async () => searches[0]!([]));
+    expect(await screen.findByRole("heading", { name: NONE })).toBeTruthy();
+  });
+
+  it("bills from one place while the other could not be reached: the line under the intro names both", async () => {
+    searchWrites(async (place) => {
+      if (place === "wi") throw new Error("Open States down");
+      return [{ billId: "us-119-hr-5408", title: "Renter notice protections", sponsorId: null, matched: ["rent increase notice"] }] as never[];
+    });
+    vi.mocked(ai.judgeRelatedMany).mockImplementation((async ({ titles }: { titles: string[] }) => titles.map(() => ({ judgment: "same policy", votes: { agree: 2, asked: 2 } }))) as never);
+    await readArticle();
+    fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+    const section = await screen.findByRole("region", { name: "Related bills" });
+    expect(within(section).getByText(/Sidebar checked 1 official bill from Congress on your device\./)).toBeTruthy();
+    expect(within(section).getByText("Sidebar could not reach the records for Wisconsin, so this shows Congress only.")).toBeTruthy();
+    // Both attempts sent the search words, and the footer says so.
+    expect(footer().textContent).toContain("Sent from this page: topic keywords only (rent increase notice). Article text sent: none.");
   });
 });
 
@@ -529,10 +700,12 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
   let failOn: string | null;
   // Fails the call before the door could write its ledger row (a failed ledger write leaves no row).
   let silentFailOn: string | null;
+  // The topics the fake cloud model finds (none: nothing to search).
+  let cloudTopics: string[];
   let finished: Set<string>;
   let candidateInputs: { items: { raw: string; snippet: string }[]; headline?: string }[];
   // The real door's allowances (packages/ai/src/consented.ts): anything else is refused.
-  const ALLOW: Record<string, Record<string, number>> = { read: { checkCandidates: 1, checkTitleFits: 2 }, related: { findIssues: 1, judgeRelatedMany: 1 } };
+  const ALLOW: Record<string, Record<string, number>> = { read: { checkCandidates: 1, checkTitleFits: 2 }, related: { findIssues: 1, judgeRelatedMany: 2 } };
   // Holds the next read (after Send) at its first step, so the loading line can be observed.
   const holdRead = () => {
     let release: () => void = () => {};
@@ -553,6 +726,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     approvals = [];
     failOn = null;
     silentFailOn = null;
+    cloudTopics = ["rent increase notice"];
     finished = new Set();
     candidateInputs = [];
     (globalThis as Record<string, unknown>).chrome = {
@@ -595,7 +769,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       return {
         checkCandidates: async (input: { items: { raw: string; snippet: string }[]; headline?: string }) => (candidateInputs.push(input), await call("checkCandidates"), input.items.map(() => ({ isBill: true, jurisdiction: "US" }))),
         checkTitleFits: async (items: unknown[]) => (await call("checkTitleFits"), items.map(() => ({ fit: "fits", votes: { agree: 2, asked: 2 } }))),
-        findIssues: async () => (await call("findIssues"), { topics: ["rent increase notice"], jurisdiction: "Wisconsin", lawmakers: [] }),
+        findIssues: async () => (await call("findIssues"), { topics: cloudTopics, billTerms: [], jurisdiction: "Wisconsin", lawmakers: [] }),
         judgeRelatedMany: async ({ titles }: { titles: string[] }) => (await call("judgeRelatedMany"), titles.map(() => ({ judgment: "same policy", votes: { agree: 2, asked: 2 } }))),
       };
     }) as never);
@@ -806,6 +980,62 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     const again = screen.getByRole("button", { name: "Use cloud for this article" });
     expect(again.className).toContain("button--primary");
     expect(screen.queryByRole("button", { name: "Read this article" })).toBeNull();
+  });
+
+  it("a cloud search that finds no topic: says so, and the footer still says the article text was sent", async () => {
+    tabShows(NO_NUMBER_STORY);
+    searchWrites();
+    cloudTopics = [];
+    await openNoNumber();
+    fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
+    await screen.findByRole("region", { name: RELATED_CONSENT });
+    send();
+    expect(await screen.findByRole("heading", { name: "No topic found to search for" })).toBeTruthy();
+    expect(screen.getByText("Sidebar could not pick out a policy topic to search for in this story, so it searched no official records.")).toBeTruthy();
+    expect(fb.searchRelated).not.toHaveBeenCalled();
+    expect(footer().textContent).toContain("Sent from this page: article text, to the cloud with your approval.");
+  });
+
+  it("'Stay on-device' on the related card brings the prompt back with the places the reader chose; Send then searches them", async () => {
+    tabShows(NO_NUMBER_STORY);
+    searchWrites();
+    await openNoNumber();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Congress" }));
+    fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
+    await screen.findByRole("region", { name: RELATED_CONSENT });
+    fireEvent.click(screen.getByRole("button", { name: "Stay on-device" }));
+    await screen.findByRole("button", { name: "Look for related bills" });
+    expect((screen.getByRole("checkbox", { name: "Wisconsin Legislature" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: "Congress" }) as HTMLInputElement).checked).toBe(false);
+    expect(ai.approveCloudStep).not.toHaveBeenCalled();
+    expect(fb.searchRelated).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
+    await screen.findByRole("region", { name: RELATED_CONSENT });
+    send();
+    expect(await screen.findByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
+    expect(vi.mocked(fb.searchRelated).mock.calls.map(([i]) => i.jurisdiction)).toEqual(["wi"]);
+  });
+
+  it("on the cloud path the places chosen before the consent card are searched after Send, and Retry asks again and searches them again", async () => {
+    tabShows(NO_NUMBER_STORY);
+    searchWrites();
+    vi.mocked(fb.searchRelated).mockRejectedValueOnce(new Error("server down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await openNoNumber();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Wisconsin Legislature" }));
+    fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
+    await screen.findByRole("region", { name: RELATED_CONSENT });
+    send();
+    expect(await screen.findByRole("heading", { name: "Could not search the official records" })).toBeTruthy();
+    expect(vi.mocked(fb.searchRelated).mock.calls.map(([i]) => i.jurisdiction)).toEqual(["us"]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByRole("region", { name: RELATED_CONSENT }); // asked every time
+    send();
+    expect(await screen.findByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
+    expect(vi.mocked(fb.searchRelated).mock.calls.map(([i]) => i.jurisdiction)).toEqual(["us", "us"]);
+    expect(screen.getByText('Sidebar found the topic "rent increase notice" but no bill in Congress matches it yet.')).toBeTruthy();
+    expect(approvals.map((a) => a.step)).toEqual(["related", "related"]);
   });
 
   it("a cloud read that fails part-way: the error state, the footer still says article text was sent, Try again opens a fresh consent card", async () => {
@@ -1360,7 +1590,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       lookupWrites(async () => {
         throw Object.assign(new Error("no such bill"), { code: "functions/not-found" });
       });
-      vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], jurisdiction: "Wisconsin", lawmakers: [] } as never);
+      vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], billTerms: [], jurisdiction: "Wisconsin", lawmakers: [] } as never);
       vi.mocked(fb.searchRelated).mockRejectedValue(new Error("server down"));
       await openCloud("Use cloud for this article");
       send();
@@ -1382,16 +1612,16 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
 
   it("2: related bills found by a cloud search say they were checked with the cloud model and carry the Cloud badge", async () => {
     tabShows(NO_NUMBER_STORY);
-    vi.mocked(fb.searchRelated).mockImplementation(async (input: { keywords: string[]; memberIds: string[]; chosenBy?: "device" | "cloud" }) => {
+    vi.mocked(fb.searchRelated).mockImplementation(async (input: { jurisdiction: "wi" | "us"; keywords: string[]; memberIds: string[]; chosenBy?: "device" | "cloud" }) => {
       await hoisted.ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, "Open States", input.chosenBy) });
-      return [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", sponsorId: null }];
+      return input.jurisdiction === "wi" ? [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", sponsorId: null, matched: ["rent increase notice"] }] : [];
     });
     await openNoNumber();
     fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
     await screen.findByRole("region", { name: RELATED_CONSENT });
     send();
     const section = await screen.findByRole("region", { name: "Related bills" });
-    expect(within(section).getByText(/Sidebar checked 1 official bill with the cloud model\. Showing 1 that shares this story's subject\./)).toBeTruthy();
+    expect(within(section).getByText(/Sidebar checked 1 official bill from Wisconsin and Congress with the cloud model\. Showing 1 that shares this story's subject\./)).toBeTruthy();
     expect(within(section).getByText("Cloud")).toBeTruthy();
     expect(within(section).queryByText("On-device")).toBeNull();
     expect(calls.map((c) => c.method)).toEqual(["findIssues", "judgeRelatedMany"]);

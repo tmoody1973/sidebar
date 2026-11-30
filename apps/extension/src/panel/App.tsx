@@ -8,8 +8,8 @@ import { ArticleCloudConsent } from "./ArticleCloudConsent";
 import { FootLine, isNoModel, noModelScreen, type CloudOffer } from "./NoModelStates";
 import { SECONDARY_COLOURS, StateCard } from "./StateCard";
 import { MIN_TEXT, runPipeline, type Page, type PipelineResult } from "./pipeline";
-import { findRelated, type RelatedResult } from "./related";
-import { articleTextSent, Reading, Results, resultsHavePrimary, type Via } from "./Results";
+import { findRelated, PLACES, type Place, type RelatedResult, type Stage } from "./related";
+import { articleTextSent, Reading, Results, resultsHavePrimary, type RelatedShown, type Via } from "./Results";
 import { activeTabUrl, readActivePage } from "./readPage";
 import { articleKey, LEDGER_SHOWS, NOTHING_SENT, sentNothing, type ArticleKey } from "./articleRows";
 import { useArticleWork } from "./articleWork";
@@ -24,14 +24,16 @@ export { Reading, Results, resultsHavePrimary } from "./Results";
 type View =
   | { kind: "idle" }
   | { kind: "reading"; via: Via }
-  | { kind: "done"; page: Page; article: ArticleKey; result: PipelineResult; related: RelatedResult | "searching" | null; relatedVia: Via; saved: Set<string>; via: Via }
+  // places: where the last related search looked (Retry searches them again); both until the reader searches.
+  | { kind: "done"; page: Page; article: ArticleKey; result: PipelineResult; related: RelatedShown; relatedVia: Via; places: Place[]; saved: Set<string>; via: Via }
   | { kind: "failed"; message: string; article?: ArticleKey }
   // An approved cloud read that could not start (offline at Send) or did not finish.
   | { kind: "cloud-failed"; offline: boolean; article: ArticleKey };
 
 // The consent card on screen. key: a new card per consent, so a latched card is never reused.
 // page: the article this consent is for, read when the card opened; Send reads this page, never the active tab again.
-type Consent = { step: CloudApproval["step"]; key: number; page: Page };
+// places: for the related step, where the reader chose to search before the card opened; Send searches exactly those.
+type Consent = { step: CloudApproval["step"]; key: number; page: Page; places?: Place[] };
 
 const UNREADABLE = "Sidebar could not read this page. Select the text and try again.";
 
@@ -134,7 +136,7 @@ export function App() {
       });
       currentPage.current = page;
       // Stories with no bill number: the related search waits for the reader's click (NoNumberPrompt).
-      setView({ kind: "done", page, article: key, result, related: null, relatedVia: "device", saved, via });
+      setView({ kind: "done", page, article: key, result, related: null, relatedVia: "device", places: [...PLACES], saved, via });
     } catch (error) {
       // Either the tab could not be read (no article, nothing sent) or the work failed, and then its rows are already recorded.
       if (approval && article !== undefined) {
@@ -154,18 +156,24 @@ export function App() {
 
   // Runs only when the reader presses "Look for related bills": this is the first time anything about the story leaves the device.
   // With an approval, the topic and the judging go to the cloud for this one search; the approval is finished in every path.
-  const lookForRelated = async (approval?: CloudApproval) => {
+  // places: where to search; none (Retry) means the places of the last search, kept on the view.
+  const lookForRelated = async (places?: Place[], approval?: CloudApproval) => {
     try {
       if (view.kind !== "done" || currentPage.current !== view.page) return;
       const { page, article } = view;
+      const chosen = places ?? view.places;
       if (approval && !navigator.onLine) {
-        setView({ ...view, related: { state: "error" }, relatedVia: "device" }); // nothing was sent; Retry asks again
+        setView({ ...view, places: chosen, related: { state: "error", searched: [], failed: chosen }, relatedVia: "device" }); // nothing was sent; Retry asks again
         return;
       }
-      setView({ ...view, related: "searching", relatedVia: approval ? "cloud" : "device" });
+      // The first loading line shows from the click, before the model has answered.
+      setView({ ...view, places: chosen, related: { state: "searching", stage: { step: "topics" } }, relatedVia: approval ? "cloud" : "device" });
+      // A stage reported after the reader moved on (another article, another view, the search over) changes nothing.
+      const onStage = (stage: Stage) =>
+        setView((v) => (v.kind === "done" && v.page === page && v.related?.state === "searching" ? { ...v, related: { state: "searching", stage } } : v));
       let related: RelatedResult;
       try {
-        related = await runForArticle(article, approval, (tools) => findRelated(page, { members: MEMBERS_US, ...tools }));
+        related = await runForArticle(article, approval, (tools) => findRelated(page, { members: MEMBERS_US, ...tools }, chosen, onStage));
       } catch (error) {
         // What the search sent before it failed is already recorded (runForArticle).
         if (!approval && error instanceof OnDeviceUnavailableError) {
@@ -174,7 +182,7 @@ export function App() {
           return;
         }
         console.error("Finding related bills failed", error);
-        related = { state: "error" };
+        related = { state: "error", searched: [], failed: chosen };
       }
       setView((v) => (v.kind === "done" && v.page === page ? { ...v, related } : v));
     } finally {
@@ -196,11 +204,11 @@ export function App() {
   const cloudOffer: CloudOffer =
     mode === "device-only" ? "device-only" : storedConsent === "never" ? "never" : mode === null || storedConsent === null ? "off" : "offered";
   const cloudOffered = noModel && cloudOffer === "offered";
-  const openConsent = (step: Consent["step"], page: Consent["page"]) => {
+  const openConsent = (step: Consent["step"], page: Consent["page"], places?: Place[]) => {
     if (!cloudOffered) return;
     const active = document.activeElement;
     opener.current = active instanceof HTMLElement && active.matches("button, a[href]") ? active : null;
-    setConsent({ step, key: ++consentKey.current, page });
+    setConsent({ step, key: ++consentKey.current, page, ...(places && { places }) });
   };
   // After "Stay on-device": back to the control that opened the card if it is still there, else the one with its name
   // (the card replaced it, so it was drawn again), else the first control in main.
@@ -297,7 +305,7 @@ export function App() {
     void read(page, approval);
   };
 
-  const busy = view.kind === "reading" || (view.kind === "done" && view.related === "searching");
+  const busy = view.kind === "reading" || (view.kind === "done" && view.related?.state === "searching");
   const card = cloudOffered ? consent : null;
   // The top button is filled unless the results area shows its own filled button (each screen has one).
   // Neither the on-device model nor the cloud: a related search cannot run, so it is not offered.
@@ -332,7 +340,7 @@ export function App() {
             onSend={(approval) => {
               if (card.step === "read") return sendRead(approval, card.page);
               setConsent(null);
-              void lookForRelated(approval);
+              void lookForRelated(card.places, approval);
             }}
           />
         ) : (
@@ -361,10 +369,17 @@ export function App() {
               <Results
                 result={view.result} related={view.related} saved={view.saved} canSearch={canSearch}
                 articleSent={articleTextSent(shownRows)} nothingSent={sentNothing(shownRows)}
-                searchVia={view.related === null || view.related === "searching" ? (cloudOffered ? "cloud" : "device") : view.relatedVia}
+                searchVia={view.related === null || view.related.state === "searching" ? (cloudOffered ? "cloud" : "device") : view.relatedVia}
                 // Decision 4b: re-reading a cloud read asks again; with the model or without the cloud, it is a device read.
                 onRetry={() => (view.via === "cloud" && cloudOffered ? void openReadConsent(view.page) : void read(view.page))}
-                onLookForRelated={() => (cloudOffered ? openConsent("related", view.page) : void lookForRelated())}
+                places={view.places}
+                onLookForRelated={(places) => {
+                  if (!cloudOffered) return void lookForRelated(places);
+                  // Kept on the view now, so the prompt comes back with them after "Stay on-device".
+                  const chosen = places ?? view.places;
+                  setView((v) => (v.kind === "done" && v.page === view.page ? { ...v, places: chosen } : v));
+                  openConsent("related", view.page, chosen);
+                }}
                 onSummarySettled={() => void summarySettled(view.article)}
               />
             )}
@@ -385,7 +400,7 @@ export function App() {
         <div className="mt-auto flex flex-col gap-3.5">
           {noModelShown?.footLine && <FootLine text={noModelShown.footLine} />}
           <PanelFooter
-            rows={shownRows} searching={view.kind === "done" && view.related === "searching"}
+            rows={shownRows} searching={view.kind === "done" && view.related?.state === "searching"}
             settingsOpen={settingsOpen} onSettings={() => setSettingsOpen((open) => !open)} settingsButton={settingsButton}
           />
         </div>

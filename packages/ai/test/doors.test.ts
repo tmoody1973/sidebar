@@ -295,10 +295,11 @@ describe("stories with no bill number (private door)", () => {
     }));
     const r = await ai.findIssues({ headline: "Foster bill would bolster tech use to monitor AI financial risks", text: "Story text. ".repeat(2000) });
     expect(r).toEqual({
-      topics: ["artificial intelligence", "financial risk", "AI regulators", "markets"],
+      topics: ["artificial intelligence", "financial risk", "AI regulators"],
+      billTerms: [],
       jurisdiction: "US",
-      // Names only: code finds chamber and state in the member list. At most three are kept.
-      lawmakers: [{ name: "Rep. Bill Foster" }, { name: "Maxine Waters" }, { name: "Sean Casten" }],
+      // Names only: code finds chamber and state in the member list. Up to ten are kept (each is blocked from the search words).
+      lawmakers: [{ name: "Rep. Bill Foster" }, { name: "Maxine Waters" }, { name: "Sean Casten" }, { name: "Sam Liccardo" }],
     });
     const prompt = String(generateContent.mock.calls[0]![0]);
     expect(prompt).toContain("HEADLINE: Foster bill would bolster tech use to monitor AI financial risks");
@@ -308,7 +309,7 @@ describe("stories with no bill number (private door)", () => {
 
   it("findIssues survives a malformed answer", async () => {
     respond("nope");
-    expect(await ai.findIssues({ headline: "h", text: "t" })).toEqual({ topics: [], jurisdiction: "unclear", lawmakers: [] });
+    expect(await ai.findIssues({ headline: "h", text: "t" })).toEqual({ topics: [], billTerms: [], jurisdiction: "unclear", lawmakers: [] });
   });
 
   it("judgeRelatedMany judges every bill in one question per ask, two asks when all agree", async () => {

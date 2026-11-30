@@ -124,3 +124,27 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 - **Now believe:** A baseline is a record of what one system did, not of what is true. A test that compares against it measures sameness, which is only useful if you then look at every difference. Extra results get checked against the source, one by one, before being called wrong or right.
 
 **In my words:**
+
+## 2026-11-30 — Finding more of the right bills also found more of the wrong ones
+
+- **Expected:** Related bills were being missed because the search was too strict, so loosening it would simply find more of the right ones. The model's judging step would keep the wrong ones off the screen.
+- **Happened:** Both halves came true at once. On eleven real stories with no bill number, the data-center story that had found nothing now showed the two Wisconsin data-center bills, and a FISA story went from no match to three on-point bills. But nine clearly unrelated bills were also shown across two runs. The state budget bill is so large that every search phrase finds it, and the model would wave it through as "same broad area". One shared word was enough for a bill on interest rates for late taxes to appear on a story about a utility rate increase. A rule tested against the recorded results, then built, removed those: a "same subject area" bill now needs a second tie that code can check. Run again with the rule, the nine became one (a student-loan bill that shared the words "financial institutions" with a story about AI and financial risk), and the data-center bills stayed.
+- **Now believe:** A filter that looks crude may be the only thing holding back a flood. Before removing one, write down what it was stopping, and measure on real inputs what comes through without it. And the model's weakest "yes" should never be the only thing between a search hit and the reader.
+
+**In my words:**
+
+## 2026-11-30 — The warning was already written in the code
+
+- **Expected:** Searching each phrase separately was a pure improvement, so the plan sent all five Wisconsin searches at the same moment.
+- **Happened:** A reviewer reading a different file found a note left the day before: the Wisconsin source had refused requests when five went out in quick succession. The plan would have triggered exactly that, and a refused phrase would have silently dropped out of the search. Fixing it (one request at a time) created the next problem: five slow requests in a row could take 75 seconds, and the server stops a request at 60. That needed a time budget. Then a second reviewer noticed that a search cut short by the budget could still end in "no bill matches", as if it had finished.
+- **Now believe:** Comments that record a past failure are part of the design brief; read them before planning, not after. And each fix to a timing problem moves the problem somewhere else, so follow it until the reader-facing sentence is true in every case: here, "no bill matches" may only be said when every phrase was actually searched.
+
+**In my words:**
+
+## 2026-11-30 — A promise about names took six rounds to keep
+
+- **Expected:** "No lawmaker's surname is sent as a search word" was one filter, already written.
+- **Happened:** Each review found a name form the filter missed: a hyphenated surname, "Jr.", a title before the name, a party tag after it, "of Illinois", surname first, a possessive, two people in one string, a comma list, a nickname in brackets, a two-word surname. One fix (dropping "Rep.") opened a hole of its own. The filter ended up blocking every word of a name (of two letters or more) except a first name it recognizes, and the README sentence had to be rewritten twice to say what the code really guarantees, including that it depends on the model noticing the lawmaker at all.
+- **Now believe:** A privacy promise about free text cannot be kept by listing the forms you thought of. Choose the rule that fails in the safe direction (here, blocking too much) and state the promise in the narrow form the code can actually keep.
+
+**In my words:**
