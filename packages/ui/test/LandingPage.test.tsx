@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { LandingPage } from "../src/landing/LandingPage";
@@ -156,5 +158,39 @@ describe("LandingPage", () => {
   it("tells a judge that the related search asks separately, with the consent card's amounts", () => {
     expect(TRY.noModel.body).toMatch(/first 6,000 characters/);
     expect(TRY.noModel.body).toMatch(/first 2,500 characters/);
+  });
+});
+
+describe("LandingPage extension install", () => {
+  const { version } = JSON.parse(readFileSync(join(__dirname, "../../../apps/extension/public/manifest.json"), "utf8")) as { version: string };
+  const block = () => {
+    page();
+    return screen.getByRole("heading", { name: TRY.extension.title }).parentElement as HTMLElement;
+  };
+
+  it("offers the ready-made package named after the manifest version, so a judge needs no build", () => {
+    const link = within(block()).getByRole("link", { name: `Download sidebar-extension-${version}.zip` });
+    expect(link.getAttribute("href")).toBe(`https://sidebar-law.web.app/download/sidebar-extension-${version}.zip`);
+  });
+
+  it("walks the download path: unzip, Load unpacked on the unzipped folder, pin, open a story", () => {
+    const steps = within(block()).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(steps[0]).toMatch(/Unzip/);
+    expect(steps[1]).toMatch(/chrome:\/\/extensions.*Developer mode.*Load unpacked.*unzipped folder/);
+    expect(steps[2]).toMatch(/Pin Sidebar.*news story.*Sidebar icon/);
+    expect(steps.join(" ")).not.toMatch(/apps\/extension\/dist/);
+  });
+
+  it("links the full install steps and keeps building from source as the second path", () => {
+    const b = block();
+    expect(within(b).getByRole("link", { name: "Full install steps" }).getAttribute("href")).toBe("https://sidebar-law.web.app/setup");
+    expect(b.textContent).toMatch(/pnpm -F extension build/);
+    expect(b.textContent).toMatch(/apps\/extension\/dist/);
+  });
+
+  it("keeps the requirements: Chrome 139, a 4 GB model and 22 GB of free disk", () => {
+    expect(TRY.extension.needs).toMatch(/Chrome 139/);
+    expect(TRY.extension.needs).toMatch(/4 GB/);
+    expect(TRY.extension.needs).toMatch(/22 GB/);
   });
 });

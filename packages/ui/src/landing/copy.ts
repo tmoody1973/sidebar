@@ -167,14 +167,19 @@ export const TRY = {
   },
   extension: {
     title: "The extension",
-    status: "Not in the Chrome Web Store yet. Load it from the code:",
+    status: "Not in the Chrome Web Store yet. Download it ready to load; nothing to build.",
     needs: "Needs Google Chrome 139 or later on a desktop or laptop. The on-device model is a one-time download of about 4 GB and needs about 22 GB of free disk.",
-    commands: "pnpm install\npnpm -F extension build",
+    // The zip is written by `pnpm package:extension` and named after the manifest version (a test pins the two together).
+    download: { label: "Download sidebar-extension-0.1.0.zip", href: "https://sidebar-law.web.app/download/sidebar-extension-0.1.0.zip" },
     steps: [
-      "In Chrome open chrome://extensions, turn on Developer mode, click Load unpacked and choose apps/extension/dist.",
-      "Open a news story that cites a bill number, click the puzzle-piece icon, then Sidebar.",
-      "The first time, click Get the on-device model. Then click Read this article.",
+      "Unzip the file.",
+      "In Chrome open chrome://extensions, turn on Developer mode, click Load unpacked and choose the unzipped folder.",
+      "Pin Sidebar from the puzzle-piece menu, open a news story that cites a bill number, then click the Sidebar icon.",
+      "The first time, click Get the on-device model, then Read this article. Without the model, the panel asks before using the cloud (below).",
     ],
+    setup: { label: "Full install steps", href: "https://sidebar-law.web.app/setup" },
+    fromSource: "Reviewing the code? Build it yourself and load apps/extension/dist instead:",
+    commands: "pnpm install\npnpm -F extension build",
   },
   noModel: {
     title: "No on-device model on your computer? That is the hybrid design at work.",
