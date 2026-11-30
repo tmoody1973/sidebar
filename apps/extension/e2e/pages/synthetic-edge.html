@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Synthetic edge cases</title></head>
+<body>
+<nav><p>Menu mentions H.R. 5555 in a nav.</p></nav>
+<article>
+<p>lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua ut enim ad minim veniam quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.</p>
+<p>Supporters of H.R. <a href="/x">1234</a> said it would pass. Also H.R.&nbsp;77 and S. 4&shy;56 were named, and Rep. Dana Whitfield spoke.</p>
+<p>Next, the law.</p><p>H.R.</p><p>99</p>
+<p class="hidden" style="display:none">Hidden copy of H.R. 1234.</p>
+<aside><p>Related: H.R. 6666 in an aside.</p></aside>
+<iframe srcdoc="<p>H.R. 7777 in a frame</p>"></iframe>
+<div id="shadow-host"></div>
+<script>
+  const host = document.getElementById("shadow-host");
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = "<p>H.R. 8888 in a shadow root</p>";
+</script>
+<p>lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua ut enim ad minim veniam quis nostrud exercitation ullamco laboris.</p>
+</article>
+<footer><p>Footer mentions H.R. 9999.</p></footer>
+</body></html>

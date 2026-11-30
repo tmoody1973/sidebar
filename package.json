@@ -9,6 +9,7 @@
     "test:e2e": "playwright test -c apps/web/playwright.config.ts",
     "package:extension": "pnpm -F extension build && node scripts/package-extension.mjs",
     "typecheck": "tsc -p packages/core --noEmit && tsc -p packages/ai --noEmit && tsc -p apps/extension --noEmit && tsc -p apps/web --noEmit && tsc -p functions --noEmit",
+    "test:e2e:extension": "pnpm --filter extension build && playwright test -c apps/extension/playwright.config.ts",
     "test:rules": "npx -y firebase-tools@latest emulators:exec --only firestore --project demo-sidebar \"vitest run --config rules-test/vitest.config.ts\""
   },
   "devDependencies": {
