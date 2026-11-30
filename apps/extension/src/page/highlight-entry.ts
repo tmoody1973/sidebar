@@ -6,4 +6,8 @@ declare global {
   var sidebarHighlight: { paint: typeof paint; clear: typeof clear } | undefined;
 }
 
-globalThis.sidebarHighlight ??= { paint, clear };
+if (!globalThis.sidebarHighlight) {
+  globalThis.sidebarHighlight = { paint, clear };
+  // A page restored from the back/forward cache keeps its highlight registry: take the marks off when it is left.
+  addEventListener("pagehide", clear);
+}

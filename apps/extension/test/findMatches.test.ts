@@ -82,6 +82,16 @@ describe("findMatches", () => {
     expect(findMatches(articleRoot(document), [bill("H.R. 3")])).toEqual([]);
   });
 
+  it("never matches a number inside a longer one: H.R. 1 in H.R. 1234, AB 38 in AB 381, S. 4 in S. 456", () => {
+    load(`<article><p>${LONG}</p><p>See H.R. 1234, AB 381 and S. 456 today.</p></article>`);
+    expect(findMatches(articleRoot(document), [bill("H.R. 1"), bill("AB 38"), bill("S. 4")])).toHaveLength(0);
+  });
+
+  it("still matches when punctuation or space follows, or text precedes", () => {
+    load(`<article><p>${LONG}</p><p>Passed H.R. 1, the bill, and (AB 38) and S. 4.</p></article>`);
+    expect(findMatches(articleRoot(document), [bill("H.R. 1"), bill("AB 38"), bill("S. 4")])).toHaveLength(3);
+  });
+
   it("an empty phrase finds nothing", () => {
     load(`<article><p>${LONG}</p></article>`);
     expect(findMatches(articleRoot(document), [bill("  ")])).toEqual([]);

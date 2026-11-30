@@ -10,6 +10,7 @@ import type { RelatedResult } from "./related";
 const ROLE = /^(?:Rep\.|Sen\.|Del\.|Resident Commissioner)\s+/;
 const TITLE = "(?:Representative|Senator|Delegate|Rep|Sen|Del)\\.?";
 const SUFFIX = /^(?:Jr|Sr|II|III|IV)\.?$/;
+const chamberOf = (title: string) => (/^Sen/.test(title) ? "senate" : "house");
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
@@ -25,7 +26,16 @@ export function sponsorMentions(text: string, sponsorName: string): string[] {
   if (!first || surnameWords.length === 0) return [];
   const surname = surnameWords.map(escape).join("\\s+");
   const pattern = new RegExp(`(?:(${TITLE})\\s+)?(?:(${escape(first)})\\s+(?:[A-Z]\\.?\\s+)?)?(?<![\\p{L}\\p{N}-])${surname}(?![\\p{L}\\p{N}-])`, "gu");
-  const hits = [...text.matchAll(pattern)].filter((m) => m[1] || m[2]).map((m) => m[0]);
+  const sponsorChamber = chamberOf(sponsorName);
+  // Another person with the same surname ("Rep. Bobby Scott" for sponsor David Scott): then a title and surname alone is ambiguous.
+  const others = new RegExp(`(?<![\\p{L}])([A-Z][\\p{L}'’-]+)\\s+(?:[A-Z]\\.?\\s+)?${surname}(?![\\p{L}\\p{N}-])`, "gu");
+  const otherFirst = [...text.matchAll(others)].some((m) => m[1] !== first && !new RegExp(`^${TITLE}$`).test(m[1]!));
+  const hits = [...text.matchAll(pattern)]
+    .filter((m) => m[1] || m[2])
+    // A title from the other chamber names someone else; when in doubt, no mark.
+    .filter((m) => !m[1] || chamberOf(m[1]) === sponsorChamber)
+    .filter((m) => m[2] || !otherFirst)
+    .map((m) => m[0]);
   return [...new Set(hits)];
 }
 

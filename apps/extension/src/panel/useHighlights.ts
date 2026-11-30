@@ -6,11 +6,14 @@ import { highlightItems } from "./highlightItems";
 
 const PORT_NAME = "sidebar-panel";
 const TARGET_KEY = "highlightTarget";
+// One id per open panel (two windows can each have one): the port name and the storage key carry it, so closing one
+// panel never clears the other's marks.
+const newPanelId = () => crypto.randomUUID();
 
 // chrome.storage.session lets the service worker clear the marks when the panel closes (it has no other way to know:
 // sidePanel.onClosed needs Chrome 142, the extension supports 139). Missing in a test stand-in: then nothing is stored.
-const remember = (target: PageTarget | null) =>
-  (target ? chrome.storage?.session?.set({ [TARGET_KEY]: target }) : chrome.storage?.session?.remove(TARGET_KEY))?.catch((error: unknown) => console.error("Could not record the highlighted tab", error));
+const remember = (panelId: string, target: PageTarget | null) =>
+  (target ? chrome.storage?.session?.set({ [`${TARGET_KEY}:${panelId}`]: target }) : chrome.storage?.session?.remove(`${TARGET_KEY}:${panelId}`))?.catch((error: unknown) => console.error("Could not record the highlighted tab", error));
 
 /**
  * Keeps the marks in the article in step with the panel's view and returns how many are visible, per kind.
@@ -18,6 +21,7 @@ const remember = (target: PageTarget | null) =>
  * when the panel closes. Sends nothing; the page is only ever painted in the exact document that was read.
  */
 export function useHighlights(view: View): PaintCounts {
+  const [panelId] = useState(newPanelId);
   const [counts, setCounts] = useState<PaintCounts>(ZERO_COUNTS);
   const painted = useRef<PageTarget | null>(null); // the document that has our marks now
   const lastKey = useRef<string | null>(null); // what was last painted: target and phrases
@@ -27,7 +31,7 @@ export function useHighlights(view: View): PaintCounts {
     painted.current = null;
     lastKey.current = null;
     setCounts(ZERO_COUNTS);
-    remember(null);
+    remember(panelId, null);
   };
   const clearOld = () => {
     const old = painted.current;
@@ -37,11 +41,11 @@ export function useHighlights(view: View): PaintCounts {
   };
 
   useEffect(() => {
-    if (view.kind === "reading") {
-      clearOld();
+    // Any view but a finished read has no marks: a new read, a failed read, or back to idle.
+    if (view.kind !== "done") {
+      if (painted.current) clearOld();
       return;
     }
-    if (view.kind !== "done") return;
     const { page } = view;
     const target = page.scope === "article" ? page.target : undefined;
     const items = target ? highlightItems({ text: page.text, result: view.result, related: view.related?.state === "related" ? view.related : null }) : [];
@@ -56,10 +60,11 @@ export function useHighlights(view: View): PaintCounts {
     lastKey.current = key;
     painted.current = target;
     const mine = (run.current += 1);
+    // Recorded before painting: a panel that closes mid-paint still has its marks cleared by the service worker.
+    remember(panelId, target);
     void showHighlights(target, items).then((result) => {
       if (mine !== run.current) return;
       setCounts(result.counts);
-      remember(target);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- clearOld only touches refs and state setters
   }, [view]);
@@ -91,7 +96,7 @@ export function useHighlights(view: View): PaintCounts {
     let port: chrome.runtime.Port | undefined;
     let open = true;
     const connect = () => {
-      port = chrome.runtime.connect({ name: PORT_NAME });
+      port = chrome.runtime.connect({ name: `${PORT_NAME}:${panelId}` });
       port.onDisconnect.addListener(() => {
         if (open) connect();
       });
@@ -101,7 +106,7 @@ export function useHighlights(view: View): PaintCounts {
       open = false;
       port?.disconnect();
     };
-  }, []);
+  }, [panelId]);
 
   return counts;
 }

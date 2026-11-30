@@ -54,7 +54,10 @@ describe("useHighlights", () => {
     await waitFor(() => expect(result.current).toEqual(PAINTED.counts));
     expect(showHighlights).toHaveBeenCalledTimes(1);
     expect(showHighlights).toHaveBeenCalledWith({ tabId: 7, documentId: "D1" }, [{ kind: "bill", text: "H.R. 1234" }]);
-    expect(sessionSet).toHaveBeenCalledWith({ highlightTarget: { tabId: 7, documentId: "D1" } });
+    const key = Object.keys(sessionSet.mock.calls[0]![0] as object)[0]!;
+    expect(key).toMatch(/^highlightTarget:[\w-]+$/);
+    expect(connect).toHaveBeenCalledWith({ name: `sidebar-panel:${key.split(":")[1]}` });
+    expect(sessionSet).toHaveBeenCalledWith({ [key]: { tabId: 7, documentId: "D1" } });
   });
 
   it("the same items on re-render do not repaint", async () => {
@@ -71,7 +74,28 @@ describe("useHighlights", () => {
     rerender({ view: { kind: "reading", via: "device" } as View });
     await waitFor(() => expect(result.current).toEqual(ZERO_COUNTS));
     expect(clearHighlights).toHaveBeenCalledWith({ tabId: 7, documentId: "D1" });
-    expect(sessionRemove).toHaveBeenCalledWith("highlightTarget");
+    expect(sessionRemove).toHaveBeenCalledWith(expect.stringMatching(/^highlightTarget:/));
+  });
+
+  it("clears the marks and the legend whenever the view leaves done (idle, failed)", async () => {
+    for (const next of [{ kind: "idle" }, { kind: "failed", message: "x" }]) {
+      const { result, rerender } = renderHook(({ view }) => useHighlights(view), { initialProps: { view: done() } });
+      await waitFor(() => expect(result.current.bill).toBe(1));
+      rerender({ view: next as View });
+      await waitFor(() => expect(result.current).toEqual(ZERO_COUNTS));
+      expect(clearHighlights).toHaveBeenCalledWith({ tabId: 7, documentId: "D1" });
+      cleanup();
+    }
+  });
+
+  it("records the tab BEFORE painting, so a panel that closes mid-paint still gets cleaned up", async () => {
+    let release: (v: typeof PAINTED) => void = () => undefined;
+    vi.mocked(showHighlights).mockImplementation(() => new Promise((r) => (release = r)));
+    const { result } = renderHook(({ view }) => useHighlights(view), { initialProps: { view: done() } });
+    await waitFor(() => expect(sessionSet).toHaveBeenCalled());
+    expect(result.current).toEqual(ZERO_COUNTS);
+    release(PAINTED);
+    await waitFor(() => expect(result.current.bill).toBe(1));
   });
 
   it("a read of another tab clears the first tab", async () => {
@@ -104,7 +128,7 @@ describe("useHighlights", () => {
     expect(result.current.bill).toBe(1);
     act(() => onUpdated.forEach((l) => l(7, { url: "https://news.test/next" })));
     await waitFor(() => expect(result.current).toEqual(ZERO_COUNTS));
-    expect(sessionRemove).toHaveBeenCalledWith("highlightTarget");
+    expect(sessionRemove).toHaveBeenCalledWith(expect.stringMatching(/^highlightTarget:/));
   });
 
   it("when the target tab is closed, the counts drop to zero", async () => {
@@ -118,7 +142,7 @@ describe("useHighlights", () => {
 
   it("opens the 'sidebar-panel' port and reconnects when it disconnects", () => {
     renderHook(() => useHighlights({ kind: "idle" }));
-    expect(connect).toHaveBeenCalledWith({ name: "sidebar-panel" });
+    expect(connect).toHaveBeenCalledWith({ name: expect.stringMatching(/^sidebar-panel:[\w-]+$/) });
     act(() => portDisconnect[0]!());
     expect(connect).toHaveBeenCalledTimes(2);
   });

@@ -14,6 +14,7 @@ const MIN_ROOT = 500;
 const EXCLUDED = new Set(["SCRIPT", "STYLE", "NAV", "HEADER", "FOOTER", "ASIDE", "FORM", "IFRAME", "NOSCRIPT"]);
 const BLOCKS = new Set(["P", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "DIV", "BR", "TD", "TR", "SECTION", "FIGCAPTION"]);
 // A private-use character that no phrase contains: no match can span two blocks.
+const WORDLIKE = /[\p{L}\p{N}]/u;
 const SEPARATOR = "";
 
 export interface Match {
@@ -81,6 +82,8 @@ export function findMatches(root: Element, items: readonly HighlightItem[]): Mat
     let count = 0;
     for (let at = map.text.indexOf(needle); at !== -1 && count < MAX_PER_PHRASE; at = map.text.indexOf(needle, at + needle.length)) {
       if (found.length >= MAX_PER_PAGE) return found;
+      // A hit inside a longer word or number ("H.R. 1" in "H.R. 1234") is a different thing: skip it.
+      if (WORDLIKE.test(map.text[at - 1] ?? "") || WORDLIKE.test(map.text[at + needle.length] ?? "")) continue;
       const last = at + needle.length - 1;
       const range = doc.createRange();
       range.setStart(map.nodes[at]!, map.offsets[at]!);

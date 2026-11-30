@@ -14,13 +14,15 @@ const PANEL_PORT = "sidebar-panel";
 const HIGHLIGHT_TARGET = "highlightTarget";
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== PANEL_PORT) return;
+  if (!port.name.startsWith(`${PANEL_PORT}:`)) return;
+  // Each panel has its own id: only its own marks are cleared when it closes.
+  const key = `${HIGHLIGHT_TARGET}:${port.name.slice(PANEL_PORT.length + 1)}`;
   port.onDisconnect.addListener(() => {
     void (async () => {
       try {
-        const stored = (await chrome.storage.session.get(HIGHLIGHT_TARGET))[HIGHLIGHT_TARGET] as PageTarget | undefined;
+        const stored = (await chrome.storage.session.get(key))[key] as PageTarget | undefined;
         if (!stored) return;
-        await chrome.storage.session.remove(HIGHLIGHT_TARGET);
+        await chrome.storage.session.remove(key);
         await clearHighlights(stored);
       } catch (error) {
         console.error("Could not clear the highlights when the panel closed", error);

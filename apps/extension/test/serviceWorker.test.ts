@@ -29,20 +29,33 @@ afterEach(() => {
 describe("service worker: the panel closing", () => {
   it('port "sidebar-panel" disconnects: it clears the stored tab\'s highlights and forgets the tab', async () => {
     const { clearHighlights } = await import("../src/highlightTab");
-    stored.highlightTarget = { tabId: 7, documentId: "D1" };
-    onConnect[0]!(port("sidebar-panel"));
+    stored["highlightTarget:A"] = { tabId: 7, documentId: "D1" };
+    onConnect[0]!(port("sidebar-panel:A"));
     disconnects[0]!();
     await flush();
     expect(clearHighlights).toHaveBeenCalledWith({ tabId: 7, documentId: "D1" });
-    expect(stored.highlightTarget).toBeUndefined();
+    expect(stored["highlightTarget:A"]).toBeUndefined();
   });
 
   it("nothing stored: no call", async () => {
     const { clearHighlights } = await import("../src/highlightTab");
-    onConnect[0]!(port("sidebar-panel"));
+    onConnect[0]!(port("sidebar-panel:A"));
     disconnects[0]!();
     await flush();
     expect(clearHighlights).not.toHaveBeenCalled();
+  });
+
+  it("two panels: closing A leaves B's marks", async () => {
+    const { clearHighlights } = await import("../src/highlightTab");
+    stored["highlightTarget:A"] = { tabId: 7, documentId: "D1" };
+    stored["highlightTarget:B"] = { tabId: 9, documentId: "D2" };
+    onConnect[0]!(port("sidebar-panel:A"));
+    onConnect[0]!(port("sidebar-panel:B"));
+    disconnects[0]!();
+    await flush();
+    expect(clearHighlights).toHaveBeenCalledTimes(1);
+    expect(clearHighlights).toHaveBeenCalledWith({ tabId: 7, documentId: "D1" });
+    expect(stored["highlightTarget:B"]).toBeDefined();
   });
 
   it("any other port is ignored", () => {

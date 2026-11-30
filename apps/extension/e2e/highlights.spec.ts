@@ -101,12 +101,15 @@ test.describe("in-article highlights", () => {
     for (const [name, items] of cases) {
       const page = await openPage(name);
       const html = () => page.evaluate(() => document.documentElement.outerHTML);
+      const requests: string[] = [];
+      page.on("request", (r) => requests.push(r.url()));
       const before = await html();
       const { counts } = await show(serviceWorker, name, items);
       expect(counts.bill + counts.person, `${name} painted something`).toBeGreaterThan(0);
       expect(await html(), `${name} after paint`).toBe(before);
       await clear(serviceWorker, name);
       expect(await html(), `${name} after clear`).toBe(before);
+      expect(requests, `${name}: nothing requested during paint and clear`).toEqual([]);
       await page.close();
     }
   });
@@ -144,8 +147,10 @@ test.describe("in-article highlights", () => {
     await panel.route((url) => url.protocol !== "chrome-extension:", (route) => route.abort());
     await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
     await panel.getByRole("button", { name: "View privacy ledger" }).waitFor();
+    // What the panel does on its own (unit-tested in useHighlights.test.tsx): a port named with its id, and its tab recorded under that id.
+    await panel.evaluate(() => void chrome.runtime.connect({ name: "sidebar-panel:E2E" }));
     const target = await documentTarget(serviceWorker, "mockup-main");
-    await serviceWorker.evaluate((t) => chrome.storage.session.set({ highlightTarget: t }), target);
+    await serviceWorker.evaluate((t) => chrome.storage.session.set({ "highlightTarget:E2E": t }), target);
     expect(await registered(page)).not.toEqual([]);
     await panel.close();
     await expect.poll(() => registered(page), { timeout: 2000 }).toEqual([]);

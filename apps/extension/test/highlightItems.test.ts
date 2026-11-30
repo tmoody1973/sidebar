@@ -30,6 +30,13 @@ describe("sponsorMentions: a lawmaker only as the story writes them, with a titl
   it("a name with no role prefix (a Wisconsin committee) is not a person", () => {
     expect(sponsorMentions("the Joint Legislative Council met", "Joint Legislative Council")).toEqual([]);
   });
+  it("a title from the other chamber is a different person: Rep. Mike Johnson is not 'Senator Johnson'", () => {
+    expect(sponsorMentions("Sen. Ron Johnson spoke. Senator Johnson said more.", "Rep. Mike Johnson")).toEqual([]);
+  });
+  it("title and surname alone is dropped when the story names a different first name with that surname", () => {
+    expect(sponsorMentions("Rep. Bobby Scott, Rep. Scott", "Rep. David Scott")).toEqual([]);
+    expect(sponsorMentions("Rep. David Scott said. Rep. Scott agreed.", "Rep. David Scott")).toEqual(["Rep. David Scott", "Rep. Scott"]);
+  });
   it("lists each distinct form once, in text order", () => {
     expect(sponsorMentions("Rep. Dana Whitfield said. Later Dana Whitfield and Rep. Dana Whitfield again.", "Rep. Dana Whitfield")).toEqual(["Rep. Dana Whitfield", "Dana Whitfield"]);
   });
