@@ -34,7 +34,7 @@ const ALLOWANCE = {
 const LATER_ROWS = "Part of the same approved cloud step";
 const LATER_BY_TASK = [
   ["Check the official titles fit", "the sentences around each bill number that matched an official record, sent again with that record's official titles and the start of its summary."],
-  ["Judge related bills", "the headline and the first 2,500 characters of the article, sent again with the official titles of the bills the search found."],
+  ["Judge related bills", "the headline and the first 2,500 characters of the article, sent again with the official titles and descriptions of the bills the search found."],
 ] as const;
 function laterText(task: string): string {
   const carried = LATER_BY_TASK.find(([name]) => task.startsWith(name))?.[1];

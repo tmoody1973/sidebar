@@ -22,7 +22,7 @@ export const CONSENT_COPY = {
     sent: `With your approval, Sidebar sent the headline and the first 6,000 characters of this article ${TO_GEMINI}`,
     title: "Use the cloud to look for related bills?",
     // The search's own ledger row (firebase.ts searchRelated) records the search words and member IDs it sends.
-    body: `To find this story's topic, Sidebar would send the headline and the first 6,000 characters of this article ${TO_GEMINI} A few search words, and the ID numbers of any lawmakers it recognizes, would then go to Sidebar's server to search the official records. If that search finds bills, the headline and the first 2,500 characters are sent to the cloud model again, in up to six requests, with those bills' official titles, so it can judge which are related. ${STAYS}`,
+    body: `To find this story's topic, Sidebar would send the headline and the first 6,000 characters of this article ${TO_GEMINI} A few search words, up to two policy-area names, and the ID numbers of any lawmakers it recognizes, would then go to Sidebar's server to search the official records. If that search finds bills, the headline and the first 2,500 characters are sent to the cloud model again, in up to six requests, with those bills' official titles and descriptions, so it can judge which are related. ${STAYS}`,
   },
 } as const;
 

@@ -78,7 +78,7 @@ describe("searchRelated (firebase.ts): the row exists before the words leave and
     h.call.mockResolvedValue({ data: [] });
     await searchRelated({ ...req("us"), memberIds: ["F000454"], policyAreas: ["Arts, Culture, Religion", "Animals"] });
     await searchRelated(req("wi"));
-    expect(sents()).toEqual([liveRow("wi"), liveRow("us", " Member IDs: F000454. Policy areas: Arts, Culture, Religion, Animals.")]);
+    expect(sents()).toEqual([liveRow("wi"), liveRow("us", " Member IDs: F000454. Policy areas: Arts, Culture, Religion; Animals.")]);
   });
 
   it("an amend that throws neither fails the search nor hides the answer; the row keeps the live wording", async () => {

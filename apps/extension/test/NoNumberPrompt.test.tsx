@@ -18,8 +18,7 @@ describe("NoNumberPrompt", () => {
 
   it("explains what the search would send before the reader presses it", () => {
     render(<NoNumberPrompt onSearch={vi.fn()} lookedUp={false} nothingSent />);
-    expect(screen.getByText(/search words chosen on your device/)).toBeTruthy();
-    expect(screen.getByText(/never the article/)).toBeTruthy();
+    expect(screen.getByText("Sidebar can look for related bills in the official records. It sends only a few search words and up to two policy-area names chosen on your device, plus member ID numbers for any lawmakers it recognizes \u2014 never the article.")).toBeTruthy();
   });
 
   it("when numbers were looked up but none matched, says so and does not claim nothing left the device", () => {
