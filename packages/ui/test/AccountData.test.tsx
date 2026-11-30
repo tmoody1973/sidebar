@@ -140,7 +140,10 @@ describe("Delete everything", () => {
   it.each([
     [{ kind: "offline" }, "You are offline. Nothing was deleted."],
     [{ kind: "relogin" }, "Your saved bills and this computer's Sidebar data are deleted. Sign in with Google again, then press Delete everything to remove the account itself."],
-    [{ kind: "failed" }, "Could not delete everything. Your data was not changed on this computer. Try again."],
+    [{ kind: "failed", stage: "none" }, "Could not delete everything. Nothing was deleted. Try again."],
+    [{ kind: "failed", stage: "partial" }, "Could not delete everything. Some of your saved bills may already be deleted, and nothing on this computer was changed. Press Delete everything again to finish."],
+    [{ kind: "failed", stage: "local" }, "Your saved bills and account record are deleted, but the settings and privacy ledger on this computer could not be cleared. Press Delete everything again."],
+    [{ kind: "failed", stage: "account" }, "Your saved bills and this computer's Sidebar data are deleted, but the account itself could not be deleted. Check your connection, then press Delete everything again."],
   ] as const)("%o is stated in a sentence and the host is not told it is done", async (result, sentence) => {
     const onDeleted = vi.fn();
     render(<AccountData scope="website" account={base({ deleteEverything: async () => result, onDeleted })} />);
@@ -150,11 +153,11 @@ describe("Delete everything", () => {
     expect(onDeleted).not.toHaveBeenCalled();
   });
 
-  it("a deletion that throws is reported as failed, not lost", async () => {
+  it("a deletion that throws is reported as not knowing how far it got", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     render(<AccountData scope="website" account={base({ deleteEverything: () => Promise.reject(new Error("boom")) })} />);
     const dialog = await openDialog();
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete everything" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Could not delete everything.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Something went wrong, and Sidebar cannot tell how much was deleted. Press Delete everything again.");
   });
 });

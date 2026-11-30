@@ -22,20 +22,24 @@ export async function deleteEverything(d: {
   settings: SettingsStore;
 }): Promise<DeleteResult> {
   if (!d.online) return { kind: "offline" };
+  let removed = 0;
   try {
-    for (const entry of await d.loadEntries()) await d.removeBill(entry.billId);
+    for (const entry of await d.loadEntries()) {
+      await d.removeBill(entry.billId);
+      removed += 1;
+    }
     await d.ledger.append({ task: "Delete your account", where: "account", door: "none", sent: "Account deletion request" });
     await d.deleteUserDoc();
   } catch (error) {
     console.error("Could not delete this account's saved data", error);
-    return { kind: "failed" };
+    return { kind: "failed", stage: removed > 0 ? "partial" : "none" };
   }
   try {
     await d.settings.clear();
     await d.ledger.clear();
   } catch (error) {
     console.error("Could not clear this computer's Sidebar data", error);
-    return { kind: "failed" };
+    return { kind: "failed", stage: "local" };
   }
   try {
     await d.deleteAccount();
@@ -43,6 +47,6 @@ export async function deleteEverything(d: {
   } catch (error) {
     if ((error as { code?: string } | null)?.code === RECENT_LOGIN) return { kind: "relogin" };
     console.error("Could not delete the account", error);
-    return { kind: "failed" };
+    return { kind: "failed", stage: "account" };
   }
 }

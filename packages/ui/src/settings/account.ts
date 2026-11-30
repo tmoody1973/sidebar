@@ -1,5 +1,9 @@
 // What the Account and data card needs from the page that hosts it (website or extension). Task 4 fills in the card.
-export type DeleteResult = { kind: "done" } | { kind: "offline" } | { kind: "relogin" } | { kind: "failed" };
+// failed.stage says how far it got, so the sentence shown matches what really happened:
+//   none: nothing was deleted. partial: some of the account's data may be gone, this computer untouched.
+//   local: the account's data is gone but this computer's data could not be cleared. account: all data is gone, the sign-in account is not.
+export type FailedStage = "none" | "partial" | "local" | "account";
+export type DeleteResult = { kind: "done" } | { kind: "offline" } | { kind: "relogin" } | { kind: "failed"; stage: FailedStage };
 
 export interface AccountProps {
   // The website's signed-in state; null on the extension, which has no Google sign-in of its own (decision D8a).

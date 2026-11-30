@@ -64,24 +64,37 @@ describe("deleteEverything", () => {
       },
     });
     await store.write([{ id: "1", at: 1, task: "t", where: "lookup", door: "public", sent: "x" }]);
-    expect(await deleteEverything(deps)).toEqual({ kind: "failed" });
+    expect(await deleteEverything(deps)).toEqual({ kind: "failed", stage: "partial" });
     expect(calls).not.toContain("settings.clear");
     expect(calls).not.toContain("deleteAccount");
     expect(await settings.get("personalContext")).toBe("I rent.");
     expect((await store.read()).map((r) => r.id)).toContain("1"); // not cleared
   });
 
+  it("the very first bill fails: nothing was deleted anywhere", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { deps } = setup({ removeBill: async () => Promise.reject(new Error("permission-denied")) });
+    expect(await deleteEverything(deps)).toEqual({ kind: "failed", stage: "none" });
+  });
+
+  it("this computer's data cannot be cleared after the account's data is gone: stage local", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { deps, settings } = setup();
+    deps.settings = { ...settings, clear: () => Promise.reject(new Error("blocked")) };
+    expect(await deleteEverything(deps)).toEqual({ kind: "failed", stage: "local" });
+  });
+
   it("the docket cannot be listed: failed, nothing touched", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { deps, calls } = setup({ loadEntries: async () => Promise.reject(new Error("offline")) });
-    expect(await deleteEverything(deps)).toEqual({ kind: "failed" });
+    expect(await deleteEverything(deps)).toEqual({ kind: "failed", stage: "none" });
     expect(calls).toEqual([]);
   });
 
   it("the user document cannot be deleted: failed, local data kept", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { deps, calls } = setup({ deleteUserDoc: async () => Promise.reject(new Error("unavailable")) });
-    expect(await deleteEverything(deps)).toEqual({ kind: "failed" });
+    expect(await deleteEverything(deps)).toEqual({ kind: "failed", stage: "partial" });
     expect(calls).not.toContain("settings.clear");
   });
 
@@ -97,6 +110,6 @@ describe("deleteEverything", () => {
   it("any other account error is failed", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { deps } = setup({ deleteAccount: async () => Promise.reject(Object.assign(new Error("x"), { code: "auth/network-request-failed" })) });
-    expect(await deleteEverything(deps)).toEqual({ kind: "failed" });
+    expect(await deleteEverything(deps)).toEqual({ kind: "failed", stage: "account" });
   });
 });

@@ -18,11 +18,15 @@ const deleteBody = (scope: SettingsScope) =>
   `This deletes your saved bills and your Sidebar account, and the settings and privacy ledger this ${scope === "website" ? "website" : "extension"} keeps on this computer. ` +
   `${scope === "website" ? "If you opened this website from the extension, the extension uses the same account. " : ""}` +
   "This cannot be undone. Use Export my data first if you want a copy.";
-const DELETE_MESSAGES: Record<Exclude<DeleteResult["kind"], "done">, string> = {
+const DELETE_MESSAGES = {
   offline: "You are offline. Nothing was deleted.",
   relogin: "Your saved bills and this computer's Sidebar data are deleted. Sign in with Google again, then press Delete everything to remove the account itself.",
-  failed: "Could not delete everything. Your data was not changed on this computer. Try again.",
-};
+  none: "Could not delete everything. Nothing was deleted. Try again.",
+  partial: "Could not delete everything. Some of your saved bills may already be deleted, and nothing on this computer was changed. Press Delete everything again to finish.",
+  local: "Your saved bills and account record are deleted, but the settings and privacy ledger on this computer could not be cleared. Press Delete everything again.",
+  account: "Your saved bills and this computer's Sidebar data are deleted, but the account itself could not be deleted. Check your connection, then press Delete everything again.",
+  unknown: "Something went wrong, and Sidebar cannot tell how much was deleted. Press Delete everything again.",
+} as const;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const fileDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -51,17 +55,17 @@ export function AccountData({ scope, account, now = () => new Date() }: { scope:
 
   const runDelete = async () => {
     setDeleting(true);
-    let result: DeleteResult;
+    let result: DeleteResult | null;
     try {
       result = await account.deleteEverything();
     } catch (error) {
       console.error("Delete everything failed", error);
-      result = { kind: "failed" };
+      result = null;
     }
     setDeleting(false);
     setConfirming(false);
-    if (result.kind === "done") account.onDeleted();
-    else setDeleteMessage(DELETE_MESSAGES[result.kind]);
+    if (result?.kind === "done") account.onDeleted();
+    else setDeleteMessage(result === null ? DELETE_MESSAGES.unknown : DELETE_MESSAGES[result.kind === "failed" ? result.stage : result.kind]);
   };
 
   return (

@@ -60,8 +60,9 @@ test("keyboard: Check this device, then the AI mode options", async ({ page }) =
   await expect(page.getByRole("radiogroup", { name: "AI mode" }).getByRole("radio").first()).toBeFocused();
 });
 
-test("an unreadable store presses nothing and says so", async ({ page }) => {
+test("an unusable store shows one alert with Retry and no settings", async ({ page }) => {
   await page.goto("/settings?settings=broken");
-  await expect(page.getByText("Could not read this setting.").first()).toBeVisible();
-  await expect(page.getByRole("radiogroup", { name: "AI mode" }).locator('[aria-checked="true"]')).toHaveCount(0);
+  await expect(page.getByText("Could not read your settings on this device. Nothing was changed.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "AI mode" })).toHaveCount(0);
 });
