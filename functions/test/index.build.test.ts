@@ -126,7 +126,7 @@ describe("buildCongress", () => {
   it("zero bills is a failure, not an empty index", async () => {
     const fetchBytes = async () => zipOf({ "readme.txt": "nothing here" });
     const store = memoryStore();
-    await expect(buildCongress({ fetchBytes, store, now: () => NOW }, 119)).rejects.toThrow(/no bills/i);
+    await expect(buildCongress({ fetchBytes, store, now: () => NOW }, 119)).rejects.toThrow(/no bill/i);
     expect(store.write).not.toHaveBeenCalled();
   });
 
@@ -153,11 +153,36 @@ describe("buildCongress", () => {
 
   it("fails and stores nothing when a field's coverage collapses (the source's layout changed)", async () => {
     for (const over of [{ sponsor: false }, { updated: false }, { subjects: false }] as const) {
-      const fetchBytes = async (url: string) => (url.includes("/hr/") ? archive("hr", 10, over) : archive(url.split("/")[6]!, 1));
+      const fetchBytes = async (url: string) => (url.includes("/hr/") ? archive("hr", 120, over) : archive(url.split("/")[6]!, 1));
       const store = memoryStore();
       await expect(buildCongress({ fetchBytes, store, now: () => NOW }, 119)).rejects.toThrow(/coverage/i);
       expect(store.write).not.toHaveBeenCalled();
     }
+  });
+
+  it("a young session (every bill dated within 60 days, few with subjects) is built and stored", async () => {
+    const young = (type: string) => zipOf(Object.fromEntries(Array.from({ length: 120 }, (_, i) => [`BILLSTATUS-119${type}${i + 1}.xml`, billXml(type, i + 1, { subjects: false }).replace("2026-01-02", "2026-11-20")])));
+    const store = memoryStore();
+    await expect(buildCongress({ fetchBytes: async (u) => young(u.split("/")[6]!), store, now: () => NOW }, 119)).resolves.toMatchObject({ count: 480 });
+    expect(store.write).toHaveBeenCalledTimes(1);
+  });
+
+  it("the subjects guard still fails an old session whose older bills lack subjects", async () => {
+    // 100 older bills without subjects, plus 300 young ones with subjects: overall 0.75, among the older ones 0.
+    const mixed = (type: string) => zipOf(Object.fromEntries(Array.from({ length: 100 }, (_, i) => {
+      const old = i < 25;
+      return [`BILLSTATUS-119${type}${i + 1}.xml`, billXml(type, i + 1, { subjects: !old }).replace("2026-01-02", old ? "2026-01-02" : "2026-11-20")];
+    })));
+    const store = memoryStore();
+    await expect(buildCongress({ fetchBytes: async (u) => mixed(u.split("/")[6]!), store, now: () => NOW }, 119)).rejects.toThrow(/subjects/i);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("an archive with no .xml files fails the Congress build and names the type", async () => {
+    const fetchBytes = async (url: string) => (url.includes("/hjres/") ? zipOf({ "readme.txt": "empty" }) : archive(url.split("/")[6]!, 5));
+    const store = memoryStore();
+    await expect(buildCongress({ fetchBytes, store, now: () => NOW }, 119)).rejects.toThrow(/hjres/);
+    expect(store.write).not.toHaveBeenCalled();
   });
 
   it("skips files that do not parse and logs how many, up to 5% of an archive", async () => {
@@ -258,11 +283,53 @@ describe("buildWisconsin", () => {
     expect(store.write).not.toHaveBeenCalled();
   });
 
-  it("fewer than 100 distinct headings fails the build", async () => {
-    const pages = { [FIRST]: wiPage(0, 99, null) };
+  /** `count` pages chained by Down links (the last points to itself); page i holds one bill under heading i % headings. */
+  const chain = (count: number, headings: number): Record<string, string> => {
+    const pages: Record<string, string> = {};
+    for (let i = 0; i < count; i++) {
+      const url = i === 0 ? FIRST : pageUrl(i + 1);
+      const next = i === count - 1 ? url : pageUrl(i + 2);
+      pages[url] = `<div class="qsSubject x">Heading ${i % headings}</div><div class="qsAbstract x">Line ${i} - <a rel="session/2025/REG/AB${i + 1}">AB${i + 1}</a></div><div class='navigation'><a href='${next}'>Down</a></div>`;
+    }
+    return pages;
+  };
+
+  it("a small index (5 pages, 30 headings) is stored: a new session is legitimately small", async () => {
+    const pages = Object.fromEntries(Array.from({ length: 5 }, (_, i) => {
+      const url = i === 0 ? FIRST : pageUrl(i + 1);
+      let html = "";
+      for (let h = i * 6; h < i * 6 + 6; h++) html += `<div class="qsSubject x">Heading ${h}</div><div class="qsAbstract x">L - <a rel="session/2025/REG/AB${h + 1}">AB${h + 1}</a></div>`;
+      return [url, html + `<div class='navigation'><a href='${i === 4 ? url : pageUrl(i + 2)}'>Down</a></div>`];
+    }));
     const store = memoryStore();
-    await expect(buildWisconsin({ fetchText: fakeFetchText(pages), sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/headings/i);
+    await expect(buildWisconsin({ fetchText: fakeFetchText(pages), sleep: async () => {}, store, now: () => NOW }, 2025)).resolves.toMatchObject({ count: 30 });
+  });
+
+  it("a full-size walk (60 pages) with only 30 headings fails: the layout changed", async () => {
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText: fakeFetchText(chain(60, 30)), sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/headings/i);
     expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("a Down link to another host fails the build before any request to it", async () => {
+    const pages = { ...threePages(), [pageUrl(2)]: wiPage(40, 40, "https://evil.example/x?down=1") };
+    const fetchText = fakeFetchText(pages);
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText, sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/host|origin/i);
+    expect(fetchText.mock.calls.map((c) => c[0]).some((u) => u.includes("evil.example"))).toBe(false);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("a Down link back to an earlier page fails the build as a cycle", async () => {
+    const pages = { ...threePages(), [pageUrl(3)]: wiPage(80, 40, pageUrl(2)) };
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText: fakeFetchText(pages), sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/cycle|again/i);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("a Down link to the page just fetched is the real end of the walk", async () => {
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText: fakeFetchText(threePages()), sleep: async () => {}, store, now: () => NOW }, 2025)).resolves.toMatchObject({ count: 120 });
   });
 
   it("a failing page fails the build and stores nothing", async () => {
@@ -317,38 +384,41 @@ describe("runNightlyBuild", () => {
 
 // ---------- the store ----------
 
-function fakeDocs(): DocStore & { data: Map<string, Record<string, unknown>>; log: string[] } {
+function fakeDocs(): DocStore & { data: Map<string, Record<string, unknown>>; log: string[]; beforeSet?: (path: string) => Promise<void> | void } {
   const data = new Map<string, Record<string, unknown>>();
   const log: string[] = [];
-  return {
+  const docs: ReturnType<typeof fakeDocs> = {
     data,
     log,
     get: async (path) => data.get(path),
-    set: async (path, value) => { log.push(`set ${path}`); data.set(path, value); },
+    set: async (path, value) => { await docs.beforeSet?.(path); log.push(`set ${path}`); data.set(path, value); },
     delete: async (path) => { log.push(`delete ${path}`); data.delete(path); },
+    listIds: async (collection) => [...data.keys()].filter((k) => k.startsWith(`${collection}/`) && !k.slice(collection.length + 1).includes("/")).map((k) => k.slice(collection.length + 1)),
   };
+  return docs;
 }
 const bill = (n: number, pad = 0): IndexedBill => ({ billId: `us-119-hr-${n}`, title: `Bill ${n}`, lines: ["x".repeat(pad)], subjects: ["Energy"], sponsorId: "A000001", updated: "2026-01-02" });
+const big = (n: number) => Array.from({ length: n }, (_, i) => bill(i, 40_000));
+const chunkKeys = (docs: { data: Map<string, unknown> }) => [...docs.data.keys()].filter((k) => k.includes("/chunks/"));
 
 describe("the Firestore index store", () => {
-  it("writes chunks of at most 600 KB, then the meta document", async () => {
+  it("writes chunks of at most 600 KB, then the meta document, then removes older chunks", async () => {
     const docs = fakeDocs();
-    const bills = Array.from({ length: 50 }, (_, i) => bill(i, 40_000)); // about 2 MB in all
-    await createIndexStore(docs).write("us-119", bills, 1234);
-    const chunkPaths = docs.log.filter((l) => l.includes("/chunks/"));
-    expect(chunkPaths.length).toBeGreaterThan(1);
+    await createIndexStore(docs).write("us-119", big(50), 1234); // about 2 MB in all
+    const chunkSets = docs.log.filter((l) => l.startsWith("set ") && l.includes("/chunks/"));
+    expect(chunkSets.length).toBeGreaterThan(1);
+    expect(chunkSets[0]).toBe("set billIndex/us-119/chunks/1234-0");
     expect(docs.log.at(-1)).toBe("set billIndex/us-119");
-    expect(docs.log.indexOf("set billIndex/us-119")).toBeGreaterThan(docs.log.lastIndexOf(chunkPaths.at(-1)!));
     for (const [path, value] of docs.data) {
       if (path.includes("/chunks/")) expect(Buffer.byteLength(JSON.stringify(value))).toBeLessThanOrEqual(600_000);
     }
-    expect(docs.data.get("billIndex/us-119")).toEqual({ builtAt: 1234, count: 50, chunks: chunkPaths.length });
+    expect(docs.data.get("billIndex/us-119")).toEqual({ builtAt: 1234, count: 50, chunks: chunkSets.length });
   });
 
   it("read returns the bills in order", async () => {
     const docs = fakeDocs();
     const store = createIndexStore(docs);
-    const bills = Array.from({ length: 30 }, (_, i) => bill(i, 40_000));
+    const bills = big(30);
     await store.write("us-119", bills, 99);
     const got = await store.read("us-119");
     expect(got?.builtAt).toBe(99);
@@ -373,13 +443,13 @@ describe("the Firestore index store", () => {
   it("read returns null when the meta names more chunks than exist, or a chunk is not a list of bills", async () => {
     const docs = fakeDocs();
     const store = createIndexStore(docs);
-    await store.write("us-119", Array.from({ length: 30 }, (_, i) => bill(i, 40_000)), 1);
+    await store.write("us-119", big(30), 1);
     const meta = docs.data.get("billIndex/us-119") as { chunks: number };
     docs.data.set("billIndex/us-119", { ...meta, chunks: meta.chunks + 1 });
     expect(await store.read("us-119")).toBeNull();
     docs.data.set("billIndex/us-119", meta);
     expect(await store.read("us-119")).not.toBeNull();
-    docs.data.set("billIndex/us-119/chunks/0", { bills: "oops" });
+    docs.data.set("billIndex/us-119/chunks/1-0", { bills: "oops" });
     expect(await store.read("us-119")).toBeNull();
   });
 
@@ -391,18 +461,73 @@ describe("the Firestore index store", () => {
     expect(await store.read("us-119")).toBeNull();
   });
 
-  it("removes old chunks beyond the new count only after the meta document is written", async () => {
+  it("a build whose 4th chunk write fails leaves the previous index readable and unchanged", async () => {
     const docs = fakeDocs();
     const store = createIndexStore(docs);
-    await store.write("us-119", Array.from({ length: 50 }, (_, i) => bill(i, 40_000)), 1);
-    const before = (docs.data.get("billIndex/us-119") as { chunks: number }).chunks;
-    expect(before).toBeGreaterThan(2);
+    const old = [bill(1), bill(2)];
+    await store.write("us-119", old, 1);
+    let chunkWrites = 0;
+    docs.beforeSet = (path) => { if (path.includes("/chunks/2-") && ++chunkWrites === 4) throw new Error("write failed"); };
+    await expect(store.write("us-119", big(50), 2)).rejects.toThrow(/write failed/);
+    expect(chunkWrites).toBe(4);
+    expect(await store.read("us-119")).toEqual({ builtAt: 1, bills: old });
+  });
+
+  it("a reader between the first new chunk and the new meta still gets the old index", async () => {
+    const docs = fakeDocs();
+    const store = createIndexStore(docs);
+    const old = [bill(1), bill(2)];
+    await store.write("us-119", old, 1);
+    const seen: unknown[] = [];
+    docs.beforeSet = async (path) => { if (path === "billIndex/us-119") seen.push(await store.read("us-119")); };
+    await store.write("us-119", big(50), 2);
+    expect(seen).toEqual([{ builtAt: 1, bills: old }]);
+    expect((await store.read("us-119"))?.builtAt).toBe(2);
+  });
+
+  it("after a successful build the previous build's chunks and any stray chunks are gone", async () => {
+    const docs = fakeDocs();
+    const store = createIndexStore(docs);
+    await store.write("us-119", big(50), 1);
+    docs.data.set("billIndex/us-119/chunks/stray", { bills: [] });
     docs.log.length = 0;
     await store.write("us-119", [bill(1)], 2);
+    expect(chunkKeys(docs)).toEqual(["billIndex/us-119/chunks/2-0"]);
     const metaAt = docs.log.indexOf("set billIndex/us-119");
-    const deletes = docs.log.filter((l) => l.startsWith("delete "));
-    expect(deletes).toEqual(Array.from({ length: before - 1 }, (_, i) => `delete billIndex/us-119/chunks/${i + 1}`));
-    expect(docs.log.indexOf(deletes[0]!)).toBeGreaterThan(metaAt);
-    expect([...docs.data.keys()].filter((k) => k.includes("/chunks/"))).toEqual(["billIndex/us-119/chunks/0"]);
+    const firstDelete = docs.log.findIndex((l) => l.startsWith("delete "));
+    expect(firstDelete).toBeGreaterThan(metaAt);
+    expect(docs.log.every((l, i) => i > metaAt || !l.startsWith("delete "))).toBe(true);
+  });
+
+  it("strays from a died build are removed by the next successful build", async () => {
+    const docs = fakeDocs();
+    const store = createIndexStore(docs);
+    await store.write("us-119", [bill(1)], 1);
+    let n = 0;
+    docs.beforeSet = () => { if (++n === 3) throw new Error("died"); };
+    await expect(store.write("us-119", big(50), 2)).rejects.toThrow(/died/);
+    docs.beforeSet = undefined;
+    expect(chunkKeys(docs).some((k) => k.includes("/2-"))).toBe(true);
+    await store.write("us-119", [bill(1), bill(2)], 3);
+    expect(chunkKeys(docs)).toEqual(["billIndex/us-119/chunks/3-0"]);
+  });
+
+  it("a failed delete only warns", async () => {
+    const docs = fakeDocs();
+    const store = createIndexStore(docs);
+    await store.write("us-119", [bill(1)], 1);
+    docs.delete = async () => { throw new Error("nope"); };
+    await expect(store.write("us-119", [bill(1)], 2)).resolves.toBeUndefined();
+    expect(logged.warn).toHaveBeenCalled();
+  });
+
+  it("a damaged meta logs a warning naming the index, and the next build proceeds and stores", async () => {
+    const docs = fakeDocs();
+    docs.data.set("billIndex/wi-2025", { builtAt: 1, count: "many", chunks: 1 });
+    const store = createIndexStore(docs);
+    const result = await buildWisconsin({ fetchText: fakeFetchText(threePages()), sleep: async () => {}, store, now: () => NOW }, 2025);
+    expect(result.count).toBe(120);
+    expect(JSON.stringify(logged.warn.mock.calls)).toMatch(/wi-2025/);
+    expect((await store.read("wi-2025"))?.bills).toHaveLength(120);
   });
 });

@@ -17,6 +17,10 @@ const WI_FIRST = (session: number) => `https://docs.legis.wisconsin.gov/document
 const WI_DELAY_MS = 300;
 const WI_MAX_PAGES = 600;
 const WI_MIN_HEADINGS = 100;
+const WI_HEADING_CHECK_PAGES = 50; // a smaller index is a new session, legitimately small
+const WI_ORIGIN = "https://docs.legis.wisconsin.gov";
+const MIN_SUBJECT_AGE_DAYS = 60;
+const MIN_OLDER_BILLS = 100;
 const MAX_UNPARSED_SHARE = 0.05;
 const MIN_COVERAGE = { sponsor: 0.9, updated: 0.9, subjects: 0.8 };
 const USER_AGENT = "Sidebar-index-builder (public legislative data)";
@@ -53,7 +57,7 @@ async function checkAgainstLast(store: IndexStore, id: string, count: number): P
 
 export interface CongressDeps { fetchBytes(url: string): Promise<Uint8Array>; store: IndexStore; now(): Date }
 
-function parseArchive(url: string, zip: Uint8Array): { bills: IndexedBill[]; unparsed: number } {
+function parseArchive(type: string, url: string, zip: Uint8Array): { bills: IndexedBill[]; unparsed: number } {
   const bills: IndexedBill[] = [];
   let files = 0;
   for (const file of readZip(zip)) {
@@ -62,11 +66,26 @@ function parseArchive(url: string, zip: Uint8Array): { bills: IndexedBill[]; unp
     const bill = parseBillStatus(file.text());
     if (bill) bills.push(bill);
   }
+  if (files === 0) throw new Error(`the ${type} archive (${new URL(url).pathname}) has no bill files`);
   const unparsed = files - bills.length;
   if (unparsed > files * MAX_UNPARSED_SHARE) {
     throw new Error(`${unparsed} of ${files} files in ${new URL(url).pathname} did not parse (more than 5%)`);
   }
   return { bills, unparsed };
+}
+
+/** Subject terms are assigned some time after introduction, so that guard looks only at bills last acted on more than
+ *  60 days ago, and is skipped when fewer than 100 are that old (the first weeks of a new Congress). */
+function checkCoverage(id: string, bills: readonly IndexedBill[], now: Date): void {
+  const cutoff = new Date(now.getTime() - MIN_SUBJECT_AGE_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const older = bills.filter((b) => b.updated !== "" && b.updated < cutoff);
+  const all = fieldCoverage(bills);
+  const coverage = { ...all, subjects: older.length >= MIN_OLDER_BILLS ? fieldCoverage(older).subjects : 1 };
+  for (const field of ["sponsor", "updated", "subjects"] as const) {
+    if (coverage[field] < MIN_COVERAGE[field]) {
+      throw new Error(`${id}: coverage of ${field} fell to ${coverage[field].toFixed(3)} (needs ${MIN_COVERAGE[field]}); the source's layout may have changed`);
+    }
+  }
 }
 
 export async function buildCongress(d: CongressDeps, congress: number): Promise<{ id: string; count: number }> {
@@ -75,18 +94,13 @@ export async function buildCongress(d: CongressDeps, congress: number): Promise<
   let unparsed = 0;
   for (const type of CONGRESS_TYPES) {
     const url = `https://www.govinfo.gov/bulkdata/BILLSTATUS/${congress}/${type}/BILLSTATUS-${congress}-${type}.zip`;
-    const parsed = parseArchive(url, await d.fetchBytes(url));
+    const parsed = parseArchive(type, url, await d.fetchBytes(url));
     bills.push(...parsed.bills);
     unparsed += parsed.unparsed;
   }
   if (unparsed > 0) warn("Skipped bill status files that did not parse", { id, skipped: unparsed });
   await checkAgainstLast(d.store, id, bills.length);
-  const coverage = fieldCoverage(bills);
-  for (const field of ["sponsor", "updated", "subjects"] as const) {
-    if (coverage[field] < MIN_COVERAGE[field]) {
-      throw new Error(`${id}: coverage of ${field} fell to ${coverage[field].toFixed(3)} (needs ${MIN_COVERAGE[field]}); the source's layout may have changed`);
-    }
-  }
+  checkCoverage(id, bills, d.now());
   await d.store.write(id, bills, d.now().getTime());
   info("Index built", { id, count: bills.length });
   return { id, count: bills.length };
@@ -100,10 +114,9 @@ export async function buildWisconsin(d: WisconsinDeps, session: number): Promise
   const id = `wi-${session}`;
   const entries: SubjectIndexEntry[] = [];
   const seen = new Set<string>();
-  let url: string | null = WI_FIRST(session);
+  let url: string = WI_FIRST(session);
   let carry: string | undefined;
-  // The last page's Down link points to itself, so the walk also ends on a page already fetched.
-  while (url !== null && !seen.has(url)) {
+  for (;;) {
     if (seen.size >= WI_MAX_PAGES) throw new Error(`${id}: more than ${WI_MAX_PAGES} pages; the walk is not ending`);
     if (seen.size > 0) await d.sleep(WI_DELAY_MS);
     seen.add(url);
@@ -111,10 +124,16 @@ export async function buildWisconsin(d: WisconsinDeps, session: number): Promise
     if (page.entries.length === 0) throw new Error(`${id}: page ${seen.size} has no entries; the source's layout may have changed`);
     entries.push(...page.entries);
     carry = page.lastHeading ?? undefined;
+    // The real last page's Down link points to itself; null also ends the walk. Anything else must be a new page on this host.
+    if (page.next === null || page.next === url) break;
+    if (new URL(page.next).origin !== WI_ORIGIN) throw new Error(`${id}: a Down link leaves ${WI_ORIGIN} (host ${new URL(page.next).host}); not following it`);
+    if (seen.has(page.next)) throw new Error(`${id}: the Down links loop back to a page already read (cycle at page ${seen.size})`);
     url = page.next;
   }
   const headings = new Set(entries.map((e) => e.heading)).size;
-  if (headings < WI_MIN_HEADINGS) throw new Error(`${id}: only ${headings} headings (needs ${WI_MIN_HEADINGS}); the source's layout may have changed`);
+  if (seen.size > WI_HEADING_CHECK_PAGES && headings < WI_MIN_HEADINGS) {
+    throw new Error(`${id}: only ${headings} headings in ${seen.size} pages (needs ${WI_MIN_HEADINGS}); the source's layout may have changed`);
+  }
   const bills = groupWisconsin(entries);
   await checkAgainstLast(d.store, id, bills.length);
   await d.store.write(id, bills, d.now().getTime());
