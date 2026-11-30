@@ -33,7 +33,7 @@ const KEYWORD = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,39}$/u; // no quotes, colons 
 const MEMBER_ID = /^[A-Z]\d{6}$/;
 // Congress.gov member lists sometimes hang (2026-11-29: a 10 s timeout, then the retry, made the first search 32.7 s).
 // A stored list skips the request; a stuck first attempt is dropped after 4 s and the retry gets the full 10 s.
-const MEMBER_CACHE_MS = 24 * 3_600_000;
+const CACHE_MS = 24 * 3_600_000;
 const FIRST_ATTEMPT = { firstAttemptMs: 4000 };
 
 function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] } {
@@ -51,7 +51,7 @@ function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; 
 async function cached(cache: BillCache, d: RelatedDeps, key: string, fetch: () => Promise<RelatedBill[]>): Promise<RelatedBill[]> {
   // A cache that fails must never block the search: fall back to the official source.
   const hit = await cache.get(key).catch(() => null);
-  if (hit && d.now().getTime() - hit.fetchedAt < MEMBER_CACHE_MS) return hit.bills;
+  if (hit && d.now().getTime() - hit.fetchedAt < CACHE_MS) return hit.bills;
   const bills = await fetch();
   await cache.set(key, { bills, fetchedAt: d.now().getTime() }).catch((error: unknown) => warn("Cache write failed", { key, error: String(error) }));
   return bills;
@@ -111,9 +111,19 @@ function merge(bills: RelatedBill[], keywords: string[]): RelatedBill[] {
   return [...byId.values()].map((b) => ({ ...b, matched: keywords.filter((k) => b.matched.includes(k)) }));
 }
 
+/** Like Promise.allSettled over the items, but each call starts only after the previous one has settled. */
+async function inSequence<T, R>(items: T[], run: (item: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+  const out: PromiseSettledResult<R>[] = [];
+  for (const item of items) out.push((await Promise.allSettled([run(item)]))[0]!);
+  return out;
+}
+
 export async function searchRelatedHandler(data: unknown, uid: string | undefined, d: RelatedDeps): Promise<RelatedBill[]> {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in first.");
-  const { jurisdiction, keywords, memberIds } = parse(data);
+  const parsed = parse(data);
+  const { jurisdiction, memberIds } = parsed;
+  // A repeated keyword is searched once; the first spelling wins (the cache key is lowercased).
+  const keywords = parsed.keywords.filter((k, i) => parsed.keywords.findIndex((o) => o.toLowerCase() === k.toLowerCase()) === i);
   if (!d.allowFetch(uid)) throw new HttpsError("resource-exhausted", "Too many searches for now. Try again later.");
 
   const congress = congressForDate(d.now());
@@ -124,7 +134,9 @@ export async function searchRelatedHandler(data: unknown, uid: string | undefine
     );
   const members = jurisdiction === "us" ? memberIds.map((id) => memberBills(d, id, congress)) : [];
   // One failing source (a bad member ID, a slow API) must not hide the others.
-  const [memberSettled, phraseSettled] = await Promise.all([Promise.allSettled(members), Promise.allSettled(keywords.map(phraseSearch))]);
+  // Wisconsin phrases go one after another: Open States answered 429 to five quick requests (see upstream.ts), and a refused phrase drops out.
+  const phrases = jurisdiction === "us" ? Promise.allSettled(keywords.map(phraseSearch)) : inSequence(keywords, phraseSearch);
+  const [memberSettled, phraseSettled] = await Promise.all([Promise.allSettled(members), phrases]);
   if ([...memberSettled, ...phraseSettled].every((s) => s.status === "rejected")) throw new HttpsError("unavailable", "The official records could not be reached.");
 
   const fulfilled = (list: PromiseSettledResult<RelatedBill[]>[]) => list.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));

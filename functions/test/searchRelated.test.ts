@@ -180,7 +180,49 @@ describe("searchRelatedHandler: one search per phrase", () => {
     const bodies = [many, more, third];
     let n = 0;
     const d = deps({ fetchJson: vi.fn(async () => ({ status: 200, body: { results: bodies[n++] } })) });
-    expect(await call(d, { jurisdiction: "wi", keywords: ["one", "two", "three"], memberIds: [] })).toHaveLength(20);
+    const r = await call(d, { jurisdiction: "wi", keywords: ["one", "two", "three"], memberIds: [] });
+    expect(r).toHaveLength(20);
+    expect(r.slice(0, 3).map((b) => b.billId)).toEqual(["wi-2025-ab-1", "wi-2025-sb-1", "wi-2025-ab-100"]);
+  });
+});
+
+describe("searchRelatedHandler: Wisconsin phrases run one at a time", () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it("starts the second Open States request only after the first has settled", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const fetchJson = vi.fn(async (url: string) => {
+      if (fetchJson.mock.calls.length === 1) await gate;
+      return { status: 200, body: { results: wiBody[new URL(url).searchParams.get("q")!] } };
+    });
+    const pending = call(deps({ fetchJson }), WI);
+    await flush();
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+    release();
+    const r = await pending;
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+    expect(r).toHaveLength(3);
+  });
+
+  it("still tries the next phrase when the first one fails", async () => {
+    const fetchJson = vi.fn(async (url: string) => {
+      if (new URL(url).searchParams.get("q") === "community solar") throw new Error("429");
+      return { status: 200, body: { results: wiBody[new URL(url).searchParams.get("q")!] } };
+    });
+    const r = await call(deps({ fetchJson }), WI);
+    expect(fetchJson.mock.calls.some((c) => c[0].includes("data+centers") || c[0].includes("data%20centers"))).toBe(true);
+    expect(r.map((b) => b.billId)).toEqual(["wi-2025-ab-722", "wi-2025-ab-493"]);
+  });
+});
+
+describe("searchRelatedHandler: repeated keywords", () => {
+  it.each(["wi", "us"])("searches a repeated keyword once (%s) and lists it once in matched", async (jurisdiction) => {
+    const d = deps();
+    const r = await call(d, { jurisdiction, keywords: ["Data Centers", "data centers", "DATA CENTERS"], memberIds: [] });
+    expect(vi.mocked(d.fetchJson)).toHaveBeenCalledTimes(1);
+    expect(r.every((b) => b.matched.length === 1 && b.matched[0] === "Data Centers")).toBe(true);
+    expect(r.length).toBeGreaterThan(0);
   });
 });
 
