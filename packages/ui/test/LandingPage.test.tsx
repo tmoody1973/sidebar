@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { LandingPage } from "../src/landing/LandingPage";
-import { COVERAGE, EVIDENCE, HERO, HYBRID, SECTIONS } from "../src/landing/copy";
+import { COVERAGE, EVIDENCE, HERO, HOW, HYBRID, SECTIONS, TRY } from "../src/landing/copy";
 
 afterEach(cleanup);
 
@@ -40,7 +40,7 @@ describe("LandingPage", () => {
   it("has banner, navigation, main and contentinfo landmarks", () => {
     page();
     expect(screen.getByRole("banner")).toBeTruthy();
-    expect(screen.getByRole("navigation", { name: "On this page" })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Site links" })).toBeTruthy();
     expect(screen.getByRole("main")).toBeTruthy();
     expect(screen.getByRole("contentinfo")).toBeTruthy();
   });
@@ -69,7 +69,9 @@ describe("LandingPage", () => {
     page();
     const figure = screen.getByRole("figure", { name: /Where each kind of text goes/ });
     for (const what of ["Article text", "Public bill text", "Bill number"]) expect(within(figure).getByText(what)).toBeTruthy();
-    expect(within(figure).getByText("Not sent")).toBeTruthy();
+    // Article text can reach the cloud too, but only through the reader's yes: both lanes that leave draw the gate.
+    expect(within(figure).getAllByText("Your yes")).toHaveLength(2);
+    expect(within(figure).queryByText("Not sent")).toBeNull();
   });
 
   it("names every inference mode Sidebar sets", () => {
@@ -117,5 +119,32 @@ describe("LandingPage", () => {
   it("names no party and scores no one", () => {
     const { container } = page();
     expect(container.textContent).not.toMatch(/\b(Democrat|Republican|GOP|liberal|conservative)\b/i);
+  });
+
+  it("never says the article cannot leave: it leaves only if the reader approves", () => {
+    expect(HERO.sentence).toMatch(/unless you approve sending it to the cloud/);
+  });
+
+  it("orders the steps as the pipeline runs: sort in one ask, fetch the record, then vote on the fit", () => {
+    const titles = HOW.steps.map((s) => s.title);
+    const sort = titles.findIndex((t) => /sorts each number/.test(t));
+    const fetch = titles.findIndex((t) => /fetches the official record/.test(t));
+    const vote = titles.findIndex((t) => /record fits/.test(t));
+    expect(sort).toBeGreaterThan(-1);
+    expect(fetch).toBeGreaterThan(sort);
+    expect(vote).toBeGreaterThan(fetch);
+    expect(HOW.steps[fetch]?.body).toMatch(/Only the bill number is sent in the request\./);
+  });
+
+  it("says what the related search sends, and that the article does not leave", () => {
+    expect(HOW.related.body).toMatch(/policy areas/);
+    expect(HOW.related.body).toMatch(/member ID numbers/);
+    expect(HOW.related.body).toMatch(/headline and the article never leave/);
+    expect(HOW.related.body).not.toMatch(/\d{1,3},\d{3}/); // no index sizes
+  });
+
+  it("tells a judge that the related search asks separately, with the consent card's amounts", () => {
+    expect(TRY.noModel.body).toMatch(/first 6,000 characters/);
+    expect(TRY.noModel.body).toMatch(/first 2,500 characters/);
   });
 });

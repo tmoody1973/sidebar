@@ -6,13 +6,13 @@
 export const HERO = {
   title: "The law behind the news, read privately.",
   sentence:
-    "Sidebar is a Chrome extension and a website that show the bills behind a news story: what each one is, where it stands and who sponsors it, from the official record. The article itself is read on your computer.",
+    "Sidebar is a Chrome extension and a website that show the bills behind a news story: what each one is, where it stands and who sponsors it, from the official record. The article is read on your computer unless you approve sending it to the cloud.",
   primary: "Open the app",
   secondary: "Install the extension",
   name: "Why “Sidebar”? In a courtroom, a sidebar is a private conversation at the bench. This one happens in a side panel.",
 } as const;
 
-export const NAV = { label: "On this page", judges: "For judges", code: "Code on GitHub" } as const;
+export const NAV = { label: "Site links", judges: "For judges", code: "Code on GitHub" } as const;
 
 export type Route = {
   kind: "on-device" | "cloud" | "lookup";
@@ -25,7 +25,8 @@ export type Route = {
   gate: string | null;
   /** Where it goes outside, or null when it is not sent. */
   outside: string | null;
-  notSent?: string;
+  /** The way out exists only as an exception (no on-device model), so it is drawn dashed. */
+  exception?: boolean;
   detail: string;
 };
 
@@ -40,9 +41,9 @@ export const ROUTES = {
       badges: ["on-device"],
       what: "Article text",
       device: "Gemini Nano",
-      gate: null,
-      outside: null,
-      notSent: "Not sent",
+      gate: "Your yes",
+      outside: "Gemini, cloud",
+      exception: true,
       detail:
         "Gemini Nano reads it inside Chrome, on this computer. If this computer has no on-device model, Sidebar can send the sentences around each bill number to the cloud, only after you approve that one article. It asks every time.",
     },
@@ -74,15 +75,19 @@ export type Step = { title: string; body: string };
 export const HOW = {
   id: "how",
   question: "What happens when you open Sidebar on a story?",
-  answer: "Code finds the bill numbers, the on-device model checks each one in context, and code fetches the official record.",
+  answer: "Code finds the bill numbers, the on-device model sorts them, code fetches the official record, and the on-device model checks that the record fits the story.",
   steps: [
     { title: "You press Read this article.", body: "Nothing on the page is read before you do." },
     { title: "Code scans the whole story for bill numbers.", body: "Patterns such as “H.R. 5408” or “AB 840”. A regular expression cannot invent a number." },
     {
-      title: "Gemini Nano checks each number in context, on your computer.",
-      body: "It reads only the sentences around each number. Every check is a vote: asked twice with the answers in rotated order, a third time to break a tie. No majority means no card: a missed card, never a wrong one.",
+      title: "Gemini Nano sorts each number in context, on your computer.",
+      body: "In one ask, it reads only the sentences around each number and says whether it is a U.S. bill, a Wisconsin bill, another state's bill or not a bill at all.",
     },
-    { title: "Sidebar's server fetches the official record.", body: "Only the bill number is sent. A number with no matching official record is dropped, never shown." },
+    { title: "Sidebar's server fetches the official record.", body: "Only the bill number is sent in the request. A number with no matching official record is dropped, never shown." },
+    {
+      title: "Gemini Nano checks that the official record fits the story.",
+      body: "It is a vote: asked twice with the answer order rotated, a third time to break a tie. No majority means no card: a missed card, never a wrong one.",
+    },
     {
       title: "The card shows official facts and a plain-language summary.",
       body: "The summary carries a badge saying where it was written: On-device or Cloud. Under the cards, one line says what left: “Article text sent: none.”",
@@ -90,7 +95,7 @@ export const HOW = {
   ] satisfies Step[],
   related: {
     title: "No bill number in the story?",
-    body: "Press Look for related bills. The on-device model picks a few search words; Sidebar searches official bill descriptions in Congress, the Wisconsin Legislature or both (you tick which). The model judges each candidate; code writes every reason from facts, such as a sponsor who is named in the story. Each card says “Related because”, never that it is the bill.",
+    body: "Press Look for related bills and tick where to search: Congress, the Wisconsin Legislature or both. The on-device model picks a few search words and up to two official policy areas. Only those, plus the member ID numbers of lawmakers it recognizes, leave your computer. Sidebar's server matches them against its nightly index of official bill descriptions and subject headings, and searches Congress.gov or Open States directly when the index is not available. The headline and the article never leave, unless you approve the separate cloud step. The on-device model judges each bill found; code writes every reason from facts, such as a sponsor who is named in the story. Each card says “Related because”, never that it is the bill.",
   },
 } as const;
 
@@ -173,7 +178,7 @@ export const TRY = {
   },
   noModel: {
     title: "No on-device model on your computer? That is the hybrid design at work.",
-    body: "Instead of a result, the panel shows a card titled “Use the cloud for this article?”. It names the article and says exactly what would be sent: the sentences around each bill number, with the headline and dateline. Press Send article text and the cloud reads that one article, or Stay on-device. The ledger counts one “Article text sent”, and the next article asks again.",
+    body: "Instead of a result, the panel shows a card titled “Use the cloud for this article?”. It names the article and says exactly what would be sent: the sentences around each bill number, with the headline and dateline. Press Send article text and the cloud reads that one article, or Stay on-device. The ledger counts one “Article text sent”, and the next article asks again. Looking for related bills asks separately: that step sends the headline and the first 6,000 characters of the article and, if bills are found, the headline and the first 2,500 characters again with their official titles.",
   },
   code: "Read the code",
 } as const;
@@ -209,9 +214,9 @@ export const EVIDENCE = {
   answer: "On 19 test stories that cite bill numbers, read in real Chrome, it showed no wrong bill. It does miss some.",
   rows: [
     { figure: "0 wrong cards", text: "across 19 stories that cite bill numbers, federal and Wisconsin, run on Nov 28, 2026.", source: "docs/qa/voting-eval.md", path: "docs/qa/voting-eval.md" },
-    { figure: "1 tie-break", text: "in 56 on-device decisions. The rotated asks agreed with each other in all the rest.", source: "docs/qa/voting-eval.md", path: "docs/qa/voting-eval.md" },
-    { figure: "2 of 5", text: "bills shown for one story that cited five Wisconsin bills. Misses happen; the design prefers a missed card to a wrong one.", source: "docs/qa/voting-eval.md", path: "docs/qa/voting-eval.md" },
-    { figure: "17 tests", text: "prove the database stores only a bill ID and three tracking fields, and refuses anything else, such as an article title.", source: "rules-test/rules.test.ts", path: "rules-test/rules.test.ts" },
+    { figure: "1 tie-break", text: "in 56 on-device decisions across 25 runs, covering bill-number and related-bill stories. Every other decision settled on its first two asks.", source: "docs/qa/voting-eval.md", path: "docs/qa/voting-eval.md" },
+    { figure: "2 of 5", text: "bills shown for one story that cited five Wisconsin bills. Across the 19 stories, 6 expected bills were missed. The design prefers a missed card to a wrong one.", source: "docs/qa/voting-eval.md", path: "docs/qa/voting-eval.md" },
+    { figure: "17 tests", text: "cover the database rules, including that a saved bill takes only a bill ID and three tracking fields and refuses anything else.", source: "rules-test/rules.test.ts", path: "rules-test/rules.test.ts" },
     { figure: "5 of 55", text: "on-topic bills were found for eleven stories with no bill number by the earlier related-bills search. The index of official descriptions is built to raise that; it has not been re-measured yet.", source: "docs/decisions/024", path: "docs/decisions/024-related-bills-from-an-index-of-official-descriptions.md" },
   ] satisfies Evidence[],
   neutral: {

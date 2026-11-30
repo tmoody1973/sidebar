@@ -38,14 +38,14 @@ const WRAP = "mx-auto w-full max-w-[1200px] px-5 sm:px-8 lg:px-10";
 const PRIMARY = `${buttonVariants({ variant: "primary" })} inline-flex min-h-12 items-center justify-center rounded-lg px-5 text-[15px] font-semibold no-underline`;
 const SECONDARY = `${buttonVariants({ variant: "secondary" })} inline-flex min-h-12 items-center justify-center rounded-lg border border-[#D0D5DD] bg-white px-5 text-[15px] font-semibold text-[#101828] no-underline hover:bg-[#F6F7F9]`;
 const INLINE = "font-medium text-[#1F4FD8] underline underline-offset-4 hover:text-[#163BA6]";
-const MARK = "font-display text-[1.375rem] md:text-[2.5rem] leading-none font-semibold tracking-[-0.02em]";
+const MARK = "font-display text-lg md:text-[2.5rem] leading-none font-semibold tracking-[-0.02em]";
 
 /** One exchange of the transcript: the question as an h2, the answer's first sentence, then the detail. */
 function Exchange({ id, question, answer, dark = false, children }: { id: string; question: string; answer: string; dark?: boolean; children: ReactNode }) {
   const mark = dark ? "text-[#98A2B3]" : "text-[#667085]";
   return (
-    <section id={id} aria-labelledby={`${id}-q`} className={`scroll-mt-6 py-20 md:py-28 ${dark ? "sb-dark bg-[#101828] text-white" : "border-t border-[#E4E7EC]"}`}>
-      <div className={`${WRAP} grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 md:grid-cols-[5rem_minmax(0,1fr)] md:gap-x-8`}>
+    <section id={id} aria-labelledby={`${id}-q`} className={`scroll-mt-6 py-14 sm:py-20 md:py-28 ${dark ? "sb-dark bg-[#101828] text-white" : "border-t border-[#E4E7EC]"}`}>
+      <div className={`${WRAP} grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2.5 sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-x-3 md:grid-cols-[5rem_minmax(0,1fr)] md:gap-x-8`}>
         <span aria-hidden="true" className={`pt-1.5 md:pt-0 ${MARK} ${mark}`}>Q.</span>
         <h2 id={`${id}-q`} className="m-0 max-w-[24ch] font-display text-[clamp(1.75rem,1.2rem+1.7vw,2.625rem)] leading-[1.1] font-semibold tracking-[-0.025em] text-balance">
           {question}
