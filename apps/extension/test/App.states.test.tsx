@@ -26,7 +26,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const none = (over: Partial<Extract<RelatedResult, { state: "none" }>> = {}): RelatedResult =>
-  ({ state: "none", reason: "none-matched", judged: 3, keywords: ["landlord tax credits", "rent"], jurisdiction: "wi", ...over });
+  ({ state: "none", reason: "none-matched", judged: 3, keywords: ["landlord tax credits", "rent"], searched: ["wi", "us"], ...over });
 const show = (props: Partial<Parameters<typeof Results>[0]>) =>
   render(<Results result={{ state: "empty" }} related={null} saved={new Set()} nothingSent onRetry={() => {}} onLookForRelated={() => {}} {...props} />);
 
@@ -40,6 +40,21 @@ describe("loading", () => {
   it("announces the reading line as a status", () => {
     render(<Reading label="Looking for related bills…" />);
     expect(screen.getByRole("status").textContent).toBe("Looking for related bills…");
+  });
+});
+
+describe("looking for related bills: the loading line says what is happening", () => {
+  it.each([
+    [{ step: "topics" }, "Looking for related bills… finding this story's topic."],
+    [{ step: "searching", places: ["wi", "us"] }, "Looking for related bills… searching Wisconsin and Congress."],
+    [{ step: "searching", places: ["wi"] }, "Looking for related bills… searching Wisconsin."],
+    [{ step: "searching", places: ["us"] }, "Looking for related bills… searching Congress."],
+    [{ step: "judging", count: 8 }, "Looking for related bills… checking 8 official bills against the story."],
+    [{ step: "judging", count: 1 }, "Looking for related bills… checking 1 official bill against the story."],
+  ] as const)("%o", (stage, line) => {
+    show({ related: { state: "searching", stage: stage as never } });
+    expect(screen.getByRole("status").textContent).toBe(line);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });
 
@@ -83,20 +98,25 @@ describe("no number found, or none matched", () => {
 });
 
 describe("no bills found", () => {
-  it("names the first topic and Wisconsin", () => {
+  it("names the first topic and both places searched (mockups/States.dc.html line 64)", () => {
     show({ related: none() });
     expect(screen.getByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
-    expect(screen.getByText('Sidebar found the topic "landlord tax credits" but no bill in Wisconsin matches it yet.')).toBeTruthy();
+    expect(screen.getByText('Sidebar found the topic "landlord tax credits" but no bill in Wisconsin or Congress matches it yet.')).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("names Congress for a federal search, also when nothing was found", () => {
-    show({ related: none({ reason: "nothing-found", judged: 0, jurisdiction: "us", keywords: ["tariffs"] }) });
+  it("names Wisconsin when only Wisconsin was searched", () => {
+    show({ related: none({ searched: ["wi"] }) });
+    expect(screen.getByText('Sidebar found the topic "landlord tax credits" but no bill in Wisconsin matches it yet.')).toBeTruthy();
+  });
+
+  it("names Congress when only Congress was searched, also when nothing was found", () => {
+    show({ related: none({ reason: "nothing-found", judged: 0, searched: ["us"], keywords: ["tariffs"] }) });
     expect(screen.getByText('Sidebar found the topic "tariffs" but no bill in Congress matches it yet.')).toBeTruthy();
   });
 
   it("keeps the old body when nothing was searched", () => {
-    show({ related: none({ reason: "not-searched", judged: 0, jurisdiction: null }) });
+    show({ related: none({ reason: "not-searched", judged: 0, searched: [] }) });
     expect(screen.getByText("Sidebar could not tell which legislature this story is about, so it searched nothing.")).toBeTruthy();
   });
 });
@@ -104,9 +124,34 @@ describe("no bills found", () => {
 describe("related search failed", () => {
   it("offers Retry", () => {
     const onLookForRelated = vi.fn();
-    show({ related: { state: "error" }, onLookForRelated });
+    show({ related: { state: "error", searched: [], failed: ["wi", "us"] }, onLookForRelated });
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onLookForRelated).toHaveBeenCalledOnce();
+    expect(onLookForRelated).toHaveBeenCalledWith(); // no places: the panel searches the last ones again
+  });
+
+  it("every place failed: the existing card and body, unchanged", () => {
+    show({ related: { state: "error", searched: [], failed: ["wi", "us"] } });
+    expect(screen.getByRole("heading", { name: "Could not search the official records" })).toBeTruthy();
+    expect(screen.getByText("This story does not cite a bill number, and the search for related bills did not finish. Your article was not sent anywhere.")).toBeTruthy();
+  });
+
+  it.each([
+    [["wi"], ["us"], "Sidebar searched Wisconsin but could not reach the records for Congress, so the search is not complete."],
+    [["us"], ["wi"], "Sidebar searched Congress but could not reach the records for Wisconsin, so the search is not complete."],
+  ] as const)("one place answered (%s), the other did not: says so, then the closing sentence; Retry is the one filled button", (searched, failed, opening) => {
+    const onLookForRelated = vi.fn();
+    show({ related: { state: "error", searched: [...searched], failed: [...failed] }, onLookForRelated });
+    expect(screen.getByRole("heading", { name: "Could not search the official records" })).toBeTruthy();
+    expect(screen.getByText(`${opening} Your article was not sent anywhere.`)).toBeTruthy();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onLookForRelated).toHaveBeenCalledWith();
+  });
+
+  it("one place failed after the article was sent: the closing sentence points to the ledger", () => {
+    show({ related: { state: "error", searched: ["wi"], failed: ["us"] }, articleSent: true });
+    expect(screen.getByText("Sidebar searched Wisconsin but could not reach the records for Congress, so the search is not complete. The privacy ledger shows what was sent.")).toBeTruthy();
   });
 });
 
@@ -125,13 +170,13 @@ describe("articleTextSent: the ledger's own rule for private text that left the 
 
 describe("related bills: where they were checked", () => {
   const related = (): RelatedResult => ({
-    state: "related", judged: 2, keywords: ["rent increase notice"], jurisdiction: "wi",
+    state: "related", judged: 2, keywords: ["rent increase notice"], searched: ["wi", "us"], failed: [],
     picks: [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", match: "same policy", reason: "Title and story both mention: rent.", votes: { agree: 2, asked: 2 } }],
   });
 
   it("a device search: 'on your device' and the On-device badge (unchanged)", () => {
     show({ related: related() });
-    expect(screen.getByText(/This story does not cite a bill number\. Sidebar checked 2 official bills on your device\. Showing 1 that shares this story's subject\. Check the official text before relying on them\./)).toBeTruthy();
+    expect(screen.getByText(/This story does not cite a bill number\. Sidebar checked 2 official bills from Wisconsin and Congress on your device\. Showing 1 that shares this story's subject\. Check the official text before relying on them\./)).toBeTruthy();
     expect(screen.getByText("Checked on your device: 2 of 2 checks agreed (answer order rotated).")).toBeTruthy();
     expect(screen.getByText("On-device")).toBeTruthy();
     expect(screen.queryByText("Cloud")).toBeNull();
@@ -139,11 +184,41 @@ describe("related bills: where they were checked", () => {
 
   it("a cloud search: 'with the cloud model' (the rest exactly the same) and the Cloud badge only", () => {
     show({ related: related(), searchVia: "cloud" });
-    expect(screen.getByText(/This story does not cite a bill number\. Sidebar checked 2 official bills with the cloud model\. Showing 1 that shares this story's subject\. Check the official text before relying on them\./)).toBeTruthy();
+    expect(screen.getByText(/This story does not cite a bill number\. Sidebar checked 2 official bills from Wisconsin and Congress with the cloud model\. Showing 1 that shares this story's subject\. Check the official text before relying on them\./)).toBeTruthy();
     expect(screen.getByText("Checked with the cloud model: 2 of 2 checks agreed (answer order rotated).")).toBeTruthy();
     expect(screen.queryByText(/on your device/)).toBeNull(); // neither the sentence nor the card's agreement line
     expect(screen.getByText("Cloud")).toBeTruthy();
     expect(screen.queryByText("On-device")).toBeNull();
+  });
+
+  const intro = (s: string) => screen.getByText((_c, el) => el?.tagName === "P" && el.textContent === s);
+  it.each([
+    [["wi", "us"], "device", 2, "This story does not cite a bill number. Sidebar checked 2 official bills from Wisconsin and Congress on your device. Showing 1 that shares this story's subject. Check the official text before relying on them."],
+    [["wi"], "device", 1, "This story does not cite a bill number. Sidebar checked 1 official bill from Wisconsin on your device. Showing 1 that shares this story's subject. Check the official text before relying on them."],
+    [["us"], "cloud", 2, "This story does not cite a bill number. Sidebar checked 2 official bills from Congress with the cloud model. Showing 1 that shares this story's subject. Check the official text before relying on them."],
+    [["wi"], "cloud", 4, "This story does not cite a bill number. Sidebar checked 4 official bills from Wisconsin with the cloud model. Showing 1 that shares this story's subject. Check the official text before relying on them."],
+    [["us"], "device", 3, "This story does not cite a bill number. Sidebar checked 3 official bills from Congress on your device. Showing 1 that shares this story's subject. Check the official text before relying on them."],
+  ] as const)("the intro names the places searched: %s, %s", (searched, via, judged, text) => {
+    show({ related: { ...related(), searched: [...searched], judged } as RelatedResult, searchVia: via });
+    expect(intro(text)).toBeTruthy();
+    expect(screen.queryByText(/could not reach/)).toBeNull();
+  });
+
+  it("two bills shown: 'share'", () => {
+    const r = related() as Extract<RelatedResult, { state: "related" }>;
+    show({ related: { ...r, picks: [r.picks[0]!, { ...r.picks[0]!, billId: "wi-2025-ab-101" }] } });
+    expect(intro("This story does not cite a bill number. Sidebar checked 2 official bills from Wisconsin and Congress on your device. Showing 2 that share this story's subject. Check the official text before relying on them.")).toBeTruthy();
+  });
+
+  it.each([
+    [["wi"], ["us"], "Sidebar could not reach the records for Congress, so this shows Wisconsin only."],
+    [["us"], ["wi"], "Sidebar could not reach the records for Wisconsin, so this shows Congress only."],
+  ] as const)("one place could not be reached, bills shown from the other: one line under the intro (%s)", (searched, failed, line) => {
+    show({ related: { ...related(), searched: [...searched], failed: [...failed] } as RelatedResult });
+    const intro = screen.getByText(/^This story does not cite a bill number\./);
+    const note = screen.getByText(line);
+    expect(intro.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Rent increase notice for tenants")).toBeTruthy(); // the card itself is unchanged
   });
 });
 
@@ -184,7 +259,7 @@ describe("resultsHavePrimary mirrors which Results branches render a filled butt
   const table: [string, unknown, unknown, boolean, boolean][] = [
     ["no number, online: Look for related bills", { state: "empty" }, null, true, true],
     ["bills found but none matched, online: prompt", { state: "results", cards: [], dropped: 1 }, null, true, true],
-    ["related search running: only the loading line (Read is hidden)", { state: "empty" }, "searching", true, false],
+    ["related search running: only the loading line (Read is hidden)", { state: "empty" }, { state: "searching", stage: { step: "topics" } }, true, false],
     ["related search failed: Retry", { state: "empty" }, err, true, true],
     ["related bills listed: links only", { state: "empty" }, rel, true, false],
     ["related none", { state: "empty" }, none, true, false],

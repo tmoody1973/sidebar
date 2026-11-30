@@ -8,8 +8,8 @@ import { LEDGER_SHOWS } from "./articleRows";
 import { NoNumberPrompt } from "./NoNumberPrompt";
 import { StateCard } from "./StateCard";
 import type { PipelineResult } from "./pipeline";
-import type { RelatedResult } from "./related";
-import { RelatedBills } from "./RelatedBills";
+import type { Place, RelatedResult, Stage } from "./related";
+import { placeNames, RelatedBills } from "./RelatedBills";
 
 // The results area of the panel: what one read (and its related search) found, in each of its states.
 
@@ -20,6 +20,16 @@ export type Via = "device" | "cloud";
 // cannot disagree. The ledger's own rule for private text that left: a private-door row not on the device, grouped or not
 // (an unexpected cloud row counts: fail closed). null rows: not readable, so it may have.
 export const articleTextSent = (rows: readonly LedgerRow[] | null): boolean => rows === null || rows.some((r) => r.door === "private" && r.where !== "on-device");
+
+// The related search on screen: running (with the step it is on), finished, or not asked for yet.
+export type RelatedShown = RelatedResult | { state: "searching"; stage: Stage } | null;
+
+// The loading line names what the related search is doing now.
+export function stageLine(stage: Stage): string {
+  if (stage.step === "topics") return "Looking for related bills… finding this story's topic.";
+  if (stage.step === "searching") return `Looking for related bills… searching ${placeNames(stage.places)}.`;
+  return `Looking for related bills… checking ${stage.count} official ${stage.count === 1 ? "bill" : "bills"} against the story.`;
+}
 
 // No bill card at all (no number, or none matched): look for related bills instead.
 const needsRelated = (r: PipelineResult) => r.state === "empty" || (r.state === "results" && r.cards.length === 0);
@@ -57,9 +67,9 @@ function OfflineCard({ found }: { found: string[] }) {
 }
 
 // Whether Results renders a filled button for these inputs. Keep in step with the branches of Results below.
-export function resultsHavePrimary(result: PipelineResult, related: RelatedResult | "searching" | null, online: boolean, canSearch = true): boolean {
+export function resultsHavePrimary(result: PipelineResult, related: RelatedShown, online: boolean, canSearch = true): boolean {
   if (related === null && needsRelated(result) && online && canSearch) return true; // Look for related bills
-  if (related === "searching") return false; // only the loading line (Read is hidden too)
+  if (related?.state === "searching") return false; // only the loading line (Read is hidden too)
   if (related) return related.state === "error"; // Retry; related bills and "none" show no filled button
   if (result.state === "offline") return true; // Show what was found
   if (result.state === "results") return result.cards.length > 0; // Save to docket / Retry
@@ -74,35 +84,42 @@ export function resultsHavePrimary(result: PipelineResult, related: RelatedResul
 // canSearch: false when neither the on-device model nor the cloud can run a related search; no button is offered then.
 export function Results({ result, related, saved, searchVia = "device", articleSent = false, nothingSent, canSearch = true, onRetry, onLookForRelated, onSummarySettled }: {
   result: PipelineResult;
-  related: RelatedResult | "searching" | null;
+  related: RelatedShown;
   saved: Set<string>;
   searchVia?: Via;
   articleSent?: boolean;
   nothingSent: boolean;
   canSearch?: boolean;
   onRetry: () => void;
-  onLookForRelated: () => void;
+  // places: the places ticked on the prompt; none (Retry) means the places of the last search.
+  onLookForRelated: (places?: Place[]) => void;
   onSummarySettled?: () => void;
 }) {
   if (related === null && needsRelated(result) && navigator.onLine && canSearch) return <NoNumberPrompt onSearch={onLookForRelated} lookedUp={result.state === "results"} nothingSent={nothingSent} cloudSearch={searchVia === "cloud"} />;
-  if (related === "searching") return <Reading label="Looking for related bills…" />;
-  if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} via={searchVia} />;
+  if (related?.state === "searching") return <Reading label={stageLine(related.stage)} />;
+  if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} searched={related.searched} failed={related.failed} via={searchVia} />;
   if (related?.state === "none") {
     const topic = related.keywords[0];
     const body =
-      related.reason === "not-searched" || !topic || !related.jurisdiction
+      related.reason === "not-searched" || !topic || related.searched.length === 0
         ? "Sidebar could not tell which legislature this story is about, so it searched nothing."
-        : `Sidebar found the topic "${topic}" but no bill in ${related.jurisdiction === "wi" ? "Wisconsin" : "Congress"} matches it yet.`;
+        : `Sidebar found the topic "${topic}" but no bill in ${placeNames(related.searched, "or")} matches it yet.`;
     return <StateCard title="No pending legislation found for this story" body={body} />;
   }
-  if (related?.state === "error")
+  if (related?.state === "error") {
+    // One place answered and another could not be reached: the search is not complete (never "no bill matches" on half an answer).
+    const opening =
+      related.searched.length > 0 && related.failed.length > 0
+        ? `Sidebar searched ${placeNames(related.searched)} but could not reach the records for ${placeNames(related.failed)}, so the search is not complete.`
+        : "This story does not cite a bill number, and the search for related bills did not finish.";
     return (
       <StateCard
         title="Could not search the official records"
-        body={`This story does not cite a bill number, and the search for related bills did not finish. ${articleSent || searchVia === "cloud" ? LEDGER_SHOWS : "Your article was not sent anywhere."}`}
-        primary={{ label: "Retry", onPress: onLookForRelated }}
+        body={`${opening} ${articleSent || searchVia === "cloud" ? LEDGER_SHOWS : "Your article was not sent anywhere."}`}
+        primary={{ label: "Retry", onPress: () => onLookForRelated() }}
       />
     );
+  }
   if (result.state === "unreadable") return <StateCard title="Sidebar could not read this page" body="Select the text and try again." />;
   if (result.state === "empty") return <StateCard title="No bill number found in this story" body="Sidebar read this article on your device and did not find a bill cited by number." />;
   if (result.state === "offline") return <OfflineCard found={result.found} />;
