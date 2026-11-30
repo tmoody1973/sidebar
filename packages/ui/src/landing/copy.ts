@@ -243,6 +243,7 @@ export const COVERAGE = {
     "Bill pages with a timeline, sponsors and a plain-language summary",
     "The privacy ledger, in the extension and on the website",
     "“On-device only” mode in the extension",
+    "Highlights inside the article",
   ],
   notBuiltTitle: "Not built yet",
   notBuilt: [
@@ -253,7 +254,6 @@ export const COVERAGE = {
     "Topic watches",
     "Legislator records",
     "Client folders",
-    "Highlights inside the article",
   ],
 } as const;
 

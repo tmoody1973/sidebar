@@ -29,6 +29,7 @@ Sidebar is a Chrome extension (a side panel) and a web app at https://sidebar-la
 - A plain-language summary of the official summary, written on the device, with a badge that says where it ran (On-device, Cloud or Lookup). <!-- README.md "Where Firebase AI Logic runs" -->
 - Long official summaries go to the cloud only after the reader says yes, and the consent card names exactly what would leave. <!-- packages/ai/src/public.ts -->
 - On a computer without the on-device model, the reader can approve a cloud read of that one article; Sidebar asks every time and never saves the choice. <!-- docs/decisions/015; apps/extension/src/panel/ArticleCloudConsent.tsx -->
+- Marks in the article: after Read, the bill numbers and named lawmakers behind the cards are underlined where the story writes them, drawn by the browser with nothing added to the page and nothing sent. <!-- docs/decisions/016, 026; apps/extension/src/page -->
 - Copy context: a ready-to-paste paragraph with the official link. <!-- apps/extension/src/panel/BillCard.tsx -->
 
 **Stories with no bill number**
@@ -84,7 +85,7 @@ The designs cover twelve screens; these features are planned and are not in the 
 - **Student:** full action history; jargon on hover; citations in APA, MLA and Chicago; a reading-level switch; a glossary; a shared class reading list; notes export.
 - **Staffers (after the hackathon):** a member lens; clips triage on the device; a one-paragraph brief; a shared team docket; cosponsor tracking; district tags.
 - **Government-affairs professionals (after the hackathon):** client folders; more states; hearing and amendment alerts; a client update export; private position notes kept on the device.
-- **Across the product:** legislator record pages (a record, not a score); asking a question about a bill, with the reader's consent; highlights of what Sidebar found inside the article after the reader presses Read; the Settings and onboarding pages on the web. <!-- docs/decisions/016, 017; mockups/ -->
+- **Across the product:** legislator record pages (a record, not a score); asking a question about a bill, with the reader's consent; the Settings and onboarding pages on the web. <!-- docs/decisions/016, 017; mockups/ -->
 
 ## Built during the submission period, with Claude Code
 
