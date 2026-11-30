@@ -736,6 +736,15 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Look for related bills" })));
   });
 
+  it("M10: the no-model foot line sits directly above the footer, with the settings card open or not", async () => {
+    render(<App />);
+    const foot = await screen.findByText("On-device needs Chrome 139 or later on a desktop or laptop.");
+    expect(foot.nextElementSibling).toBe(screen.getByRole("contentinfo"));
+    expect(foot.className).not.toContain("mt-auto"); // one element takes the free space, not two
+    fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
+    expect(screen.getByText("On-device needs Chrome 139 or later on a desktop or laptop.").nextElementSibling).toBe(screen.getByRole("contentinfo"));
+  });
+
   it("a saved cloudConsent 'always' (for public summaries) still shows the consent card", async () => {
     store = { cloudConsent: "always" };
     await openCloud();
@@ -1231,6 +1240,16 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       expect(store.cloudConsent).toBe("ask");
       expect(pressed("Cloud consent")).toEqual(["Ask every time"]);
       expect(screen.queryByText(new RegExp(NEVER.slice(0, 30)))).toBeNull();
+    });
+
+    it("On-device only and consent Never together: the On-device only sentence alone", async () => {
+      store = { aiMode: "device-only", cloudConsent: "never" };
+      render(<App />);
+      expect(await screen.findByText(/Sidebar is set to On-device only, so it will not use the cloud\.$/)).toBeTruthy();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20)); // both settings read
+      });
+      expect(screen.queryByText(/Cloud consent is set to Never/)).toBeNull();
     });
 
     it("choosing 'Never' in Settings hides the cloud and says why", async () => {

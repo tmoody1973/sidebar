@@ -18,8 +18,10 @@ export class CloudNotApprovedError extends Error {
   }
 }
 
-// Calls one approved step may make, mirroring the panel: apps/extension/src/panel/pipeline.ts:122 (checkCandidates
-// once) and :153-159 (checkTitleFits once per lookup round, at most two rounds); panel/related.ts:44 and :78.
+// Calls one approved step may make, mirroring the panel: runPipeline (apps/extension/src/panel/pipeline.ts) asks
+// checkCandidates once, then checkTitleFits once per lookup round, at most two rounds; findRelated (panel/related.ts)
+// asks findIssues once and judgeRelatedMany once. apps/extension/test/cloudAllowance.test.ts runs the real pipeline
+// (worst case) and search through this door, so a new round without a raised allowance fails there, not for a reader.
 // A call past its allowance is refused, so a forgotten approval cannot read a second article.
 const ALLOWANCE = {
   read: { checkCandidates: 1, checkTitleFits: 2, findIssues: 0, judgeRelatedMany: 0 },
@@ -30,10 +32,11 @@ const LATER_ROWS = "Part of the same approved cloud step.";
 const ERROR_SENTENCE = " The cloud model returned an error.";
 
 // Live approvals, keyed by the object this file minted: a copy or a hand-made literal is not in here.
-// The value (the step, `describes` and the calls used so far) is kept here, out of the UI's reach. `firstRowWritten` outlives finishCloudStep, so a call
-// still in flight when the step is finished writes its row as a later row of the same group.
+// The value (the step, `describes` and the calls used so far) is kept here, out of the UI's reach.
 type Entry = { step: CloudApproval["step"]; describes: string; used: Partial<Record<keyof Reader, number>> };
 const live = new WeakMap<CloudApproval, Entry>();
+// Approvals whose first ledger row (the one carrying `describes`) is written. Kept apart from `live`, so it outlives
+// finishCloudStep: a call still in flight when the step is finished writes its row as a later row of the same group.
 const firstRowWritten = new WeakSet<CloudApproval>();
 
 /** The only way to mint an approval. `describes` is the ledger's account of the step, in the past tense: what was sent

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { approveCloudStep, finishCloudStep, type CloudApproval } from "@sidebar/ai";
+import type { Page } from "./pipeline";
 
 // The amber card of mockups/PanelRelated.dc.html ("Use the cloud for this one?"), for article text.
 // Hard rule 2(a): asked every time, says exactly what would be sent, no "always allow".
@@ -29,7 +30,7 @@ const BUTTON = "min-h-11 flex-1 rounded-lg px-3 text-[13px] font-semibold";
 const MAX_TITLE = 90;
 
 // The article being approved: its title (at most 90 characters, the last an ellipsis), else the page's host.
-function articleLabel({ title, url }: { title: string; url?: string }): string {
+function articleLabel({ title, url }: Pick<Page, "title" | "url">): string {
   const t = title.trim();
   if (t) return t.length > MAX_TITLE ? `${t.slice(0, MAX_TITLE - 1)}…` : t;
   try {
@@ -42,12 +43,12 @@ function articleLabel({ title, url }: { title: string; url?: string }): string {
 export function ArticleCloudConsent({ step, article, onSend, onStay }: {
   step: "read" | "related";
   /** The page this consent is for, read when the card opened. */
-  article?: { title: string; url?: string };
+  article: Pick<Page, "title" | "url">;
   onSend: (approval: CloudApproval) => void;
   onStay: () => void;
 }) {
   const { title, body, sent: describes } = CONSENT_COPY[step];
-  const label = article ? articleLabel(article) : "";
+  const label = articleLabel(article);
   const headingId = useId();
   // The card replaces what was on screen, so focus moves to its heading when it opens (as the settings card does).
   const heading = useRef<HTMLHeadingElement>(null);

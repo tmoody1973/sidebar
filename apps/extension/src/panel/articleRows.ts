@@ -1,4 +1,5 @@
 import { sentSummary, type LedgerRow } from "@sidebar/core";
+import type { Page } from "./pipeline";
 
 // What this panel has written to the ledger for each article, kept for the panel's lifetime, so a card, the offline
 // card and the footer all read one source for "what left the device for this article" (decisions 015, 020).
@@ -17,7 +18,7 @@ export interface ArticleEntry {
 export type ArticleRows = ReadonlyMap<ArticleKey, ArticleEntry>;
 
 /** The article a page is: its URL without the #fragment; with no URL, its title. (readActivePage always gives a URL.) */
-export function articleKey(page: { title: string; url?: string }): ArticleKey {
+export function articleKey(page: Pick<Page, "title" | "url">): ArticleKey {
   if (page.url) return page.url.split("#", 1)[0]!;
   return page.title;
 }
@@ -69,6 +70,9 @@ export function refreshArticle(all: ArticleRows, key: ArticleKey, mine: readonly
 
 /** The footer's sentence for rows in which nothing left the device (core's sentSummary; a test checks the two agree). */
 export const NOTHING_SENT = "Nothing has been sent.";
+
+/** What a card says instead when something may have left the device for its article. */
+export const LEDGER_SHOWS = "The privacy ledger shows what was sent.";
 
 /**
  * May the panel say that nothing at all left the device? Only when the rows are known and the footer's own sentence

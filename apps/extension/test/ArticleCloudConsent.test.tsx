@@ -8,12 +8,13 @@ import { ArticleCloudConsent, CONSENT_COPY } from "../src/panel/ArticleCloudCons
 
 afterEach(() => { cleanup(); approve.mockClear(); finish.mockClear(); });
 
+const STORY = { title: "House passes budget bill", url: "https://news.example.com/a" };
 const READ_SENT = "With your approval, Sidebar sent the sentences around each bill number in this article (the one before, the one that names it and the one after), plus its headline and dateline, to Google's Gemini model in the cloud.";
 const RELATED_SENT = "With your approval, Sidebar sent the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud.";
 
 describe("ArticleCloudConsent", () => {
   it("read step: exact copy, no checkbox, nothing approved on render", () => {
-    render(<ArticleCloudConsent step="read" onSend={vi.fn()} onStay={vi.fn()} />);
+    render(<ArticleCloudConsent step="read" article={STORY} onSend={vi.fn()} onStay={vi.fn()} />);
     expect(screen.getByText("Use the cloud for this article?")).toBeTruthy();
     expect(screen.getByText("The on-device model is not ready on this computer. To find the bills in this story, Sidebar would send the sentences around each bill number (the one before, the one that names it and the one after), plus the headline and dateline, to Google's Gemini model in the cloud. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
@@ -21,14 +22,14 @@ describe("ArticleCloudConsent", () => {
   });
 
   it("related step: exact copy", () => {
-    render(<ArticleCloudConsent step="related" onSend={vi.fn()} onStay={vi.fn()} />);
+    render(<ArticleCloudConsent step="related" article={STORY} onSend={vi.fn()} onStay={vi.fn()} />);
     expect(screen.getByText("Use the cloud to look for related bills?")).toBeTruthy();
     expect(screen.getByText("To find this story's topic, Sidebar would send the headline and the first 6,000 characters of this article to Google's Gemini model in the cloud. A few search words, and the ID numbers of any lawmakers it recognizes, would then go to Sidebar's server to search the official records. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
   });
 
   it("Send approves once with the step and the past-tense ledger text (not the card's conditional body), and passes the approval on", () => {
     const onSend = vi.fn();
-    render(<ArticleCloudConsent step="related" onSend={onSend} onStay={vi.fn()} />);
+    render(<ArticleCloudConsent step="related" article={STORY} onSend={onSend} onStay={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Send article text" }));
     expect(approve).toHaveBeenCalledTimes(1);
     expect(approve).toHaveBeenCalledWith("related", RELATED_SENT);
@@ -36,7 +37,7 @@ describe("ArticleCloudConsent", () => {
   });
 
   it("the read step's ledger text says what was sent, in the past tense", () => {
-    render(<ArticleCloudConsent step="read" onSend={vi.fn()} onStay={vi.fn()} />);
+    render(<ArticleCloudConsent step="read" article={STORY} onSend={vi.fn()} onStay={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Send article text" }));
     expect(approve).toHaveBeenCalledWith("read", READ_SENT);
     expect(CONSENT_COPY.read.body).toContain("Sidebar would send"); // the card itself is unchanged
@@ -75,7 +76,7 @@ describe("ArticleCloudConsent", () => {
 
   it("Stay on-device calls onStay and approves nothing", () => {
     const onStay = vi.fn();
-    render(<ArticleCloudConsent step="read" onSend={vi.fn()} onStay={onStay} />);
+    render(<ArticleCloudConsent step="read" article={STORY} onSend={vi.fn()} onStay={onStay} />);
     fireEvent.click(screen.getByRole("button", { name: "Stay on-device" }));
     expect(onStay).toHaveBeenCalledTimes(1);
     expect(approve).not.toHaveBeenCalled();
@@ -84,7 +85,7 @@ describe("ArticleCloudConsent", () => {
   it("a double click on Send approves and sends once, then Send is disabled and Stay does nothing", () => {
     const onSend = vi.fn();
     const onStay = vi.fn();
-    render(<ArticleCloudConsent step="read" onSend={onSend} onStay={onStay} />);
+    render(<ArticleCloudConsent step="read" article={STORY} onSend={onSend} onStay={onStay} />);
     const send = screen.getByRole("button", { name: "Send article text" });
     fireEvent.click(send);
     fireEvent.click(send);
@@ -101,7 +102,7 @@ describe("ArticleCloudConsent", () => {
       throw new Error("boom");
     });
     const onStay = vi.fn();
-    render(<ArticleCloudConsent step="read" onSend={onSend} onStay={onStay} />);
+    render(<ArticleCloudConsent step="read" article={STORY} onSend={onSend} onStay={onStay} />);
     const send = screen.getByRole("button", { name: "Send article text" });
     fireEvent.click(send);
     expect(error).toHaveBeenCalled();
@@ -121,7 +122,7 @@ describe("ArticleCloudConsent", () => {
       throw new Error("no crypto");
     });
     const onSend = vi.fn();
-    render(<ArticleCloudConsent step="read" onSend={onSend} onStay={vi.fn()} />);
+    render(<ArticleCloudConsent step="read" article={STORY} onSend={onSend} onStay={vi.fn()} />);
     const send = screen.getByRole("button", { name: "Send article text" });
     fireEvent.click(send);
     expect(onSend).not.toHaveBeenCalled();
@@ -140,7 +141,7 @@ describe("ArticleCloudConsent", () => {
   });
 
   it("is a labelled region", () => {
-    render(<ArticleCloudConsent step="read" onSend={vi.fn()} onStay={vi.fn()} />);
+    render(<ArticleCloudConsent step="read" article={STORY} onSend={vi.fn()} onStay={vi.fn()} />);
     expect(screen.getByRole("region", { name: "Use the cloud for this article?" })).toBeTruthy();
   });
 });

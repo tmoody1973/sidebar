@@ -5,13 +5,13 @@ import { findBillCandidates, MEMBERS_US, sentSummary, timed, type LedgerRow } fr
 import { listDocket, ModelStatusChip } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, openOnTheWeb, startFirebase } from "../firebase";
 import { ArticleCloudConsent } from "./ArticleCloudConsent";
-import { NoModelStates, type NoModelStatus } from "./NoModelStates";
+import { FootLine, isNoModel, noModelScreen, type CloudOffer } from "./NoModelStates";
 import { SECONDARY_COLOURS, StateCard } from "./StateCard";
 import { MIN_TEXT, runPipeline, type Page, type PipelineResult } from "./pipeline";
 import { findRelated, type RelatedResult } from "./related";
 import { articleTextSent, Reading, Results, resultsHavePrimary, type Via } from "./Results";
 import { activeTabUrl, readActivePage } from "./readPage";
-import { articleKey, NOTHING_SENT, sentNothing, type ArticleKey } from "./articleRows";
+import { articleKey, LEDGER_SHOWS, NOTHING_SENT, sentNothing, type ArticleKey } from "./articleRows";
 import { useArticleWork } from "./articleWork";
 import { useOnReconnect } from "./useOnReconnect";
 import { SettingsCard, useCloudSettings } from "./Settings";
@@ -31,11 +31,9 @@ type View =
 
 // The consent card on screen. key: a new card per consent, so a latched card is never reused.
 // page: the article this consent is for, read when the card opened; Send reads this page, never the active tab again.
-type Consent = { step: CloudApproval["step"]; key: number; page: Page & { url?: string } };
+type Consent = { step: CloudApproval["step"]; key: number; page: Page };
 
 const UNREADABLE = "Sidebar could not read this page. Select the text and try again.";
-
-const NO_MODEL = new Set(["no-interface", "unavailable", "downloadable", "downloading", "preparing"]);
 
 function Message({ title, body, children }: { title: string; body: string; children?: React.ReactNode }) {
   return (
@@ -59,7 +57,6 @@ export function App() {
   const { rowsOf, sentNothing: panelSentNothing, runForArticle, summarySettled } = useArticleWork();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { mode, modeNote, setMode, consent: storedConsent, consentNote, setConsent: setStoredConsent } = useCloudSettings();
-  const consentNever = storedConsent === "never";
   const settingsButton = useRef<HTMLButtonElement>(null);
   const consentKey = useRef(0);
   // The control that opened the consent card, and whether "Stay on-device" should give focus back (I4).
@@ -193,10 +190,12 @@ export function App() {
   });
 
   const modelReady = status === "available";
-  const noModel = NO_MODEL.has(status);
+  const noModel = isNoModel(status);
   // Decision 1: offered only with no model, AI mode On-device first and saved consent not "never", both read from the store
-  // (a setting not read yet, or unreadable, offers nothing).
-  const cloudOffered = noModel && mode === "device-first" && storedConsent !== null && !consentNever;
+  // (a setting not read yet, or unreadable, offers nothing). On-device only wins when both settings say no.
+  const cloudOffer: CloudOffer =
+    mode === "device-only" ? "device-only" : storedConsent === "never" ? "never" : mode === null || storedConsent === null ? "off" : "offered";
+  const cloudOffered = noModel && cloudOffer === "offered";
   const openConsent = (step: Consent["step"], page: Consent["page"]) => {
     if (!cloudOffered) return;
     const active = document.activeElement;
@@ -300,6 +299,11 @@ export function App() {
   // The article the screen is about: the open consent card's, else the view's. Its rows feed the cards and the footer.
   const shownArticle = card ? articleKey(card.page) : view.kind === "done" || view.kind === "cloud-failed" || view.kind === "failed" ? view.article : undefined;
   const shownRows = rowsOf(shownArticle);
+  // The no-model screen (no consent card, nothing else shown): its card goes at the top, its foot line above the footer.
+  const noModelShown =
+    !card && isNoModel(status) && view.kind === "idle"
+      ? noModelScreen({ status, progress, cloud: cloudOffer, waiting, nothingSent: panelSentNothing, onGetModel: () => void getModel(), onWait: wait, onUseCloud: () => void openReadConsent() })
+      : null;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-[#101828]">
@@ -325,12 +329,7 @@ export function App() {
           />
         ) : (
           <>
-            {noModel && view.kind === "idle" && (
-              <NoModelStates
-                status={status as NoModelStatus} progress={progress} mode={mode ?? "device-first"} consentNever={consentNever} waiting={waiting} cloudReady={cloudOffered} nothingSent={panelSentNothing}
-                onGetModel={() => void getModel()} onWait={wait} onUseCloud={() => void openReadConsent()}
-              />
-            )}
+            {noModelShown && <StateCard {...noModelShown.card} />}
 
             {modelReady && !busy && <TopButton label="Read this article" secondary={topIsSecondary} onPress={() => void read()} />}
             {/* After a result (no model now, so a cloud read or one that needed no model), or a page the cloud consent could not
@@ -347,7 +346,7 @@ export function App() {
               (view.offline ? (
                 <StateCard title="You are offline" body={`The cloud model needs a connection, and the on-device model is not ready on this computer. ${sentNothing(shownRows) ? NOTHING_SENT : "Nothing more has been sent."}`} primary={retryCloud("Retry")} />
               ) : (
-                <StateCard title="The cloud read did not finish" body="Sidebar could not finish reading this article with the cloud model. The privacy ledger shows what was sent." primary={retryCloud("Try again")} />
+                <StateCard title="The cloud read did not finish" body={`Sidebar could not finish reading this article with the cloud model. ${LEDGER_SHOWS}`} primary={retryCloud("Try again")} />
               ))}
 
             {view.kind === "done" && (
@@ -374,10 +373,14 @@ export function App() {
           />
         )}
 
-        <PanelFooter
-          rows={shownRows} searching={view.kind === "done" && view.related === "searching"}
-          settingsOpen={settingsOpen} onSettings={() => setSettingsOpen((open) => !open)} settingsButton={settingsButton}
-        />
+        {/* The one element that takes the free space: the foot line (mockups/States.dc.html) sits directly on the footer. */}
+        <div className="mt-auto flex flex-col gap-3.5">
+          {noModelShown?.footLine && <FootLine text={noModelShown.footLine} />}
+          <PanelFooter
+            rows={shownRows} searching={view.kind === "done" && view.related === "searching"}
+            settingsOpen={settingsOpen} onSettings={() => setSettingsOpen((open) => !open)} settingsButton={settingsButton}
+          />
+        </div>
       </main>
     </div>
   );
@@ -409,7 +412,7 @@ export function PanelFooter({ rows = null, searching = false, settingsOpen = fal
     </button>
   );
   return (
-    <footer role="contentinfo" className="mt-auto flex flex-col border-t border-[#E4E7EC] pt-3 text-xs leading-normal text-[#475467]">
+    <footer role="contentinfo" className="flex flex-col border-t border-[#E4E7EC] pt-3 text-xs leading-normal text-[#475467]">
       {rows && (
         <p>
           {searching ? null : <>{sentSummary(rows)}{" "}</>}

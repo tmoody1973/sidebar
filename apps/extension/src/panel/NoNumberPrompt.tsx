@@ -1,4 +1,5 @@
 import { Button } from "@heroui/react";
+import { LEDGER_SHOWS } from "./articleRows";
 
 // Stories with no bill number: nothing leaves the device until the reader asks (Tarik's call, 2026-11-28 —
 // the automatic search sent words like "NFL player contract" for a sports story).
@@ -14,7 +15,7 @@ export function NoNumberPrompt({ onSearch, lookedUp, nothingSent, cloudSearch = 
       <p className="text-sm leading-relaxed text-[#344054]">
         {lookedUp
           ? "Sidebar found possible bill numbers but could not match any to an official record, so none is shown."
-          : `Sidebar read this story on your device and found no bill cited by number. ${nothingSent ? "Nothing has left your device." : "The privacy ledger shows what was sent."}`}
+          : `Sidebar read this story on your device and found no bill cited by number. ${nothingSent ? "Nothing has left your device." : LEDGER_SHOWS}`}
       </p>
       <p className="text-sm leading-relaxed text-[#344054]">
         {cloudSearch

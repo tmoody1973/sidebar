@@ -4,6 +4,7 @@ import type { LedgerRow } from "@sidebar/core";
 import { saveBill } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger } from "../firebase";
 import { BillCard, LookupErrorCard } from "./BillCard";
+import { LEDGER_SHOWS } from "./articleRows";
 import { NoNumberPrompt } from "./NoNumberPrompt";
 import { StateCard } from "./StateCard";
 import type { PipelineResult } from "./pipeline";
@@ -98,7 +99,7 @@ export function Results({ result, related, saved, searchVia = "device", articleS
     return (
       <StateCard
         title="Could not search the official records"
-        body={`This story does not cite a bill number, and the search for related bills did not finish. ${articleSent || searchVia === "cloud" ? "The privacy ledger shows what was sent." : "Your article was not sent anywhere."}`}
+        body={`This story does not cite a bill number, and the search for related bills did not finish. ${articleSent || searchVia === "cloud" ? LEDGER_SHOWS : "Your article was not sent anywhere."}`}
         primary={{ label: "Retry", onPress: onLookForRelated }}
       />
     );

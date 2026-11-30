@@ -1,13 +1,25 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NoModelStates, REQUIREMENTS_URL } from "../src/panel/NoModelStates";
+import { FootLine, noModelScreen, REQUIREMENTS_URL } from "../src/panel/NoModelStates";
+import { StateCard } from "../src/panel/StateCard";
+
+// The screen as the panel draws it: the card, then the foot line (App.tsx pins the line above its footer).
+function NoModelStates(p: Parameters<typeof noModelScreen>[0]) {
+  const { card, footLine } = noModelScreen(p);
+  return (
+    <>
+      <StateCard {...card} />
+      {footLine && <FootLine text={footLine} />}
+    </>
+  );
+}
 
 afterEach(cleanup);
 
 const FOOT_CLOUD = "Using the cloud would send this article's text. Nothing is sent unless you choose it.";
 const FOOT_UNSUPPORTED = "On-device needs Chrome 139 or later on a desktop or laptop.";
-const props = { progress: 0, mode: "device-first" as const, consentNever: false, waiting: false, cloudReady: true, nothingSent: true, onGetModel: vi.fn(), onWait: vi.fn(), onUseCloud: vi.fn() };
+const props = { progress: 0, cloud: "offered" as const, waiting: false, nothingSent: true, onGetModel: vi.fn(), onWait: vi.fn(), onUseCloud: vi.fn() };
 const buttons = () => screen.queryAllByRole("button").map((b) => b.textContent);
 
 describe("NoModelStates: one row per state", () => {
@@ -77,9 +89,9 @@ describe("NoModelStates: one row per state", () => {
 
 describe("NoModelStates: no cloud button", () => {
   it.each([
-    ["device-only mode", { mode: "device-only" as const }],
-    ["consentNever", { consentNever: true }],
-    ["cloudReady false (default)", { cloudReady: false }],
+    ["device-only mode", { cloud: "device-only" as const }],
+    ["consentNever", { cloud: "never" as const }],
+    ["settings not read", { cloud: "off" as const }],
   ])("%s hides both cloud buttons and says nothing has been sent", (_n, over) => {
     for (const status of ["downloading", "preparing", "downloadable", "unavailable", "no-interface"] as const) {
       render(<NoModelStates {...props} {...over} status={status} />);
@@ -91,9 +103,9 @@ describe("NoModelStates: no cloud button", () => {
 
   // This panel sent something earlier (a bill number, search words, article text with an approval), or cannot tell.
   it.each([
-    ["device-only mode", { mode: "device-only" as const }],
-    ["consentNever", { consentNever: true }],
-    ["cloudReady false", { cloudReady: false }],
+    ["device-only mode", { cloud: "device-only" as const }],
+    ["consentNever", { cloud: "never" as const }],
+    ["settings not read", { cloud: "off" as const }],
   ])("%s, after the panel sent something: the card makes no claim", (_n, over) => {
     for (const status of ["downloading", "preparing", "downloadable", "unavailable", "no-interface"] as const) {
       render(<NoModelStates {...props} {...over} nothingSent={false} status={status} />);
@@ -109,7 +121,7 @@ describe("NoModelStates: no cloud button", () => {
   });
 
   it("unavailable keeps Learn what is needed as the only action, in the primary position", () => {
-    render(<NoModelStates {...props} mode="device-only" status="unavailable" />);
+    render(<NoModelStates {...props} cloud="device-only" status="unavailable" />);
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     const link = screen.getByRole("link", { name: "Learn what is needed" });
     expect(link.className).toContain("button--primary");
@@ -118,13 +130,13 @@ describe("NoModelStates: no cloud button", () => {
   });
 
   it("the consentNever body does not claim the mode is on-device only", () => {
-    render(<NoModelStates {...props} consentNever status="no-interface" />);
+    render(<NoModelStates {...props} cloud="never" status="no-interface" />);
     expect(screen.queryByText(/set to On-device only/)).toBeNull();
     expect(screen.getByRole("link", { name: "Learn what is needed" })).toBeTruthy();
   });
 
-  it("cloudReady false keeps the downloading card's own actions", () => {
-    render(<NoModelStates {...props} cloudReady={false} status="downloading" progress={0.5} />);
+  it("with the cloud off, the downloading card keeps its own actions", () => {
+    render(<NoModelStates {...props} cloud="off" status="downloading" progress={0.5} />);
     expect(buttons()).toEqual(["Wait for download"]);
     expect(screen.getByText("This happens once and takes a few minutes.")).toBeTruthy();
   });
@@ -166,10 +178,9 @@ describe("NoModelStates: exact bodies with no cloud button", () => {
   // I2: a remembered "never" says why the cloud is gone and where to change it.
   const NEVER = " Cloud consent is set to Never, so Sidebar will not use the cloud. You can change this in Settings.";
   it.each([
-    ["cloudReady false", { cloudReady: false }, ""],
-    ["consentNever", { consentNever: true }, NEVER],
-    ["device-only", { mode: "device-only" as const }, ONLY],
-    ["device-only and consentNever: the device-only sentence", { mode: "device-only" as const, consentNever: true }, ONLY],
+    ["settings not read", { cloud: "off" as const }, ""],
+    ["consentNever", { cloud: "never" as const }, NEVER],
+    ["device-only", { cloud: "device-only" as const }, ONLY],
   ])("%s", (_n, over, tail) => {
     render(<NoModelStates {...props} {...over} status="unavailable" />);
     expect(screen.getByText(UNAVAILABLE + tail)).toBeTruthy();

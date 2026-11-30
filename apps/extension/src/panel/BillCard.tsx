@@ -4,6 +4,7 @@ import { cloudReason, getModelStatus, OnDeviceUnavailableError, summarizeOfficia
 import { contextParagraph, longDate, officialSite, referralCommittee, stageBar, stageLabel, whereLabel, type SummaryLanguage } from "@sidebar/core";
 import { Badge, chromeStorageAiMode, chromeStorageConsent, decideSummary, useOptimisticSave } from "@sidebar/ui";
 import type { CardResult } from "./pipeline";
+import { LEDGER_SHOWS } from "./articleRows";
 import { StateCard } from "./StateCard";
 
 
@@ -139,7 +140,7 @@ export function LookupErrorCard({ billId, label, articleSent = false, onRetry }:
   return (
     <StateCard
       title="Could not reach the official record"
-      body={`Sidebar found ${label} in this story, but ${site?.source ?? "the official record"} did not respond. ${articleSent ? "The privacy ledger shows what was sent." : "Your article was not sent anywhere."}`}
+      body={`Sidebar found ${label} in this story, but ${site?.source ?? "the official record"} did not respond. ${articleSent ? LEDGER_SHOWS : "Your article was not sent anywhere."}`}
       primary={{ label: "Retry", onPress: onRetry }}
       secondary={site ? { label: `Open ${site.siteName}`, href: site.url } : undefined}
     />

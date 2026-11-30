@@ -25,6 +25,8 @@ import {
 export interface Page {
   title: string;
   text: string;
+  /** The tab's URL: the article's key in the panel (articleRows.ts). Nothing sends it. */
+  url?: string;
   published?: string;
   dateline?: string;
   lang?: string;

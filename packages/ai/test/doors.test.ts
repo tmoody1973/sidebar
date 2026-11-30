@@ -166,6 +166,16 @@ describe("private door", () => {
     const source = readFileSync(join(import.meta.dirname, "../src/private.ts"), "utf8");
     expect(source).not.toMatch(/ONLY_IN_CLOUD|PREFER_|inCloudParams/);
   });
+
+  it("the private door and the consented door never import each other", () => {
+    const src = (f: string) => readFileSync(join(import.meta.dirname, "../src", f), "utf8");
+    const imports = (from: string) => new RegExp(`(?:from|import)\\s*\\(?\\s*["']\\./${from}(?:\\.ts)?["']`);
+    expect(src("private.ts")).not.toMatch(imports("consented"));
+    expect(src("consented.ts")).not.toMatch(imports("private"));
+    // The pattern does catch an import when there is one.
+    expect('import { x } from "./consented";').toMatch(imports("consented"));
+    expect('const m = await import("./private");').toMatch(imports("private"));
+  });
 });
 
 describe("public door", () => {
