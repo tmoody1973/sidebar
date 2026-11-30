@@ -80,6 +80,7 @@ Sidebar drops any search phrase that has a word of the surname of a lawmaker its
 - **A guard before every on-device call.** In `@firebase/ai` 3.1.0, `callCloudOrDevice()` sends a request to the cloud when Chrome's `LanguageModel` object is missing, even in `ONLY_ON_DEVICE` mode. So `packages/ai/src/guard.ts` checks that `LanguageModel` exists and reports `available` before every call, and refuses otherwise. Nothing is sent.
 - **Code finds bill numbers, the model judges context.** A regular expression scans the whole article for bill-number patterns; Gemini Nano reads only the sentences around each match. This keeps long articles fast and keeps the model from inventing numbers.
 - **The database accepts only bill IDs.** `firestore.rules` lets a user save exactly four fields per bill (`billId`, `savedAt`, `lastSeenActionDate`, `lastSeenActionText`). A write with anything else, such as an article title, is refused. 18 emulator tests in `rules-test/` (counted from `rules-test/rules.test.ts`) prove it.
+- **Sharing copies text and sends nothing.** On a bill page, Share offers "Copy link to this page", "Copy context paragraph" and a citation in APA, MLA or Chicago style. The link holds only the bill number (the website address `/bill/{id}`, with no query, fragment, article address or setting). Copying makes no request, so it adds no ledger row, and nothing is posted anywhere.
 - **The privacy ledger** is stored only on the device. It lists every request Sidebar's code makes. It does not list Firebase's own background traffic, such as keeping you signed in.
 - **API keys** for Congress.gov (the same key serves GovInfo) and Open States live in Cloud Secret Manager and are used only by the `lookupBill` and `searchRelated` Cloud Functions. They are not in this repository or the extension.
 
@@ -106,6 +107,8 @@ You need **Google Chrome 139 or later on a desktop or laptop**. Other Chromium b
 The website at https://sidebar-law.web.app shows the same docket after **Open on the web**. Inside the extension, summaries are always written on the device; on the website they appear only where Chrome makes the on-device model available.
 
 **Build from source instead** (for reviewing the code; Node 22+ and pnpm 10): run `pnpm install` and `pnpm -F extension build`, then choose `apps/extension/dist` in step 2. `pnpm package:extension` builds the same zip judges download into `release/` (it refuses to pack source maps, env files, an App Check debug token or any key other than the public Firebase web config).
+
+A bill page has four tabs. **Overview** (stage dates, the plain-language summary) and **History** (every official action, newest first) are built. **Second opinion** and **Lobbying** open, and say plainly that they are not built yet; the Overview's "Ask about this bill" and "Take action" cards say the same.
 
 ### Running locally (developers)
 
