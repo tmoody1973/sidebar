@@ -20,8 +20,9 @@ export class CloudNotApprovedError extends Error {
 
 // Calls one approved step may make, mirroring the panel: runPipeline (apps/extension/src/panel/pipeline.ts) asks
 // checkCandidates once, then checkTitleFits once per lookup round, at most two rounds; findRelated (panel/related.ts)
-// asks findIssues once and judgeRelatedMany up to twice (a related search judges up to two lists of bills). apps/extension/test/cloudAllowance.test.ts runs the real pipeline
-// (worst case) and search through this door, so a new round without a raised allowance fails there, not for a reader.
+// asks findIssues once and judgeRelatedMany up to twice (a related search judges up to two lists of bills).
+// apps/extension/test/cloudAllowance.test.ts runs the real pipeline (worst case) and search through this door,
+// so a new round without a raised allowance fails there, not for a reader.
 // A call past its allowance is refused, so a forgotten approval cannot read a second article.
 const ALLOWANCE = {
   read: { checkCandidates: 1, checkTitleFits: 2, findIssues: 0, judgeRelatedMany: 0 },
