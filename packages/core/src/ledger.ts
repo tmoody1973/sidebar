@@ -101,6 +101,17 @@ export function createLedger(store: LedgerStore) {
       queue = next.catch(() => undefined);
       return next;
     },
+    // Drops rows older than `before` (epoch ms), in the same queue as append. Returns how many were dropped.
+    prune(before: number): Promise<number> {
+      const next = queue.then(async () => {
+        const rows = await store.read();
+        const kept = rows.filter((r) => r.at >= before);
+        if (kept.length !== rows.length) await store.write(kept);
+        return rows.length - kept.length;
+      });
+      queue = next.catch(() => undefined);
+      return next;
+    },
     list: (): Promise<LedgerRow[]> => store.read(),
     // Stored rows this instance appended (same order as list()); rows dropped by MAX_ROWS are absent.
     async mine(): Promise<LedgerRow[]> {
@@ -111,6 +122,11 @@ export function createLedger(store: LedgerStore) {
     },
     clear: (): Promise<void> => store.write([]),
   };
+}
+
+/** Start of the local day `days` back, in epoch ms: rows before it are older than the reader's retention. "forever" never prunes. */
+export function retentionCutoff(days: 7 | 30 | "forever", now: Date): number | null {
+  return days === "forever" ? null : new Date(now.getFullYear(), now.getMonth(), now.getDate() - days).getTime();
 }
 
 export type Ledger = ReturnType<typeof createLedger>;

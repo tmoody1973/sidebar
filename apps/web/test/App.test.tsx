@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLedger, memoryStore } from "@sidebar/core";
+import { memorySettings, type SettingsStore } from "@sidebar/ui";
 import { App } from "../src/App";
 import type { Services } from "../src/services";
 
@@ -24,6 +25,10 @@ function fake(over: Partial<Services> = {}): Services {
     modelStatus: async () => "available",
     summarize: (async () => Promise.reject(new Error("unused"))) as unknown as Services["summarize"],
     cloud: {} as Services["cloud"],
+    settings: memorySettings(),
+    prepareModel: (async () => undefined) as Services["prepareModel"],
+    exportData: async () => "{}",
+    deleteEverything: async () => ({ kind: "done" }),
     ...over,
   };
 }
@@ -59,12 +64,39 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "Topic watches", level: 1 })).toBeTruthy();
     expect(current()).toEqual(["Topic watches"]);
     first.unmount();
-    const second = render(<App services={fake()} pathname="/settings" />);
-    expect(await screen.findByRole("heading", { name: "Settings", level: 1 })).toBeTruthy();
-    second.unmount();
     render(<App services={fake()} pathname="/nope" />);
     expect(await screen.findByRole("heading", { name: "Page not found" })).toBeTruthy();
     expect(current()).toEqual([]);
+  });
+  it("shows the settings page with Settings current and the website scope line", async () => {
+    render(<App services={fake()} pathname="/settings" />);
+    expect(await screen.findByRole("heading", { name: "Settings", level: 1 })).toBeTruthy();
+    expect(screen.getByText(/These settings apply to this website on this computer/)).toBeTruthy();
+    expect(current()).toEqual(["Settings"]);
+  });
+  it("shows the setup page with no navigation", async () => {
+    render(<App services={fake()} pathname="/setup" />);
+    expect(await screen.findByRole("heading", { level: 1, name: "The law behind the news, read privately." })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+  });
+  it("prunes the ledger once at start with the stored retention", async () => {
+    const ledger = createLedger(memoryStore());
+    const prune = vi.spyOn(ledger, "prune");
+    render(<App services={fake({ ledger, settings: memorySettings({ ledgerDays: 7 }) })} pathname="/ledger" />);
+    await vi.waitFor(() => expect(prune).toHaveBeenCalledTimes(1));
+    expect(prune.mock.calls[0]![0]).toBeGreaterThan(Date.now() - 8 * 86_400_000);
+  });
+  it("never prunes when the retention is Until cleared or cannot be read", async () => {
+    const ledger = createLedger(memoryStore());
+    const prune = vi.spyOn(ledger, "prune");
+    const first = render(<App services={fake({ ledger, settings: memorySettings({ ledgerDays: "forever" }) })} pathname="/ledger" />);
+    await screen.findByRole("heading", { name: "Privacy ledger" });
+    first.unmount();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const broken = { ...memorySettings(), get: () => Promise.reject(new Error("blocked")) } as SettingsStore;
+    render(<App services={fake({ ledger, settings: broken })} pathname="/ledger" />);
+    await screen.findByRole("heading", { name: "Privacy ledger" });
+    expect(prune).not.toHaveBeenCalled();
   });
   it("marks Docket current on a bill page", async () => {
     render(<App services={fake()} pathname="/bill/us-119-hr-1" />);

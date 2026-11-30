@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@heroui/react";
-import { AppShell, BillPage, DeviceNote, DocketPage, LandingPage, LedgerPage, NotFoundPage, PlannedPage, type NavKey } from "@sidebar/ui";
+import { AppShell, applyLedgerRetention, BillPage, DeviceNote, DocketPage, LandingPage, LedgerPage, NotFoundPage, OnboardingPage, PlannedPage, SettingsPage, type ModelSetupDeps, type NavKey } from "@sidebar/ui";
 import { matchRoute, WEB_NAV, type AppRoute } from "./routes";
 import type { Services, WebUser } from "./services";
 
@@ -8,6 +8,9 @@ const SIGN_IN_FAILED = "Could not sign in. Check your connection and reload.";
 const LEDGER_NOTE = "This list covers this website only. The Sidebar extension keeps its own privacy ledger; open it from the panel with View privacy ledger.";
 const REPO_HREF = "https://github.com/tmoody1973/sidebar";
 const billHref = (id: string) => `/bill/${id}`;
+const DELETED_MESSAGE = "Everything was deleted.";
+// The Chrome Web Store listing, once there is one (decision D7a). Until then Onboarding points to the README's judge setup.
+const EXTENSION_INSTALL_URL: string | null = null;
 
 function Account({ user, onGoogle }: { user: WebUser | null; onGoogle: () => void }) {
   if (user?.hasGoogle) return <p className="text-xs text-[#475467]">Signed in as {user.email ?? "your Google account"}</p>;
@@ -21,14 +24,19 @@ function Account({ user, onGoogle }: { user: WebUser | null; onGoogle: () => voi
 // The front door is the landing page: no app shell, and no sign-in until a signed-in page is opened.
 export function App({ services, pathname }: { services: Services; pathname: string }) {
   const route = matchRoute(pathname);
-  if (route.name === "landing") return <LandingPage appHref="/docket" installHref="#try" repoHref={REPO_HREF} ledgerHref="/ledger" />;
-  return <Signed services={services} route={route} />;
+  useEffect(() => void applyLedgerRetention(services.settings, services.ledger), [services]);
+  const model = useMemo(() => ({ getStatus: services.modelStatus, prepare: services.prepareModel }), [services]);
+  if (route.name === "landing") return <LandingPage appHref="/docket" installHref="/setup" repoHref={REPO_HREF} ledgerHref="/ledger" />;
+  if (route.name === "setup") return <OnboardingPage settings={services.settings} scope="website" model={model} docketHref="/docket" installUrl={EXTENSION_INSTALL_URL} />;
+  return <Signed services={services} route={route} model={model} />;
 }
 
-function Signed({ services, route }: { services: Services; route: AppRoute }) {
+
+function Signed({ services, route, model }: { services: Services; route: AppRoute; model: ModelSetupDeps }) {
   const [user, setUser] = useState<WebUser | null>(null);
   const [ready, setReady] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  // "Delete everything" ends on /docket?deleted=1, which says so once.
+  const [message, setMessage] = useState<string | null>(() => (new URLSearchParams(location.search).has("deleted") ? DELETED_MESSAGE : null));
   // Bumped after a Google sign-in finishes copying, so the docket list reloads for the new account.
   const [docketVersion, setDocketVersion] = useState(0);
 
@@ -67,7 +75,22 @@ function Signed({ services, route }: { services: Services; route: AppRoute }) {
         <BillPage billId={route.billId} lookupBill={services.lookupBill} summarize={services.summarize} cloud={services.cloud} onLoaded={onLoaded} docketHref="/docket" shareOrigin={location.origin} />
       ) : route.name === "ledger" ? (
         <LedgerPage ledger={services.ledger} note={LEDGER_NOTE} />
-      ) : route.name === "watches" || route.name === "settings" ? (
+      ) : route.name === "settings" ? (
+        <SettingsPage
+          settings={services.settings}
+          scope="website"
+          model={model}
+          ledger={services.ledger}
+          account={{
+            user,
+            signInWithGoogle: () => void google(),
+            openOnTheWeb: null,
+            exportData: services.exportData,
+            deleteEverything: services.deleteEverything,
+            onDeleted: () => location.assign("/docket?deleted=1"),
+          }}
+        />
+      ) : route.name === "watches" ? (
         <PlannedPage page={route.name} docketHref="/docket" />
       ) : route.name === "not-found" ? (
         <NotFoundPage docketHref="/docket" />

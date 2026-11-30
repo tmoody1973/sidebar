@@ -1,3 +1,5 @@
+import { chromeStorageSettings, localStorageSettings, type SettingsStore } from "./settings/store";
+
 // The reader's AI mode. "device-only" turns off every cloud feature (rules 2 and 3). Stored on this device only.
 export type AiMode = "device-first" | "device-only";
 
@@ -6,20 +8,8 @@ export interface AiModeStore {
   set(m: AiMode): Promise<void>;
 }
 
-const KEY = "aiMode";
-// Fail closed: nothing stored is the default; any other unknown value reads as device-only.
-const valid = (v: unknown): AiMode => (v == null || v === "device-first" ? "device-first" : "device-only");
+// Fail closed (parseSetting): nothing stored is the default; any other unknown value reads as device-only.
+const over = (s: SettingsStore): AiModeStore => ({ get: () => s.get("aiMode"), set: (m) => s.set("aiMode", m) });
 
-export function localStorageAiMode(): AiModeStore {
-  return {
-    get: async () => valid(globalThis.localStorage.getItem(KEY)),
-    set: async (m) => globalThis.localStorage.setItem(KEY, m),
-  };
-}
-
-export function chromeStorageAiMode(): AiModeStore {
-  return {
-    get: async () => valid((await chrome.storage.local.get(KEY))[KEY]),
-    set: async (m) => chrome.storage.local.set({ [KEY]: m }),
-  };
-}
+export const localStorageAiMode = (): AiModeStore => over(localStorageSettings());
+export const chromeStorageAiMode = (): AiModeStore => over(chromeStorageSettings());

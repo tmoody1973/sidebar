@@ -1,18 +1,22 @@
 // The website's only door to Firebase. Pages get this object, so end-to-end tests can swap in fakes (see e2e/fakeServices.ts).
 import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, signInWithCredential } from "firebase/auth";
-import { cloudReason, getModelStatus, summarizeOfficial, summarizeOfficialHybrid, type ModelStatus } from "@sidebar/ai";
+import { cloudReason, getModelStatus, prepareModel, summarizeOfficial, summarizeOfficialHybrid, type ModelStatus } from "@sidebar/ai";
 import type { BillRecord, Ledger } from "@sidebar/core";
 import {
   copyEntry,
   listDocket,
   localStorageAiMode,
   localStorageConsent,
+  localStorageSettings,
   markSeen,
   removeBill,
   saveBill,
   type CloudOption,
+  type DeleteResult,
   type DocketEntry,
+  type SettingsStore,
 } from "@sidebar/ui";
+import { deleteMyData, exportMyData } from "./account";
 import { consumePass, hasGoogle, linkGoogleMessage, moveIntoGoogleAccount } from "./auth";
 import { auth, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
 
@@ -34,6 +38,11 @@ export interface Services {
   modelStatus(): Promise<ModelStatus>;
   summarize: typeof summarizeOfficial;
   cloud: CloudOption;
+  // Device settings of this website (localStorage), model setup, and the account card's two actions (account.ts).
+  settings: SettingsStore;
+  prepareModel: typeof prepareModel;
+  exportData(): Promise<string>;
+  deleteEverything(): Promise<DeleteResult>;
 }
 
 // Hybrid step: on browsers without Gemini Nano (or summaries too long for it), the public official summary
@@ -95,4 +104,8 @@ export const services: Services = {
   modelStatus: getModelStatus,
   summarize: summarizeOfficial,
   cloud,
+  settings: localStorageSettings(),
+  prepareModel,
+  exportData: exportMyData,
+  deleteEverything: deleteMyData,
 };
