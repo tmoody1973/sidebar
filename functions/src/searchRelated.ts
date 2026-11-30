@@ -12,17 +12,23 @@ export interface RelatedDeps {
   now: () => Date;
   allowFetch: (uid: string) => boolean;
   /** Each member's current-Congress sponsored bills, shared by all readers (public data). Key: `${memberId}-${congress}`. */
-  memberCache: { get(key: string): Promise<{ bills: RelatedBill[]; fetchedAt: number } | null>; set(key: string, value: { bills: RelatedBill[]; fetchedAt: number }): Promise<void> };
+  memberCache: BillCache;
+  /** Each phrase's search results, shared by all readers (public data). Key: `${jurisdiction}-${session or congress}-${phrase.toLowerCase()}`. */
+  searchCache: BillCache;
 }
+interface BillCache { get(key: string): Promise<{ bills: RelatedBill[]; fetchedAt: number } | null>; set(key: string, value: { bills: RelatedBill[]; fetchedAt: number }): Promise<void> }
 export interface RelatedBill {
   billId: string;
   title: string;
   /** Set when the bill came from the sponsored list of a member the story names; code cites it as the reason. */
   sponsorId: string | null;
+  /** The request's keywords, in request order, whose search returned this bill. Empty for a bill that came only from a member's list. */
+  matched: string[];
 }
 
 const MAX_RESULTS = 20;
 const PER_MEMBER = 10;
+const PER_PHRASE = 10;
 const KEYWORD = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,39}$/u; // no quotes, colons or parentheses: nothing that changes a search query
 const MEMBER_ID = /^[A-Z]\d{6}$/;
 // Congress.gov member lists sometimes hang (2026-11-29: a 10 s timeout, then the retry, made the first search 32.7 s).
@@ -42,15 +48,17 @@ function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; 
   return { jurisdiction: d.jurisdiction as "us" | "wi", keywords: keywords as string[], memberIds: memberIds as string[] };
 }
 
-async function memberBills(d: RelatedDeps, memberId: string, congress: number): Promise<RelatedBill[]> {
-  const key = `${memberId}-${congress}`;
-  // A cache that fails must never block the search: fall back to Congress.gov.
-  const cached = await d.memberCache.get(key).catch(() => null);
-  if (cached && d.now().getTime() - cached.fetchedAt < MEMBER_CACHE_MS) return cached.bills;
-  const bills = await fetchMemberBills(d, memberId, congress);
-  await d.memberCache.set(key, { bills, fetchedAt: d.now().getTime() }).catch((error: unknown) => warn("Member cache write failed", { key, error: String(error) }));
+async function cached(cache: BillCache, d: RelatedDeps, key: string, fetch: () => Promise<RelatedBill[]>): Promise<RelatedBill[]> {
+  // A cache that fails must never block the search: fall back to the official source.
+  const hit = await cache.get(key).catch(() => null);
+  if (hit && d.now().getTime() - hit.fetchedAt < MEMBER_CACHE_MS) return hit.bills;
+  const bills = await fetch();
+  await cache.set(key, { bills, fetchedAt: d.now().getTime() }).catch((error: unknown) => warn("Cache write failed", { key, error: String(error) }));
   return bills;
 }
+
+const memberBills = (d: RelatedDeps, memberId: string, congress: number) =>
+  cached(d.memberCache, d, `${memberId}-${congress}`, () => fetchMemberBills(d, memberId, congress));
 
 async function fetchMemberBills(d: RelatedDeps, memberId: string, congress: number): Promise<RelatedBill[]> {
   const url = `https://api.congress.gov/v3/member/${memberId}/sponsored-legislation?format=json&limit=250&api_key=${encodeURIComponent(d.keys.congress)}`;
@@ -60,31 +68,47 @@ async function fetchMemberBills(d: RelatedDeps, memberId: string, congress: numb
     .filter((i) => i.congress === congress && i.type && i.number && i.title)
     .sort((a, b) => (b.latestAction?.actionDate ?? "").localeCompare(a.latestAction?.actionDate ?? ""))
     .slice(0, PER_MEMBER)
-    .map((i) => ({ billId: `us-${congress}-${i.type!.toLowerCase()}-${i.number}`, title: i.title!, sponsorId: memberId }));
+    .map((i) => ({ billId: `us-${congress}-${i.type!.toLowerCase()}-${i.number}`, title: i.title!, sponsorId: memberId, matched: [] }));
 }
 
-async function govinfo(d: RelatedDeps, keywords: string[], congress: number, join: "AND" | "OR"): Promise<RelatedBill[]> {
-  const query = `collection:BILLS AND congress:${congress} AND (${keywords.map((k) => `"${k}"`).join(` ${join} `)})`;
-  const body = JSON.stringify({ query, pageSize: 25, offsetMark: "*", sorts: [{ field: "score", sortOrder: "DESC" }] });
+async function govinfo(d: RelatedDeps, phrase: string, congress: number): Promise<RelatedBill[]> {
+  const query = `collection:BILLS AND congress:${congress} AND ("${phrase}")`;
+  const body = JSON.stringify({ query, pageSize: PER_PHRASE, offsetMark: "*", sorts: [{ field: "score", sortOrder: "DESC" }] });
   const url = `https://api.govinfo.gov/search?api_key=${encodeURIComponent(d.keys.congress)}`;
   const res = (await getJson(d.fetchJson, url, { method: "POST", headers: { "Content-Type": "application/json" }, body }, FIRST_ATTEMPT)) as { results?: { packageId?: string; title?: string }[] } | null;
   return (res?.results ?? []).flatMap((r) => {
     const billId = r.packageId ? billIdFromGovinfo(r.packageId) : null;
-    return billId && r.title ? [{ billId, title: r.title, sponsorId: null }] : [];
+    return billId && r.title ? [{ billId, title: r.title, sponsorId: null, matched: [phrase] }] : [];
   });
 }
 
-async function openStates(d: RelatedDeps, keywords: string[], session: number): Promise<RelatedBill[]> {
+async function openStates(d: RelatedDeps, phrase: string, session: number): Promise<RelatedBill[]> {
   const url = new URL("https://v3.openstates.org/bills");
   url.searchParams.set("jurisdiction", "wi");
   url.searchParams.set("session", String(session));
-  url.searchParams.set("q", keywords.join(" "));
-  url.searchParams.set("per_page", "20");
+  url.searchParams.set("q", phrase);
+  url.searchParams.set("per_page", String(PER_PHRASE));
   const res = (await getJson(d.fetchJson, url.toString(), { headers: { "X-API-KEY": d.keys.openStates } }, FIRST_ATTEMPT)) as { results?: { identifier?: string; title?: string }[] } | null;
   return (res?.results ?? []).flatMap((r) => {
     const m = /^(AB|SB|AJR|SJR)\s?(\d+)$/.exec(r.identifier ?? "");
-    return m && r.title ? [{ billId: `wi-${session}-${m[1]!.toLowerCase()}-${m[2]}`, title: r.title, sponsorId: null }] : [];
+    return m && r.title ? [{ billId: `wi-${session}-${m[1]!.toLowerCase()}-${m[2]}`, title: r.title, sponsorId: null, matched: [phrase] }] : [];
   });
+}
+
+/** Result 1 of each list, then result 2 of each, and so on. */
+function interleave(lists: RelatedBill[][]): RelatedBill[] {
+  const longest = Math.max(0, ...lists.map((l) => l.length));
+  return Array.from({ length: longest }, (_, i) => lists.flatMap((l) => (l[i] ? [l[i]!] : []))).flat();
+}
+
+/** One entry per bill: matched phrases unioned in request order, a non-null sponsorId kept. */
+function merge(bills: RelatedBill[], keywords: string[]): RelatedBill[] {
+  const byId = new Map<string, RelatedBill>();
+  for (const b of bills) {
+    const prev = byId.get(b.billId);
+    byId.set(b.billId, prev ? { ...prev, sponsorId: prev.sponsorId ?? b.sponsorId, matched: [...prev.matched, ...b.matched] } : b);
+  }
+  return [...byId.values()].map((b) => ({ ...b, matched: keywords.filter((k) => b.matched.includes(k)) }));
 }
 
 export async function searchRelatedHandler(data: unknown, uid: string | undefined, d: RelatedDeps): Promise<RelatedBill[]> {
@@ -93,23 +117,17 @@ export async function searchRelatedHandler(data: unknown, uid: string | undefine
   if (!d.allowFetch(uid)) throw new HttpsError("resource-exhausted", "Too many searches for now. Try again later.");
 
   const congress = congressForDate(d.now());
-  const sources: Promise<RelatedBill[]>[] =
-    jurisdiction === "us"
-      ? [
-          ...memberIds.map((id) => memberBills(d, id, congress)),
-          // All phrases first; if that finds little, add any-phrase results after it (AND alone found 2 loose hits for E1).
-          govinfo(d, keywords, congress, "AND").then(async (r) =>
-            r.length >= 5 || keywords.length === 1 ? r : [...r, ...(await govinfo(d, keywords, congress, "OR").catch(() => []))],
-          ),
-        ]
-      : [openStates(d, keywords, wiSessionForDate(d.now()))];
+  const period = jurisdiction === "us" ? congress : wiSessionForDate(d.now());
+  const phraseSearch = (phrase: string) =>
+    cached(d.searchCache, d, `${jurisdiction}-${period}-${phrase.toLowerCase()}`, () => (jurisdiction === "us" ? govinfo(d, phrase, congress) : openStates(d, phrase, period))).then(
+      (bills) => bills.map((b) => ({ ...b, matched: [phrase] })), // a stored result is shared by every reader of the phrase, whatever its case
+    );
+  const members = jurisdiction === "us" ? memberIds.map((id) => memberBills(d, id, congress)) : [];
   // One failing source (a bad member ID, a slow API) must not hide the others.
-  const settled = await Promise.allSettled(sources);
-  if (settled.every((s) => s.status === "rejected")) throw new HttpsError("unavailable", "The official records could not be reached.");
+  const [memberSettled, phraseSettled] = await Promise.all([Promise.allSettled(members), Promise.allSettled(keywords.map(phraseSearch))]);
+  if ([...memberSettled, ...phraseSettled].every((s) => s.status === "rejected")) throw new HttpsError("unavailable", "The official records could not be reached.");
 
-  const seen = new Set<string>();
-  return settled
-    .flatMap((s) => (s.status === "fulfilled" ? s.value : []))
-    .filter((b) => (seen.has(b.billId) ? false : (seen.add(b.billId), true)))
-    .slice(0, MAX_RESULTS);
+  const fulfilled = (list: PromiseSettledResult<RelatedBill[]>[]) => list.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
+  // Interleave only the phrases that answered; each keeps its own request-order rank through `matched`.
+  return merge([...fulfilled(memberSettled).flat(), ...interleave(fulfilled(phraseSettled))], keywords).slice(0, MAX_RESULTS);
 }
