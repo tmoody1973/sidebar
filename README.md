@@ -4,7 +4,7 @@
 
 Sidebar is a Chrome extension and a web app that show the legislation behind a news story. Open a story that cites a bill, click Sidebar, and a side panel shows each bill's official title, where it stands, its sponsor, its last action and a link to the official record. Save bills to a docket that tells you when they move.
 
-The article never leaves your computer. Gemini Nano reads it on the device through Firebase AI Logic; plain code looks up the official record; a privacy ledger lists every request Sidebar makes and exactly what it sent.
+The article stays on your computer unless you approve a cloud read for it. Gemini Nano reads it on the device through Firebase AI Logic; plain code looks up the official record; a privacy ledger lists every request Sidebar makes and exactly what it sent.
 
 - Hosted web app: https://sidebar-law.web.app
 - Built for the Firebase #BuildHybridAI 2026 hackathon
@@ -79,7 +79,7 @@ Sidebar drops any search phrase that has a word of the surname of a lawmaker its
 - **An off switch.** Settings in the panel has an "AI mode" control. "On-device only" turns off every cloud feature in the extension: cloud reading and cloud summaries. The website is a separate site with its own storage; it has no such control yet and never reads articles.
 - **A guard before every on-device call.** In `@firebase/ai` 3.1.0, `callCloudOrDevice()` sends a request to the cloud when Chrome's `LanguageModel` object is missing, even in `ONLY_ON_DEVICE` mode. So `packages/ai/src/guard.ts` checks that `LanguageModel` exists and reports `available` before every call, and refuses otherwise. Nothing is sent.
 - **Code finds bill numbers, the model judges context.** A regular expression scans the whole article for bill-number patterns; Gemini Nano reads only the sentences around each match. This keeps long articles fast and keeps the model from inventing numbers.
-- **The database accepts only bill IDs.** `firestore.rules` lets a user save exactly four fields per bill (`billId`, `savedAt`, `lastSeenActionDate`, `lastSeenActionText`). A write with anything else, such as an article title, is refused. 17 emulator tests in `rules-test/` prove it.
+- **The database accepts only bill IDs.** `firestore.rules` lets a user save exactly four fields per bill (`billId`, `savedAt`, `lastSeenActionDate`, `lastSeenActionText`). A write with anything else, such as an article title, is refused. 18 emulator tests in `rules-test/` (counted from `rules-test/rules.test.ts`) prove it.
 - **The privacy ledger** is stored only on the device. It lists every request Sidebar's code makes. It does not list Firebase's own background traffic, such as keeping you signed in.
 - **API keys** for Congress.gov (the same key serves GovInfo) and Open States live in Cloud Secret Manager and are used only by the `lookupBill` and `searchRelated` Cloud Functions. They are not in this repository or the extension.
 
@@ -160,9 +160,25 @@ packages/ai     the only code that imports firebase/ai: guard, private door, pub
 packages/ui     React screens shared by the extension and the website
 apps/extension  MV3 side panel, docket/bill/ledger pages, CHROMEWEBSTORE.md
 apps/web        the website at sidebar-law.web.app
-functions       lookupBill, mintSignInPass, searchRelated and buildBillIndex (Cloud Functions); functions/src/index builds and searches the nightly index
-docs            PRD, design, decisions (docs/decisions), learning log, QA evidence
+functions       lookupBill, mintSignInPass, searchRelated, issueAppCheckToken and buildBillIndex (Cloud Functions); functions/src/index builds and searches the nightly index
+docs            PRD, design, decisions (docs/decisions), learning log, QA evidence, hackathon submission text (docs/submission)
 ```
+
+## Submission checklist
+
+Mirrors the checklist in `docs/PRD.md`.
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Public GitHub repo with all source and setup steps | Done | https://github.com/tmoody1973/sidebar; "Setup for judges" above |
+| Open source licence visible in the repo's About section | Not checked | `LICENSE` is Apache 2.0 and in the repo; the owner must confirm on GitHub that the About box shows it |
+| No production keys, secrets or personal data in the repo | Done by design | API keys live in Secret Manager (see "Privacy design"); the owner should still run a final secret scan before submitting |
+| Hosted web app URL and extension install steps for judges | Done | https://sidebar-law.web.app; `docs/submission/judges-guide.md` |
+| App Check enabled, debug token documented | Done | "App Check" above; `docs/submission/judges-guide.md` |
+| Text description: how AI Logic is used, features, value | Drafted, not submitted | `docs/submission/devpost-description.md` |
+| Note that the project was built during the submission period, and that Firebase agent skills were used with Claude Code | Drafted | Last section of `docs/submission/devpost-description.md`; "Built with" above; `skills-lock.json` |
+| Demo video, 3 minutes or less, public on YouTube, in English | **Not done** | Beats in `docs/demo-notes.md` |
+| Submitted on Devpost before 2:00 PM PT on Nov 30 | **Not done** | |
 
 ## Licence
 
