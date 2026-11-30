@@ -2,6 +2,25 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+## Amended during execution (2026-11-30)
+
+The tasks below are the plan as written. Where the code differs, the code is right. Each line is a `Ruling:` in the controller's ledger (`.superpowers/sdd/2026-11-30-bill-index-official-descriptions/progress.md`) that changed what this plan says:
+
+- `POLICY_AREAS` (packages/core/src/policyAreas.ts) and the export of `STOP_WORDS` belong to Task 3, not Task 4; the list has 32 names (31 seen in the House archive plus "Social Sciences and History"), and "Private Legislation" is known but never offered to the model.
+- Record title is the `Display Title` item, not "the short title if any"; subjects are capped at 30 (policy area plus 29 terms), not 12; parsing must not depend on indentation; `fieldCoverage` lets the build refuse an index whose coverage collapses.
+- Task 1 was reopened: Wisconsin pages overlap, so a line's heading comes from its own `data-path`, not its position or a carry; the "carry" and "lastHeading" parts of Task 1's API were removed.
+- Summary text is decoded in two layers, and a leading copy of the bill's own title is dropped whatever tag wraps it.
+- Wisconsin special-session bills are skipped; only `session/{session}/REG/...` links count.
+- Storage: chunks live at `billIndex/{id}/chunks/{builtAt}-{n}` (written first, then `meta`, then older chunks deleted), not `chunks/{n}`; each chunk stores its bills as one JSON string `{ json }`, not `{ bills: [...] }`; a damaged `meta` fails open.
+- New-session guards: the federal subjects check counts only bills over 60 days old (skipped under 100), and Wisconsin's 100-heading floor applies only past 50 pages, so the build does not fail every night in January 2027.
+- Ranking is BM25 (heading x3, line x2, title x2), not the per-keyword 3/2/2/1 rule; policy areas boost federal bills x1.5; the search stays in the Cloud Function, not on the device.
+- `subjects` on a result is strict (a heading containing every word of one phrase of two or more content words), and the panel counts a heading tie only when a shared title word is not one of the heading's words; one search phrase's shared words count as one tie; nine more description words join the boilerplate list; a federal policy area is never a matched heading.
+- The tokenizer keeps two-letter and numeric tokens ("AI", "702") and drops a named list of function words.
+- The response carries `source: "index" | "live"` (callable option `withSource: true`; old panels get the plain array); `searchRelated` runs at 512 MiB; a throw inside the index search is logged and falls back to the live search; the live path no longer logs the phrase-cache key.
+- The official description line is not shown on the related-bills card (the mockup has no place for it); it is the judge's input. For a Wisconsin index candidate the card shows the best-matching description line, because the subject index holds no bill titles.
+- Ledger: the search row is written before the words leave, with the live wording, and corrected by `ledger.amend` to the index wording when the answer's source is "index"; policy areas sent appear as " Policy areas: A; B."; the four shipped sentences (consent cards, panel prompt, footer) name policy areas and descriptions.
+- Wisconsin's site returned HTTP 429 to Google Cloud, so the Wisconsin index was built once from the owner's computer (his choice, 09:13 CST); the nightly cloud run keeps failing for Wisconsin and the index is unused after 72 hours (decision 025).
+
 **Goal:** A story with no bill number is matched against an index Sidebar builds each night from the legislatures' own plain-language descriptions and subject headings, so bills are found even when a story and a formal title share no words.
 
 **Architecture:** A scheduled Cloud Function rebuilds two indexes nightly: Congress (from GovInfo's bulk bill-status files: title, policy area, subject terms, summary, sponsor) and Wisconsin (from the Legislature's Subject Index to Legislation: headings and one staff-written line per bill). Each index is stored as chunked documents in a server-only Firestore collection. `searchRelated` searches the stored index in memory and returns, with each bill, the official headings and description line that matched; it falls back to today's live per-phrase search when no fresh index exists. The model also picks up to two policy areas from the official fixed list. The panel judges with the description, and writes reasons from the headings.
