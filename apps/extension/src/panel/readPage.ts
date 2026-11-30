@@ -1,17 +1,17 @@
 import { extractPage } from "./extractPage";
 import type { Page } from "./pipeline";
 
-// Reads the open tab's text inside the browser. Needs `tabs` + host permissions:
-// activeTab does not work from a side-panel button (chrome-extensions skill, rule 12).
-// url: the article's key in the panel (what was sent is kept per URL, articleRows.ts) and its name on the consent card
-// when it has no title; nothing sends it. A page is handed over only with its URL: Chrome fills tab.url for every page
-// this extension can read ("tabs" and host permissions, manifest.json), and a tab without one is not read at all.
 // The URL of the tab in front, without reading the page (null when Chrome gives none).
 export async function activeTabUrl(): Promise<string | null> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab?.url ?? null;
 }
 
+// Reads the open tab's text inside the browser. Needs `tabs` + host permissions:
+// activeTab does not work from a side-panel button (chrome-extensions skill, rule 12).
+// url: the article's key in the panel (what was sent is kept per URL, articleRows.ts) and its name on the consent card
+// when it has no title; nothing sends it. A page is handed over only with its URL: Chrome fills tab.url for every page
+// this extension can read ("tabs" and host permissions, manifest.json), and a tab without one is not read at all.
 export async function readActivePage(): Promise<Page & { url: string }> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.id === undefined) throw new Error("No active tab");

@@ -1057,6 +1057,14 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       expect(screen.queryByText(/Sidebar will read this article when the download finishes/)).toBeNull();
       await expect(hoisted.ledger.mine()).resolves.toEqual([]);
     });
+
+    it("the same article is in front but cannot be read: the panel says so instead of going quiet", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await pressWaitThenModelArrives(() => vi.mocked(readActivePage).mockRejectedValue(new Error("Cannot access contents of the page")));
+      expect(await screen.findByText("Sidebar could not read this page. Select the text and try again.")).toBeTruthy();
+      expect(ai.checkCandidates).not.toHaveBeenCalled();
+      await expect(hoisted.ledger.mine()).resolves.toEqual([]);
+    });
   });
 
   it("B: a related search that fails after a cloud read does not say the article went nowhere", async () => {
@@ -1359,6 +1367,9 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       await screen.findByRole("region", { name: RELATED_CONSENT });
       send();
       expect(await screen.findByRole("heading", { name: "Could not search the official records" })).toBeTruthy();
+      expect(approvals.map((a) => a.step)).toEqual(["read", "related"]); // one approval per step, on one article
+      expect(ai.cloudReader).toHaveBeenLastCalledWith(approvals[1]); // the search used its own approval, not the read's
+      expect(vi.mocked(ai.finishCloudStep).mock.calls.map(([a]) => a)).toEqual(approvals); // and both were ended
       await modelArrives();
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
       await vi.waitFor(() => expect(ai.findIssues).toHaveBeenCalled()); // on the device this time

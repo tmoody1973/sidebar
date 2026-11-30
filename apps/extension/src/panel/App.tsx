@@ -261,10 +261,18 @@ export function App() {
     try {
       const url = await activeTabUrl();
       if (key === null || !url || articleKey({ title: "", url }) !== key) return;
-      const page = await readActivePage(); // inside the browser; nothing is sent
+      let page: Awaited<ReturnType<typeof readActivePage>>;
+      try {
+        page = await readActivePage(); // inside the browser; nothing is sent
+      } catch (error) {
+        // The card promised to read this article, and it is still in front: say that it could not be read.
+        console.error("Could not read the article the download was waited for", error);
+        setView({ kind: "failed", message: UNREADABLE });
+        return;
+      }
       if (articleKey(page) === key) await read(page);
     } catch (error) {
-      console.error("Could not read the article the download was waited for", error);
+      console.error("Could not tell which tab is open", error);
     }
   };
   useEffect(() => {
