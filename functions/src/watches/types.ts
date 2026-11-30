@@ -1,4 +1,4 @@
-// Topic watches on the server. users/{uid}/watches/{watchId} and its matches/{billId} are written here only (firestore.rules
+// Topic watches on the server. users/{uid}/topicWatches/{watchId} and its matches/{billId} are written here only (firestore.rules
 // refuses every client create). The Firestore store at the bottom is the one place that touches the database.
 
 import type { Firestore } from "firebase-admin/firestore";
@@ -45,7 +45,7 @@ const sameWords = (a: readonly string[], b: readonly string[]) => {
 const NOT_FOUND = 5; // gRPC status of an update to a missing document
 
 export function firestoreWatchStore(db: Firestore): WatchStore {
-  const watches = (uid: string) => db.collection(`users/${uid}/watches`);
+  const watches = (uid: string) => db.collection(`users/${uid}/topicWatches`);
   return {
     count: async (uid) => (await watches(uid).count().get()).data().count,
     findSame: async (uid, keywords, where) => {
@@ -63,7 +63,7 @@ export function firestoreWatchStore(db: Firestore): WatchStore {
     },
     async *listAll() {
       // No filter: a collection-group query with a filter would need an index, and every watch is read anyway.
-      for await (const snap of db.collectionGroup("watches").stream() as AsyncIterable<FirebaseFirestore.QueryDocumentSnapshot>) {
+      for await (const snap of db.collectionGroup("topicWatches").stream() as AsyncIterable<FirebaseFirestore.QueryDocumentSnapshot>) {
         yield {
           path: snap.ref.path,
           watch: snap.data() as unknown as StoredWatch,

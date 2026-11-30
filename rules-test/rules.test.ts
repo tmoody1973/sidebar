@@ -95,7 +95,7 @@ describe("bills/{billId}", () => {
 describe("users/{uid}/watches", () => {
   const watch = { keywords: ["school funding"], where: "both", from: "typed", paused: false, createdAt: new Date("2026-11-30"), lastRunAt: new Date("2026-11-30"), skipped: [] };
   const match = { billId: "us-119-hr-1", title: "A bill", foundAt: new Date("2026-11-30"), dismissed: false };
-  const W = "users/u1/watches/w1";
+  const W = "users/u1/topicWatches/w1";
   const M = `${W}/matches/us-119-hr-1`;
   const seed = () =>
     env.withSecurityRulesDisabled(async (ctx) => {

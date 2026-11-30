@@ -1,4 +1,4 @@
-// Topic watches in Firestore: users/{uid}/watches/{watchId} and its matches/{billId}. Only the createWatch function and the
+// Topic watches in Firestore: users/{uid}/topicWatches/{watchId} and its matches/{billId}. Only the createWatch function and the
 // nightly check write them (firestore.rules refuses client creates); the reader's own page reads, pauses, dismisses and deletes.
 // Every request writes its ledger row first (rule 5).
 
@@ -6,7 +6,7 @@ import type { Ledger, WatchPlace, WatchWhere } from "@sidebar/core";
 import { collection, doc, getDocs, updateDoc, writeBatch, type Firestore, type QueryDocumentSnapshot } from "firebase/firestore";
 import type { Watch, WatchMatch } from "./format";
 
-const watchPath = (uid: string, id: string) => `users/${uid}/watches/${id}`;
+const watchPath = (uid: string, id: string) => `users/${uid}/topicWatches/${id}`;
 const matchesPath = (uid: string, id: string) => `${watchPath(uid, id)}/matches`;
 
 type Stamp = { toDate(): Date };
@@ -40,7 +40,7 @@ function toWatch(d: QueryDocumentSnapshot, matches: WatchMatch[]): Watch | null 
 /** Newest watch first; matches newest first, dismissed ones left out. A damaged document is skipped, not fatal. */
 export async function listWatches(db: Firestore, uid: string, ledger: Ledger): Promise<Watch[]> {
   await ledger.append({ task: "Load your topic watches", where: "account", door: "none", sent: "Request for your topic watches and their matches" });
-  const snapshot = await getDocs(collection(db, `users/${uid}/watches`));
+  const snapshot = await getDocs(collection(db, `users/${uid}/topicWatches`));
   const watches = await Promise.all(
     snapshot.docs.map(async (d) => {
       const found = await getDocs(collection(db, matchesPath(uid, d.id)));
