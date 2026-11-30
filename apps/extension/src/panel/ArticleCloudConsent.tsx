@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { approveCloudStep, finishCloudStep, type CloudApproval } from "@sidebar/ai";
 
 // The amber card of mockups/PanelRelated.dc.html ("Use the cloud for this one?"), for article text.
@@ -49,6 +49,9 @@ export function ArticleCloudConsent({ step, article, onSend, onStay }: {
   const { title, body, sent: describes } = CONSENT_COPY[step];
   const label = article ? articleLabel(article) : "";
   const headingId = useId();
+  // The card replaces what was on screen, so focus moves to its heading when it opens (as the settings card does).
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   // One consent, one approval: the ref blocks a second press at once (state alone updates too late); the state disables the buttons.
   const sent = useRef(false);
   const [done, setDone] = useState(false);
@@ -73,7 +76,7 @@ export function ArticleCloudConsent({ step, article, onSend, onStay }: {
   };
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2.5 rounded-xl border border-[#F2C894] bg-[#FDF0E1] p-3.5">
-      <h2 id={headingId} className="text-sm font-semibold text-[#7A3A05]">{title}</h2>
+      <h2 id={headingId} ref={heading} tabIndex={-1} className="text-sm font-semibold text-[#7A3A05] outline-none">{title}</h2>
       <p className="text-[13px] leading-[1.45] text-[#7A3A05]">{body}</p>
       {label && <p className="text-[13px] font-semibold leading-[1.45] text-[#7A3A05]">{`Article: ${label}`}</p>}
       <div className="flex gap-2">

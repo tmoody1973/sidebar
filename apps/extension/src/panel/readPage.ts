@@ -6,6 +6,12 @@ import type { Page } from "./pipeline";
 // url: the article's key in the panel (what was sent is kept per URL, articleRows.ts) and its name on the consent card
 // when it has no title; nothing sends it. A page is handed over only with its URL: Chrome fills tab.url for every page
 // this extension can read ("tabs" and host permissions, manifest.json), and a tab without one is not read at all.
+// The URL of the tab in front, without reading the page (null when Chrome gives none).
+export async function activeTabUrl(): Promise<string | null> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab?.url ?? null;
+}
+
 export async function readActivePage(): Promise<Page & { url: string }> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.id === undefined) throw new Error("No active tab");

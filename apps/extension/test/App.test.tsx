@@ -29,12 +29,12 @@ vi.mock("../src/firebase", () => ({
   },
   lookupBill: vi.fn(), openOnTheWeb: vi.fn(), searchRelated: vi.fn(), startFirebase: vi.fn(async () => {}),
 }));
-vi.mock("../src/panel/readPage", () => ({ readActivePage: vi.fn() }));
+vi.mock("../src/panel/readPage", () => ({ readActivePage: vi.fn(), activeTabUrl: vi.fn() }));
 vi.mock("@sidebar/ui", async (importOriginal) => ({ ...(await importOriginal<typeof import("@sidebar/ui")>()), listDocket: vi.fn(async () => []) }));
 
 const ai = await import("@sidebar/ai");
 const fb = await import("../src/firebase");
-const { readActivePage } = await import("../src/panel/readPage");
+const { activeTabUrl, readActivePage } = await import("../src/panel/readPage");
 const { App } = await import("../src/panel/App");
 
 const NOW = new Date("2025-07-10T12:00:00Z");
@@ -49,7 +49,11 @@ const NO_NUMBER_STORY = { title: "Renters face new notice rules", text: pad("Lan
 const OTHER_STORY = { title: "Senate takes up farm bill", text: pad("The Senate took up S. 5 on Friday after a short debate."), url: "https://news.example.com/senate-farm" };
 // Like the real readActivePage: a NEW object on every call (same content, same url), so code that tells articles apart by
 // object identity goes red here. Always with a URL: the real one hands over no page without it (readPage.test.ts).
-const tabShows = (story: { title: string; text: string; url: string }) => vi.mocked(readActivePage).mockImplementation(async () => ({ ...story }));
+// activeTabUrl: the URL of the tab in front, read without reading the page (the real one asks chrome.tabs).
+const tabShows = (story: { title: string; text: string; url: string }) => {
+  vi.mocked(activeTabUrl).mockImplementation(async () => story.url);
+  return vi.mocked(readActivePage).mockImplementation(async () => ({ ...story }));
+};
 
 const BILL_ONLY = "Sent from this page: the bill number only. Article text sent: none.";
 const LOADING = "Reading this article on your device…";
@@ -604,6 +608,12 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     expect(await screen.findByRole("region", { name: READ_CONSENT })).toBeTruthy();
   }
   const send = () => fireEvent.click(screen.getByRole("button", { name: "Send article text" }));
+  // A story with no bill number: "Continue with cloud" needs no read approval (M5) and goes straight to the no-number result.
+  async function openNoNumber() {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with cloud" }));
+    await screen.findByRole("button", { name: "Look for related bills" });
+  }
   // The real searchRelated's ledger row (firebase.ts), including who chose the words.
   const searchWrites = () =>
     vi.mocked(fb.searchRelated).mockImplementation(async (input: { keywords: string[]; memberIds: string[]; chosenBy?: "device" | "cloud" }) => {
@@ -677,6 +687,55 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     await expect(hoisted.ledger.mine()).resolves.toEqual([]);
   });
 
+  it("I4: the card takes focus; 'Stay on-device' gives it back to the control that opened the card", async () => {
+    await openCloud();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: READ_CONSENT }));
+    fireEvent.click(screen.getByRole("button", { name: "Stay on-device" }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Continue with cloud" })));
+  });
+
+  describe("M5: no consent when code already knows nothing would be sent", () => {
+    it("a story with no bill number: no read card, nothing minted, the no-number result, 'Nothing has been sent.'", async () => {
+      tabShows(NO_NUMBER_STORY);
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "Continue with cloud" }));
+      expect(await screen.findByRole("heading", { name: "No bill number found in this story" })).toBeTruthy();
+      expect(consentCard()).toBeNull();
+      expect(ai.approveCloudStep).not.toHaveBeenCalled();
+      expect(ai.cloudReader).not.toHaveBeenCalled();
+      expect(ai.checkCandidates).not.toHaveBeenCalled();
+      expect(fb.lookupBill).not.toHaveBeenCalled();
+      expect(footer().textContent).toContain("Nothing has been sent.");
+      await expect(hoisted.ledger.mine()).resolves.toEqual([]);
+      // The related step still asks with its own card.
+      fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
+      expect(consentCard(RELATED_CONSENT)).toBeTruthy();
+      expect(ai.approveCloudStep).not.toHaveBeenCalled();
+    });
+
+    it("the top button still starts again on another article", async () => {
+      tabShows(NO_NUMBER_STORY);
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "Continue with cloud" }));
+      await screen.findByRole("heading", { name: "No bill number found in this story" });
+      tabShows(BILL_STORY);
+      fireEvent.click(screen.getByRole("button", { name: "Use cloud for this article" }));
+      expect(await screen.findByRole("region", { name: READ_CONSENT })).toBeTruthy();
+      expect(screen.getByText(`Article: ${BILL_STORY.title}`)).toBeTruthy();
+    });
+  });
+
+  it("I4: 'Stay on-device' on the related card gives focus back to 'Look for related bills', drawn again after the card", async () => {
+    tabShows(NO_NUMBER_STORY);
+    await openNoNumber();
+    const look = screen.getByRole("button", { name: "Look for related bills" });
+    look.focus(); // a click focuses the button in Chrome; fireEvent.click does not
+    fireEvent.click(look);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: RELATED_CONSENT }));
+    fireEvent.click(screen.getByRole("button", { name: "Stay on-device" }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Look for related bills" })));
+  });
+
   it("a saved cloudConsent 'always' (for public summaries) still shows the consent card", async () => {
     store = { cloudConsent: "always" };
     await openCloud();
@@ -704,12 +763,11 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
   });
 
-  it("the related step asks again, under a new approval; Stay returns to the prompt; Send searches through the cloud reader", async () => {
+  it("the related step asks with its own card and approval; Stay returns to the prompt; Send searches through the cloud reader", async () => {
     tabShows(NO_NUMBER_STORY);
     searchWrites();
-    await openCloud();
-    send();
-    const look = await screen.findByRole("button", { name: "Look for related bills" });
+    await openNoNumber(); // M5: no bill number, so no read approval
+    const look = screen.getByRole("button", { name: "Look for related bills" });
     // The related step will go to the cloud: the prompt must not promise "never the article".
     expect(screen.queryByText(/never the article/)).toBeNull();
     expect(screen.getByText(/so Sidebar will ask you first/)).toBeTruthy();
@@ -718,18 +776,18 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     expect(screen.queryByRole("button", { name: "Look for related bills" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Stay on-device" }));
     expect(await screen.findByRole("button", { name: "Look for related bills" })).toBeTruthy();
-    expect(ai.approveCloudStep).toHaveBeenCalledTimes(1);
+    expect(ai.approveCloudStep).not.toHaveBeenCalled();
     expect(fb.searchRelated).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
     send();
     expect(await screen.findByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
-    expect(approvals.map((a) => a.step)).toEqual(["read", "related"]);
-    expect(approvals[0]!.id).not.toBe(approvals[1]!.id);
-    // No bill number: the read approval made no call (the pipeline stops before any model); the search used only its own.
-    expect(calls).toEqual([{ method: "findIssues", approval: "approval-2" }]);
+    expect(approvals.map((a) => a.step)).toEqual(["related"]);
+    // No bill number: no read approval was needed (the pipeline stops before any model); the search used only its own.
+    expect(calls).toEqual([{ method: "findIssues", approval: "approval-1" }]);
     expect(ai.findIssues).not.toHaveBeenCalled();
-    expect(vi.mocked(ai.finishCloudStep).mock.calls).toEqual([[approvals[0]], [approvals[1]]]);
-    expect(ai.cloudReader).toHaveBeenLastCalledWith(approvals[1]);
+    expect(vi.mocked(ai.finishCloudStep).mock.calls).toEqual([[approvals[0]]]);
+    expect(ai.cloudReader).toHaveBeenCalledTimes(1);
+    expect(ai.cloudReader).toHaveBeenLastCalledWith(approvals[0]);
     // E: the cloud model chose the search words, and the ledger row says so.
     const searchRow = (await hoisted.ledger.mine()).find((r) => r.task === "Search for related bills")!;
     expect(searchRow.sent.startsWith("Search words chosen by the cloud model:")).toBe(true);
@@ -831,17 +889,18 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     await openCloud();
     send();
     expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
-    tabShows(NO_NUMBER_STORY);
+    tabShows(OTHER_STORY);
     fireEvent.click(screen.getByRole("button", { name: "Use cloud for this article" }));
     expect(await screen.findByRole("region", { name: READ_CONSENT })).toBeTruthy();
-    expect(screen.getByText(`Article: ${NO_NUMBER_STORY.title}`)).toBeTruthy(); // the tab open now
+    expect(screen.getByText(`Article: ${OTHER_STORY.title}`)).toBeTruthy(); // the tab open now
     expect(screen.queryByRole("heading", { name: "H.R. 1" })).toBeNull(); // the card replaces the results while it is open
     const release = holdRead();
     send();
     expect(await screen.findByText(CLOUD_LOADING)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Use cloud for this article" })).toBeNull();
     await act(async () => release());
-    expect(await screen.findByRole("button", { name: "Look for related bills" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy(); // the fake lookup answers with H.R. 1's record
+    expect(candidateInputs.map((i) => i.headline)).toEqual([BILL_STORY.title, OTHER_STORY.title]);
     expect(readActivePage).toHaveBeenCalledTimes(2);
   });
 
@@ -953,6 +1012,44 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     }
   });
 
+  describe("I3: 'Wait for download' reads only the article it was pressed for", () => {
+    const pressWaitThenModelArrives = async (between: () => void) => {
+      vi.mocked(ai.getModelStatus).mockResolvedValue("downloading" as never);
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "Wait for download" }));
+      await vi.waitFor(() => expect(activeTabUrl).toHaveBeenCalledTimes(1)); // the article is recorded at the press
+      between();
+      vi.mocked(ai.getModelStatus).mockResolvedValue("available" as never);
+      await act(async () => {
+        vi.advanceTimersByTime(3100);
+      });
+    };
+    beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+    afterEach(() => vi.useRealTimers());
+
+    it("the same article is still in front (its #fragment may differ): it is read, on the device", async () => {
+      await pressWaitThenModelArrives(() => tabShows({ ...BILL_STORY, url: `${BILL_STORY.url}#comments` }));
+      expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+      expect(readActivePage).toHaveBeenCalledTimes(1);
+      expect(ai.checkCandidates).toHaveBeenCalled();
+      expect(ai.cloudReader).not.toHaveBeenCalled();
+    });
+
+    it("another tab is in front: nothing is read, and the idle state offers 'Read this article'", async () => {
+      await pressWaitThenModelArrives(() => tabShows(OTHER_STORY));
+      expect(await screen.findByRole("button", { name: "Read this article" })).toBeTruthy();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      expect(readActivePage).not.toHaveBeenCalled();
+      expect(ai.checkCandidates).not.toHaveBeenCalled();
+      expect(fb.lookupBill).not.toHaveBeenCalled();
+      expect(screen.queryByText(LOADING)).toBeNull();
+      expect(screen.queryByText(/Sidebar will read this article when the download finishes/)).toBeNull();
+      await expect(hoisted.ledger.mine()).resolves.toEqual([]);
+    });
+  });
+
   it("B: a related search that fails after a cloud read does not say the article went nowhere", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     lookupWrites(async () => {
@@ -998,9 +1095,8 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     it("a cloud related search", async () => {
       tabShows(NO_NUMBER_STORY);
       searchWrites();
-      await openCloud();
-      send();
-      fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+      await openNoNumber();
+      fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
       await screen.findByRole("region", { name: RELATED_CONSENT });
       expect(claims()).toContain("Nothing has been sent."); // true so far: the read sent nothing
       vi.spyOn(hoisted.ledger, "mine").mockRejectedValue(new Error("storage unavailable"));
@@ -1030,11 +1126,21 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       expect(screen.getByText(/Sidebar is set to On-device only, so it will not use the cloud\./)).toBeTruthy();
     });
 
+    it("M11: 'Sidebar could not read this page' goes back to the no-model card", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(readActivePage).mockRejectedValue(new Error("Cannot access a chrome-extension:// URL"));
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "Continue with cloud" }));
+      expect(await screen.findByRole("heading", { name: "Sidebar could not read this page" })).toBeTruthy();
+      await switchOff();
+      expect(await screen.findByRole("heading", { name: CANNOT_RUN })).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "Sidebar could not read this page" })).toBeNull();
+      expect(screen.getByText(/Sidebar is set to On-device only, so it will not use the cloud\./)).toBeTruthy();
+    });
+
     it("a no-number result shows the plain card, without a 'Look for related bills' button that cannot work", async () => {
       tabShows(NO_NUMBER_STORY);
-      await openCloud();
-      send();
-      await screen.findByRole("button", { name: "Look for related bills" });
+      await openNoNumber();
       await switchOff();
       await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Look for related bills" })).toBeNull());
       expect(screen.getByRole("heading", { name: "No bill number found in this story" })).toBeTruthy();
@@ -1249,9 +1355,8 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       await hoisted.ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, "Open States", input.chosenBy) });
       return [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", sponsorId: null }];
     });
-    await openCloud();
-    send();
-    fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+    await openNoNumber();
+    fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
     await screen.findByRole("region", { name: RELATED_CONSENT });
     send();
     const section = await screen.findByRole("region", { name: "Related bills" });
@@ -1368,9 +1473,8 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
       tabShows(NO_NUMBER_STORY);
       silentFailOn = "findIssues";
-      await openCloud();
-      send();
-      fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+      await openNoNumber();
+      fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
       await screen.findByRole("region", { name: RELATED_CONSENT });
       send();
       expect(await screen.findByRole("heading", { name: "Could not search the official records" })).toBeTruthy();
@@ -1452,17 +1556,16 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     it("the no-number prompt after a cloud related search sent the article's text: no 'Nothing has left your device.'", async () => {
       tabShows(NO_NUMBER_STORY);
       searchWrites();
-      await openCloud();
-      send();
-      fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+      await openNoNumber();
+      fireEvent.click(screen.getByRole("button", { name: "Look for related bills" }));
       expect(screen.queryByText(/Nothing has left your device/)).toBeNull(); // the consent card is on screen
       await screen.findByRole("region", { name: RELATED_CONSENT });
       send();
       expect(await screen.findByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Use cloud for this article" }));
-      await screen.findByRole("region", { name: READ_CONSENT });
-      send();
+      // M5: no bill number, so no read card: straight back to the prompt for this article.
       expect(await screen.findByRole("button", { name: "Look for related bills" })).toBeTruthy();
+      expect(consentCard()).toBeNull();
       expect(footer().textContent).toContain(APPROVED);
       expect(screen.queryByText(/Nothing has left your device/)).toBeNull();
       expect(screen.getByText("Sidebar read this story on your device and found no bill cited by number. The privacy ledger shows what was sent.")).toBeTruthy();

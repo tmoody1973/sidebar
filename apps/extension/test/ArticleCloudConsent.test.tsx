@@ -132,6 +132,13 @@ describe("ArticleCloudConsent", () => {
     error.mockRestore();
   });
 
+  it("I4: takes focus when it opens, on its heading, so a keyboard or screen reader user lands in it", () => {
+    render(<ArticleCloudConsent step="read" article={{ title: "A story" }} onSend={vi.fn()} onStay={vi.fn()} />);
+    const heading = screen.getByRole("heading", { name: "Use the cloud for this article?" });
+    expect(document.activeElement).toBe(heading);
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+  });
+
   it("is a labelled region", () => {
     render(<ArticleCloudConsent step="read" onSend={vi.fn()} onStay={vi.fn()} />);
     expect(screen.getByRole("region", { name: "Use the cloud for this article?" })).toBeTruthy();

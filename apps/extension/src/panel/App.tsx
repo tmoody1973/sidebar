@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@heroui/react";
 import { finishCloudStep, getModelStatus, OnDeviceUnavailableError, prepareModel, warmUp, type CloudApproval, type ModelStatus } from "@sidebar/ai";
-import { MEMBERS_US, sentSummary, timed, type LedgerRow } from "@sidebar/core";
+import { findBillCandidates, MEMBERS_US, sentSummary, timed, type LedgerRow } from "@sidebar/core";
 import { listDocket, ModelStatusChip } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, openOnTheWeb, startFirebase } from "../firebase";
 import { ArticleCloudConsent } from "./ArticleCloudConsent";
@@ -10,7 +10,7 @@ import { SECONDARY_COLOURS, StateCard } from "./StateCard";
 import { MIN_TEXT, runPipeline, type Page, type PipelineResult } from "./pipeline";
 import { findRelated, type RelatedResult } from "./related";
 import { articleTextSent, Reading, Results, resultsHavePrimary, type Via } from "./Results";
-import { readActivePage } from "./readPage";
+import { activeTabUrl, readActivePage } from "./readPage";
 import { articleKey, NOTHING_SENT, sentNothing, type ArticleKey } from "./articleRows";
 import { useArticleWork } from "./articleWork";
 import { useOnReconnect } from "./useOnReconnect";
@@ -51,6 +51,8 @@ export function App() {
   const [status, setStatus] = useState<ModelStatus | "preparing" | "checking">("checking");
   const [progress, setProgress] = useState(0);
   const [waiting, setWaiting] = useState(false);
+  // "Wait for download": the article (articleKey) that was in front when it was pressed; null if it could not be told.
+  const waitingFor = useRef<ArticleKey | null>(null);
   const [view, setView] = useState<View>({ kind: "idle" });
   const [consent, setConsent] = useState<Consent | null>(null);
   // What this panel has sent for each article since it opened, and the one way to do work for an article (articleWork.ts).
@@ -60,6 +62,10 @@ export function App() {
   const consentNever = storedConsent === "never";
   const settingsButton = useRef<HTMLButtonElement>(null);
   const consentKey = useRef(0);
+  // The control that opened the consent card, and whether "Stay on-device" should give focus back (I4).
+  const opener = useRef<HTMLElement | null>(null);
+  const restoreFocus = useRef(false);
+  const mainRef = useRef<HTMLElement>(null);
   // The page the panel currently shows. A related search for any other page is refused: a click that lands
   // just as a new Read starts must not send the previous story's search words.
   const currentPage = useRef<Page | null>(null);
@@ -192,42 +198,81 @@ export function App() {
   // (a setting not read yet, or unreadable, offers nothing).
   const cloudOffered = noModel && mode === "device-first" && storedConsent !== null && !consentNever;
   const openConsent = (step: Consent["step"], page: Consent["page"]) => {
-    if (cloudOffered) setConsent({ step, key: ++consentKey.current, page });
+    if (!cloudOffered) return;
+    const active = document.activeElement;
+    opener.current = active instanceof HTMLElement && active.matches("button, a[href]") ? active : null;
+    setConsent({ step, key: ++consentKey.current, page });
   };
+  // After "Stay on-device": back to the control that opened the card if it is still there, else the one with its name
+  // (the card replaced it, so it was drawn again), else the first control in main.
+  useEffect(() => {
+    if (consent || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    const was = opener.current;
+    const controls = [...(mainRef.current?.querySelectorAll<HTMLElement>("button, a[href]") ?? [])];
+    const target = (was?.isConnected ? was : undefined) ?? (was ? controls.find((c) => c.textContent === was.textContent) : undefined) ?? controls[0];
+    target?.focus();
+  }, [consent]);
   // The read card names the article it is for, so the open tab is read now (inside the browser; nothing is sent).
   // A tab that cannot be read gets no card: the unreadable-page state, exactly as on the device.
   const openReadConsent = async (samePage?: Page) => {
     if (!cloudOffered) return;
-    if (samePage) return openConsent("read", samePage);
-    try {
-      const page = await timed("read page", readActivePage);
+    let page = samePage;
+    if (!page) {
+      try {
+        page = await timed("read page", readActivePage);
+      } catch (error) {
+        console.error("Could not read the page for the cloud consent", error);
+        currentPage.current = null;
+        setView({ kind: "failed", message: UNREADABLE });
+        return;
+      }
       // A page the pipeline would call unreadable gets no card either: there is nothing to approve.
       if (page.text.trim().length < MIN_TEXT) {
         currentPage.current = null;
         setView({ kind: "failed", message: UNREADABLE, article: articleKey(page) });
         return;
       }
-      openConsent("read", page);
-    } catch (error) {
-      console.error("Could not read the page for the cloud consent", error);
-      currentPage.current = null;
-      setView({ kind: "failed", message: UNREADABLE });
     }
+    // No bill number in the text: the pipeline stops before any model call, so there is nothing to approve. It runs as
+    // a read with no approval (no cloud reader) and shows the no-number result; the related step asks with its own card.
+    if (findBillCandidates(page.text).length === 0) return read(page);
+    openConsent("read", page);
   };
   // Decision 7: the model arrived, or the cloud was turned off, while a card was open: close it; nothing was minted.
-  // With no model either, a cloud error has no way forward: back to the no-model card.
+  // With no model either, an error view (a cloud read that did not finish, a page that could not be read) has no way
+  // forward: back to the no-model card.
   useEffect(() => {
     if (cloudOffered) return;
     if (consent) setConsent(null);
-    if (noModel && view.kind === "cloud-failed") setView({ kind: "idle" });
+    if (noModel && (view.kind === "cloud-failed" || view.kind === "failed")) setView({ kind: "idle" });
   }, [cloudOffered, consent, noModel, view.kind]);
 
-  // "Wait for download": the card promises to read this article when the download finishes, so do it then, on the device.
+  // "Wait for download": the card promises to read this article when the download finishes, so do it then, on the device,
+  // and only if it is still the article in front (checked by URL first, then on the page read). Otherwise nothing is
+  // read: the idle state's "Read this article" is there for whatever tab is open now.
+  const wait = () => {
+    setWaiting(true);
+    waitingFor.current = null;
+    activeTabUrl()
+      .then((url) => (waitingFor.current = url ? articleKey({ title: "", url }) : null))
+      .catch((error: unknown) => console.error("Could not tell which tab is open", error));
+  };
+  const readIfStillInFront = async (key: ArticleKey | null) => {
+    try {
+      const url = await activeTabUrl();
+      if (key === null || !url || articleKey({ title: "", url }) !== key) return;
+      const page = await readActivePage(); // inside the browser; nothing is sent
+      if (articleKey(page) === key) await read(page);
+    } catch (error) {
+      console.error("Could not read the article the download was waited for", error);
+    }
+  };
   useEffect(() => {
     if (!waiting) return;
     if (status === "available") {
       setWaiting(false);
-      if (view.kind === "idle") void read();
+      if (view.kind === "idle") void readIfStillInFront(waitingFor.current);
     } else if (status !== "downloading" && status !== "preparing") setWaiting(false);
   }, [status, waiting]); // reacts to the status only; read and view are this render's
 
@@ -263,11 +308,15 @@ export function App() {
         <ModelStatusChip status={status} />
       </header>
 
-      <main className="flex flex-1 flex-col gap-3.5 px-5 py-4">
+      <main ref={mainRef} className="flex flex-1 flex-col gap-3.5 px-5 py-4">
         {card ? (
           // One screen at a time: the consent card replaces the state card, the results or the error while it is open.
           <ArticleCloudConsent
-            key={card.key} step={card.step} article={card.page} onStay={() => setConsent(null)}
+            key={card.key} step={card.step} article={card.page}
+            onStay={() => {
+              restoreFocus.current = true;
+              setConsent(null);
+            }}
             onSend={(approval) => {
               if (card.step === "read") return sendRead(approval, card.page);
               setConsent(null);
@@ -279,13 +328,14 @@ export function App() {
             {noModel && view.kind === "idle" && (
               <NoModelStates
                 status={status as NoModelStatus} progress={progress} mode={mode ?? "device-first"} consentNever={consentNever} waiting={waiting} cloudReady={cloudOffered} nothingSent={panelSentNothing}
-                onGetModel={() => void getModel()} onWait={() => setWaiting(true)} onUseCloud={() => void openReadConsent()}
+                onGetModel={() => void getModel()} onWait={wait} onUseCloud={() => void openReadConsent()}
               />
             )}
 
             {modelReady && !busy && <TopButton label="Read this article" secondary={topIsSecondary} onPress={() => void read()} />}
-            {/* After a cloud result, or a page the cloud consent could not read: try the cloud on the tab open now. */}
-            {cloudOffered && !busy && ((view.kind === "done" && view.via === "cloud") || view.kind === "failed") && (
+            {/* After a result (no model now, so a cloud read or one that needed no model), or a page the cloud consent could not
+                read: try the cloud on the tab open now. */}
+            {cloudOffered && !busy && (view.kind === "done" || view.kind === "failed") && (
               <TopButton label="Use cloud for this article" secondary={topIsSecondary} onPress={() => void openReadConsent()} />
             )}
 

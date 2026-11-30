@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readActivePage } from "../src/panel/readPage";
+import { activeTabUrl, readActivePage } from "../src/panel/readPage";
 
 // The article's key is its URL (articleRows.ts), so readActivePage hands over a page only together with its URL.
 const PAGE = { title: "House passes budget bill", text: "The House passed H.R. 1 on Thursday." };
@@ -31,5 +31,15 @@ describe("readActivePage", () => {
     await expect(readActivePage()).rejects.toThrow("No active tab");
     stubChrome({ id: 7, url: "https://news.example.com/a" }, null);
     await expect(readActivePage()).rejects.toThrow("The page returned nothing to read");
+  });
+});
+
+describe("activeTabUrl", () => {
+  it("gives the front tab's URL without reading the page, or null", async () => {
+    const executeScript = stubChrome({ id: 7, url: "https://news.example.com/a#x" });
+    await expect(activeTabUrl()).resolves.toBe("https://news.example.com/a#x");
+    expect(executeScript).not.toHaveBeenCalled();
+    stubChrome(undefined);
+    await expect(activeTabUrl()).resolves.toBeNull();
   });
 });
