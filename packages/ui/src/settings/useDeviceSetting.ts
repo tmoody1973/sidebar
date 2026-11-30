@@ -31,21 +31,24 @@ export function useDeviceSetting<K extends keyof DeviceSettings>(store: Settings
     void load();
     return store.subscribe(key, () => void load());
   }, [load, store, key]);
-  const choose = async (v: DeviceSettings[K]) => {
+  // Resolves true when the choice was saved, false when it was not (the note says so).
+  const choose = async (v: DeviceSettings[K]): Promise<boolean> => {
     const at = ++choices.current;
     setSaveFailed(false);
     try {
       await store.set(key, v);
-      if (choices.current !== at) return;
+      if (choices.current !== at) return true; // a newer choice took over; this one was saved
       setValue(v);
       setReadFailed(false);
+      return true;
     } catch (error) {
       console.error(`Could not save the setting ${key}`, error);
       setSaveFailed(true);
       choices.current++; // the stored value wins again
       await load();
+      return false;
     }
   };
   const note = saveFailed ? SAVE_FAILED : readFailed ? READ_FAILED : undefined;
-  return { value, note, choose: (v: DeviceSettings[K]) => void choose(v) };
+  return { value, note, choose };
 }

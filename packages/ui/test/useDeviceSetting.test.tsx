@@ -46,7 +46,7 @@ describe("useDeviceSetting", () => {
     const { store } = fakeStore({ set: () => Promise.reject(new Error("quota")) });
     const { result } = renderHook(() => useDeviceSetting(store, "aiMode"));
     await waitFor(() => expect(result.current.value).toBe("device-first"));
-    act(() => result.current.choose("device-only"));
+    act(() => void result.current.choose("device-only"));
     await waitFor(() => expect(result.current.note).toBe("Could not save this setting. Try again."));
     expect(result.current.value).toBe("device-first");
   });
@@ -58,7 +58,7 @@ describe("useDeviceSetting", () => {
       get: () => (first ? ((first = false), new Promise((r) => (release = r as never))) : Promise.resolve("device-only" as never)),
     });
     const { result } = renderHook(() => useDeviceSetting(store, "aiMode"));
-    act(() => result.current.choose("device-only"));
+    act(() => void result.current.choose("device-only"));
     await waitFor(() => expect(result.current.value).toBe("device-only"));
     await act(async () => release("device-first"));
     expect(result.current.value).toBe("device-only");
