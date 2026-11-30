@@ -167,8 +167,8 @@ const createWatchCallable = httpsCallable<CreateWatchInput, CreateWatchResult>(f
 
 // Saving a watch is the reader's opt-in: the words they chose are kept in the account and checked every night.
 // The ledger row comes first (rule 5). Only the chosen words and the place go; never the story they came from.
-export async function createWatch(input: CreateWatchInput): Promise<CreateWatchResult> {
+export async function createWatch(input: CreateWatchInput, chosenBy: "device" | "cloud" = "device"): Promise<CreateWatchResult> {
   await ensureSignedIn();
-  await ledger.append({ task: "Create topic watch", where: "account", door: "none", sent: createWatchSent(input.keywords, input.where, input.from) });
+  await ledger.append({ task: "Create topic watch", where: "account", door: "none", sent: createWatchSent(input.keywords, input.where, input.from, chosenBy) });
   return (await createWatchCallable(input)).data;
 }

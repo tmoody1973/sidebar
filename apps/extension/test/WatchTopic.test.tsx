@@ -5,27 +5,18 @@ import { WatchTopic } from "../src/panel/WatchTopic";
 
 afterEach(cleanup);
 
+type Input = { keywords: string[]; where: "both" | "us" | "wi"; from: "typed" | "article" };
 const OK = { watchId: "w1", matches: 2, existing: false };
 function setup(over: Partial<Parameters<typeof WatchTopic>[0]> = {}) {
-  const create = vi.fn(async (_input: { keywords: string[]; where: "both" | "us" | "wi"; from: "typed" | "article" }) => OK);
-  render(<WatchTopic keywords={["rent increases", "tenant notice"]} places={["wi", "us"]} create={create} watchesHref="watches.html" {...over} />);
-  return create;
+  const create = vi.fn(async (_input: Input, _chosenBy: "device" | "cloud") => OK);
+  const onClose = vi.fn();
+  render(<WatchTopic keywords={["rent increases", "tenant notice"]} places={["wi", "us"]} chosenBy="device" create={create} watchesHref="watches.html" onClose={onClose} {...over} />);
+  return { create, onClose };
 }
-const open = () => fireEvent.click(screen.getByRole("button", { name: "Watch this topic" }));
 
-describe("WatchTopic", () => {
-  it("shows one full-width button of at least 44 px in the design's colours", () => {
-    setup();
-    const button = screen.getByRole("button", { name: "Watch this topic" });
-    expect(button.className).toMatch(/min-h-11/);
-    expect(button.className).toMatch(/w-full/);
-    expect(button.className).toMatch(/border-\[#1F4FD8\]/);
-    expect(button.className).toMatch(/text-\[#1F4FD8\]/);
-  });
-
+describe("WatchTopic (the confirm after pressing Watch this topic)", () => {
   it("asks first, naming the words and the places, and says the article is not saved", () => {
-    const create = setup();
-    open();
+    const { create } = setup();
     expect(screen.getByText("Watch this topic?")).toBeTruthy();
     expect(
       screen.getByText("Sidebar will save these words to your account and check Wisconsin and Congress for new bills every night: rent increases, tenant notice. The article is not saved."),
@@ -33,38 +24,41 @@ describe("WatchTopic", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it("Cancel sends nothing and brings the button back", () => {
-    const create = setup();
-    open();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(create).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Watch this topic" })).toBeTruthy();
+  it("says when the cloud model chose the words", () => {
+    setup({ chosenBy: "cloud" });
+    expect(
+      screen.getByText("Keywords chosen by the cloud model from the story will be saved to your account and checked in Wisconsin and Congress for new bills every night: rent increases, tenant notice. The article is not saved."),
+    ).toBeTruthy();
   });
 
-  it("Create watch calls create once with the exact words, both places and from article", async () => {
-    const create = setup();
-    open();
+  it("Cancel sends nothing and closes", () => {
+    const { create, onClose } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(create).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["device", "cloud"] as const)("Create watch calls create once with the exact words, both places, from article and chosenBy %s", async (chosenBy) => {
+    const { create } = setup({ chosenBy });
     fireEvent.click(screen.getByRole("button", { name: "Create watch" }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-    expect(create).toHaveBeenCalledWith({ keywords: ["rent increases", "tenant notice"], where: "both", from: "article" });
+    expect(create).toHaveBeenCalledWith({ keywords: ["rent increases", "tenant notice"], where: "both", from: "article" }, chosenBy);
     const done = await screen.findByRole("status");
     expect(done.textContent).toBe('Watching "Rent increases and tenant notice". See it in Topic watches.');
     expect(within(done).getByRole("link", { name: "Topic watches" }).getAttribute("href")).toBe("watches.html");
   });
 
   it("uses the single place that was searched", async () => {
-    const create = setup({ places: ["us"] });
-    open();
+    const { create } = setup({ places: ["us"] });
     expect(screen.getByText(/check Congress for new bills every night/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Create watch" }));
-    await waitFor(() => expect(create).toHaveBeenCalledWith({ keywords: ["rent increases", "tenant notice"], where: "us", from: "article" }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith({ keywords: ["rent increases", "tenant notice"], where: "us", from: "article" }, "device"));
   });
 
   it("says nothing was saved when it fails, and Retry tries again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const create = vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValue(OK);
     setup({ create });
-    open();
     fireEvent.click(screen.getByRole("button", { name: "Create watch" }));
     expect(await screen.findByText("Could not create the watch. Nothing was saved.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -72,11 +66,28 @@ describe("WatchTopic", () => {
     expect(create).toHaveBeenCalledTimes(2);
   });
 
-  it("is not offered with no words or no place searched", () => {
-    setup({ keywords: [] });
-    expect(screen.queryByRole("button", { name: "Watch this topic" })).toBeNull();
+  it("shows the server's own words for a refused watch, with no Retry that could not help", async () => {
+    const refusal = Object.assign(new Error('"Tammy Baldwin" looks like a lawmaker\'s name. Topic watches follow issues, not people.'), { code: "functions/invalid-argument" });
+    setup({ create: vi.fn().mockRejectedValue(refusal) });
+    fireEvent.click(screen.getByRole("button", { name: "Create watch" }));
+    expect(await screen.findByText(refusal.message)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+  });
+
+  it("shows the cap message the same way", async () => {
+    const refusal = Object.assign(new Error("You have 10 topic watches. Delete one to add another."), { code: "functions/resource-exhausted" });
+    setup({ create: vi.fn().mockRejectedValue(refusal) });
+    fireEvent.click(screen.getByRole("button", { name: "Create watch" }));
+    expect(await screen.findByText("You have 10 topic watches. Delete one to add another.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("draws nothing with no words or no place searched", () => {
+    const { container } = render(<WatchTopic keywords={[]} places={["us"]} chosenBy="device" create={vi.fn()} watchesHref="w" onClose={() => {}} />);
+    expect(container.textContent).toBe("");
     cleanup();
-    setup({ places: [] });
-    expect(screen.queryByRole("button", { name: "Watch this topic" })).toBeNull();
+    const second = render(<WatchTopic keywords={["rent"]} places={[]} chosenBy="device" create={vi.fn()} watchesHref="w" onClose={() => {}} />);
+    expect(second.container.textContent).toBe("");
   });
 });

@@ -102,8 +102,7 @@ describe("no bills found", () => {
     show({ related: none() });
     expect(screen.getByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
     expect(screen.getByText('Sidebar found the topic "landlord tax credits" but no bill in Wisconsin or Congress matches it yet.')).toBeTruthy();
-    // The only control is the outlined "Watch this topic"; there is still no filled (primary) action here.
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Watch this topic"]);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("names Wisconsin when only Wisconsin was searched", () => {
@@ -295,26 +294,13 @@ describe("resultsHavePrimary mirrors which Results branches render a filled butt
 });
 
 describe("Watch this topic in the results", () => {
-  const WATCH = "Watch this topic";
-  const related = (over: Partial<Extract<RelatedResult, { state: "related" }>> = {}): RelatedResult =>
-    ({ state: "related", picks: [], judged: 3, keywords: ["rent"], searched: ["wi", "us"], failed: [], ...over });
-
-  it("is offered with the related bills and with the none-found card", () => {
-    show({ related: related() });
-    expect(screen.getByRole("button", { name: WATCH })).toBeTruthy();
-    cleanup();
-    show({ related: none() });
-    expect(screen.getByRole("button", { name: WATCH })).toBeTruthy();
-  });
-
-  it("is not offered when nothing was searched, when the search failed, or when the cloud chose the words", () => {
-    show({ related: none({ reason: "not-searched", judged: 0, searched: [] }) });
-    expect(screen.queryByRole("button", { name: WATCH })).toBeNull();
-    cleanup();
-    show({ related: { state: "error", searched: [], failed: ["wi"] } });
-    expect(screen.queryByRole("button", { name: WATCH })).toBeNull();
-    cleanup();
-    show({ related: related(), searchVia: "cloud" });
-    expect(screen.queryByRole("button", { name: WATCH })).toBeNull();
+  it("hands the words and the places searched to onWatch, also when the cloud chose them", async () => {
+    for (const via of ["device", "cloud"] as const) {
+      const onWatch = vi.fn(async () => {});
+      show({ related: none(), onWatch, searchVia: via });
+      fireEvent.click(screen.getByRole("button", { name: "Watch this topic" }));
+      expect(onWatch).toHaveBeenCalledWith({ phrases: ["landlord tax credits", "rent"], places: ["wi", "us"] });
+      cleanup();
+    }
   });
 });

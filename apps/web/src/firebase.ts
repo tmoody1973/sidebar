@@ -63,8 +63,8 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
 const createWatchCallable = httpsCallable<CreateWatchInput, CreateWatchResult>(functions, "createWatch");
 
 // Saving a watch is the reader's opt-in: the words they chose are kept in the account and checked every night.
-export async function createWatch(input: CreateWatchInput): Promise<CreateWatchResult> {
+export async function createWatch(input: CreateWatchInput, chosenBy: "device" | "cloud" = "device"): Promise<CreateWatchResult> {
   await ensureSignedIn();
-  await ledger.append({ task: "Create topic watch", where: "account", door: "none", sent: createWatchSent(input.keywords, input.where, input.from) });
+  await ledger.append({ task: "Create topic watch", where: "account", door: "none", sent: createWatchSent(input.keywords, input.where, input.from, chosenBy) });
   return (await createWatchCallable(input)).data;
 }

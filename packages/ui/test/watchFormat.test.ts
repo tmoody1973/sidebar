@@ -29,6 +29,12 @@ describe("metaLine", () => {
   it("says when a watch is paused", () => {
     expect(metaLine(watch({ where: "us", paused: true }), NOW)).toBe("Congress · last checked today, 2:00 AM · paused");
   });
+  it("does not blame the index when a place's search failed as the watch was created", () => {
+    const created = at(10, 30, 9);
+    expect(metaLine(watch({ skipped: ["wi"], createdAt: created, lastRunAt: created }), NOW)).toBe(
+      "Congress and Wisconsin · last checked today, 9:00 AM · Wisconsin was not searched when you created this watch. Sidebar tries again tonight.",
+    );
+  });
   it("says which place was not checked", () => {
     expect(metaLine(watch({ skipped: ["wi"] }), NOW)).toBe(
       "Congress and Wisconsin · last checked today, 2:00 AM · Wisconsin not checked: Sidebar's Wisconsin index is out of date.",
@@ -69,6 +75,11 @@ describe("createWatchSent", () => {
   it("lists the words, the place and where they are saved", () => {
     expect(createWatchSent(["school funding", "voucher"], "both", "typed")).toBe(
       'Keywords you chose: "school funding", "voucher". Where: Congress and Wisconsin. Saved to your Sidebar account and checked against official records every night.',
+    );
+  });
+  it("says the cloud model chose them, mirroring the search row, when it did", () => {
+    expect(createWatchSent(["insulin"], "us", "article", "cloud")).toBe(
+      'Keywords chosen by the cloud model from the story: "insulin". Where: Congress. Saved to your Sidebar account and checked against official records every night.',
     );
   });
   it("says the words were chosen on the device for a story", () => {
