@@ -125,7 +125,9 @@ export const buildBillIndex = onSchedule(
 );
 
 // Every night at 05:30, an hour after the index is built: look for new bills for each topic watch, in the index only.
-// Scheduled functions may run up to 1,800 s (firebase-functions 7.4.0 options.js); 10,000 watches take about 2 minutes.
+// Scheduled functions may run up to 1,800 s (firebase-functions 7.4.0 options.js). Each watch costs one read of its listed bills and one write;
+// they run 20 at a time. Estimate, not measured: at about 100 ms of Firestore time per watch, 10,000 watches take under 2 minutes of waiting
+// in total, and the whole run stays far inside the limit. Measure with the first real nightly run before relying on it.
 export const checkWatches = onSchedule(
   { schedule: "30 5 * * *", timeZone: "America/Chicago", memory: "1GiB", timeoutSeconds: 1800, maxInstances: 1, retryCount: 0 },
   async () => {

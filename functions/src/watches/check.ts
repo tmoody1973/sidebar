@@ -14,21 +14,22 @@ export interface CheckDeps {
   index(id: string): Promise<readonly IndexedBill[] | null>;
   now(): Date;
 }
+const CONCURRENCY = 20;
 export interface CheckSummary { checked: number; added: number; skipped: number; failed: number }
 
 async function checkOne(l: WatchListing, indexOf: (place: WatchPlace) => Promise<readonly IndexedBill[] | null>, now: Date) {
   const skipped: WatchPlace[] = [];
   const found: NewMatch[] = [];
-  let room = MAX_UNDISMISSED_MATCHES - l.undismissed;
+  const { matchIds, undismissed } = await l.matches();
+  let room = MAX_UNDISMISSED_MATCHES - undismissed;
   for (const place of placesOf(l.watch.where)) {
     const index = await indexOf(place);
     if (!index) { skipped.push(place); continue; }
-    const hits = searchIndex(index, l.watch.keywords, { policyAreas: [], memberIds: [] })
-      .filter((b) => b.matched.length > 0)
-      .slice(0, MAX_UNDISMISSED_MATCHES);
+    // searchIndex returns at most 20 bills, best first; bills already listed are skipped below, and `room` caps what is added.
+    const hits = searchIndex(index, l.watch.keywords, { policyAreas: [], memberIds: [] }).filter((b) => b.matched.length > 0);
     for (const b of hits) {
       if (room <= 0) break;
-      if (l.matchIds.has(b.billId) || found.some((f) => f.billId === b.billId)) continue;
+      if (matchIds.has(b.billId) || found.some((f) => f.billId === b.billId)) continue;
       found.push({ billId: b.billId, title: b.title, foundAt: now });
       room -= 1;
     }
@@ -45,8 +46,7 @@ export async function runWatchChecks(d: CheckDeps): Promise<CheckSummary> {
     return loaded.get(id)!;
   };
   const out = { checked: 0, added: 0, skipped: 0, failed: 0 };
-  for await (const l of d.store.listAll()) {
-    if (l.watch.paused) continue;
+  const run = async (l: WatchListing) => {
     try {
       const { skipped, found } = await checkOne(l, indexOf, now);
       const kept = await d.store.finishRun(l.path, { at: now, skipped }, found);
@@ -57,6 +57,17 @@ export async function runWatchChecks(d: CheckDeps): Promise<CheckSummary> {
       out.failed += 1;
       warn("A watch could not be checked", { failure: failure instanceof Error ? failure.name : "error" });
     }
+  };
+  // Watches are checked CONCURRENCY at a time: each needs its own Firestore reads and writes, so one after another is slow at scale.
+  let batch: Promise<void>[] = [];
+  for await (const l of d.store.listAll()) {
+    if (l.watch.paused) continue;
+    batch.push(run(l));
+    if (batch.length >= CONCURRENCY) {
+      await Promise.all(batch);
+      batch = [];
+    }
   }
+  await Promise.all(batch);
   return out;
 }

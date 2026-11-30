@@ -20,7 +20,12 @@ export interface NewWatch {
 export interface NewMatch { billId: string; title: string; foundAt: Date }
 export type StoredWatch = NewWatch;
 
-export interface WatchListing { path: string; watch: StoredWatch; matchIds: Set<string>; undismissed: number }
+/** matches() is read per watch, inside the check's own concurrency, so one unreadable watch fails alone. */
+export interface WatchListing {
+  path: string;
+  watch: StoredWatch;
+  matches(): Promise<{ matchIds: Set<string>; undismissed: number }>;
+}
 
 export interface WatchStore {
   count(uid: string): Promise<number>;
@@ -59,12 +64,13 @@ export function firestoreWatchStore(db: Firestore): WatchStore {
     async *listAll() {
       // No filter: a collection-group query with a filter would need an index, and every watch is read anyway.
       for await (const snap of db.collectionGroup("watches").stream() as AsyncIterable<FirebaseFirestore.QueryDocumentSnapshot>) {
-        const matches = await snap.ref.collection("matches").select("dismissed").get();
         yield {
           path: snap.ref.path,
           watch: snap.data() as unknown as StoredWatch,
-          matchIds: new Set(matches.docs.map((m) => m.id)),
-          undismissed: matches.docs.filter((m) => m.get("dismissed") !== true).length,
+          matches: async () => {
+            const found = await snap.ref.collection("matches").select("dismissed").get();
+            return { matchIds: new Set(found.docs.map((m) => m.id)), undismissed: found.docs.filter((m) => m.get("dismissed") !== true).length };
+          },
         };
       }
     },

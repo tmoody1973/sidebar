@@ -14,13 +14,17 @@ const WI_INDEX = [bill("wi-2025-ab-50", "School funding in Wisconsin"), ...Array
 const watch = (over: Partial<StoredWatch> = {}): StoredWatch => ({
   keywords: ["school funding"], where: "us", from: "typed", paused: false, createdAt: new Date("2026-11-01"), lastRunAt: new Date("2026-11-30"), skipped: [], ...over,
 });
-const listing = (path: string, w: StoredWatch, matchIds: string[] = [], undismissed = matchIds.length): WatchListing => ({ path, watch: w, matchIds: new Set(matchIds), undismissed });
+const listing = (path: string, w: StoredWatch, matchIds: string[] = [], undismissed = matchIds.length): WatchListing => ({
+  path, watch: w, matches: async () => ({ matchIds: new Set(matchIds), undismissed }),
+});
+/** A watch whose listed matches cannot be read. */
+const unreadable = (path: string, w: StoredWatch): WatchListing => ({ path, watch: w, matches: async () => Promise.reject(new Error("unavailable")) });
 
-function setup(listings: (WatchListing | Error)[], finish: WatchStore["finishRun"] = async () => true) {
+function setup(listings: WatchListing[], finish: WatchStore["finishRun"] = async () => true) {
   const finishRun = vi.fn(finish);
   const store: WatchStore = {
     count: vi.fn(), findSame: vi.fn(), create: vi.fn(),
-    listAll: () => (async function* () { for (const l of listings) { if (l instanceof Error) throw l; yield l; } })(),
+    listAll: () => (async function* () { for (const l of listings) yield l; })(),
     finishRun,
   };
   const index = vi.fn(async (id: string): Promise<readonly IndexedBill[] | null> => (id === "us-119" ? US_INDEX : id === "wi-2025" ? WI_INDEX : null));
@@ -51,7 +55,15 @@ describe("runWatchChecks", () => {
     const ids = added(s).map((m) => m.billId);
     expect(ids).not.toContain("us-119-hr-1");
     expect(ids).not.toContain("us-119-hr-2");
-    expect(ids).toHaveLength(7); // the top 10 matches, less the 3 already listed; room for 9 (one of the 3 is still shown)
+    expect(ids).toHaveLength(9); // room for 9 (10 allowed, 1 of the 3 listed is still shown); the 3 listed are skipped
+  });
+
+  it("still finds a new match when the first 10 matches are all listed already", async () => {
+    // 14 federal bills match. hr-1..hr-10 were listed before (5 of them dismissed since), so room for 5 more remains: hr-11..hr-14.
+    const listed = Array.from({ length: 10 }, (_, i) => `us-119-hr-${i + 1}`);
+    const s = setup([listing("users/u1/watches/a", watch(), listed, 5)]);
+    await go(s);
+    expect(added(s).map((m) => m.billId)).toEqual(["us-119-hr-11", "us-119-hr-12", "us-119-hr-13", "us-119-hr-14"]);
   });
 
   it("adds nothing once 10 are shown", async () => {
@@ -84,6 +96,32 @@ describe("runWatchChecks", () => {
   it("writes no matches for a watch deleted during the run, and still counts it checked", async () => {
     const s = setup([listing("users/u1/watches/a", watch())], async () => false);
     expect(await go(s)).toEqual({ checked: 1, added: 0, skipped: 0, failed: 0 });
+  });
+
+  it("counts a watch whose listed matches cannot be read and checks the ones after it", async () => {
+    const s = setup([listing("users/u1/watches/a", watch()), unreadable("users/u2/watches/b", watch()), listing("users/u3/watches/c", watch())]);
+    const out = await go(s);
+    expect(out).toEqual({ checked: 2, added: 20, skipped: 0, failed: 1 });
+    expect(s.finishRun.mock.calls.map((c) => c[0])).toEqual(["users/u1/watches/a", "users/u3/watches/c"]);
+  });
+
+  it("checks at most 20 watches at a time, and more than one", async () => {
+    let open = 0;
+    let peak = 0;
+    const s = setup(
+      Array.from({ length: 45 }, (_, i) => listing(`users/u${i}/watches/w`, watch())),
+      async () => {
+        open += 1;
+        peak = Math.max(peak, open);
+        await new Promise((r) => setTimeout(r, 2));
+        open -= 1;
+        return true;
+      },
+    );
+    const out = await go(s);
+    expect(out.checked).toBe(45);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(20);
   });
 
   it("counts a failing watch and carries on with the next", async () => {
