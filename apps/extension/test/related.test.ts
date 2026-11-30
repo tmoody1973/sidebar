@@ -196,3 +196,72 @@ describe("findRelated", () => {
     expect(r.state === "related" && r.picks.map((p) => p.billId)).toEqual(["us-119-hr-2", "us-119-hr-1"]);
   });
 });
+
+describe("findRelated: names stay on the device", () => {
+  const sent = async (lawmaker: string, over: Partial<Issues>) => {
+    const d = deps({ findIssues: vi.fn(async () => issues({ lawmakers: [{ name: lawmaker }], topics: [], billTerms: [], ...over })), searchRelated: vi.fn(async () => []) });
+    const r = await findRelated(page, d, ["us"]);
+    return { r, calls: vi.mocked(d.searchRelated).mock.calls.map((c) => c[0].keywords) };
+  };
+
+  it("blocks every part of a hyphenated surname", async () => {
+    const { calls } = await sent("Alexandria Ocasio-Cortez", { topics: ["Ocasio-Cortez housing plan", "Cortez housing", "housing costs"] });
+    expect(calls).toEqual([["housing costs"]]);
+  });
+
+  it("ignores a generational suffix", async () => {
+    const { calls } = await sent("John Smith Jr.", { billTerms: ["Smith farm bill", "farm credit"] });
+    expect(calls).toEqual([["farm credit"]]);
+  });
+
+  it("blocks a possessive and punctuation-joined name; over-blocking 'foster care' is deliberate", async () => {
+    const { calls } = await sent("Bill Foster", { topics: ["Foster's AI bill", "Foster, AI", "Foster.AI", "foster care", "AI bill"] });
+    expect(calls).toEqual([["AI bill"]]);
+  });
+
+  it("blocks a name given as one word", async () => {
+    const { calls } = await sent("Foster", { topics: ["Foster plan", "stress testing"] });
+    expect(calls).toEqual([["stress testing"]]);
+  });
+
+  it("sends nothing when every phrase is blocked", async () => {
+    const { r, calls } = await sent("Alexandria Ocasio-Cortez", { topics: ["Ocasio housing"], billTerms: ["Cortez act"] });
+    expect(calls).toEqual([]);
+    expect(r).toEqual({ state: "none", reason: "not-searched", judged: 0, keywords: [], searched: [] });
+  });
+
+  it("removes every blocked word from the story words, so 'Foster' never matches a foster-care bill", async () => {
+    const d = deps({ searchRelated: vi.fn(async () => [bill(1, "Foster Care Act")]), judgeRelatedMany: same });
+    const r = await findRelated(page, d, ["us"]);
+    expect(r.state === "related" && r.picks[0]!.reason).toBe("");
+  });
+});
+
+describe("findRelated: judging slots and no place", () => {
+  const ten = Array.from({ length: 10 }, (_, i) => bill(i + 1, `Financial Risk Act ${i}`));
+
+  it("a place that answers gets all eight slots when the other cannot be reached", async () => {
+    const searchRelated = vi.fn(async ({ jurisdiction }: { jurisdiction: "us" | "wi" }) => { if (jurisdiction === "wi") throw new Error("down"); return ten; });
+    const d = deps({ searchRelated, judgeRelatedMany: same });
+    const r = await findRelated(page, d, ["wi", "us"]);
+    expect(vi.mocked(d.judgeRelatedMany).mock.calls.map((c) => c[0].titles.length)).toEqual([4, 4]);
+    expect(r).toMatchObject({ judged: 8, failed: ["wi"] });
+  });
+
+  it("when both answer and one has no bills, the other judges only its top four", async () => {
+    const d = deps({ searchRelated: vi.fn(async ({ jurisdiction }) => (jurisdiction === "wi" ? [] : ten)) });
+    const r = await findRelated(page, d, ["wi", "us"]);
+    expect(vi.mocked(d.judgeRelatedMany).mock.calls.map((c) => c[0].titles.length)).toEqual([4]);
+    expect(r).toMatchObject({ judged: 4 });
+  });
+
+  it("with no place chosen, no model call and no search is made", async () => {
+    const d = deps();
+    const stages: Stage[] = [];
+    expect(await findRelated(page, d, [], (s) => stages.push(s))).toEqual({ state: "none", reason: "not-searched", judged: 0, keywords: [], searched: [] });
+    expect(d.findIssues).not.toHaveBeenCalled();
+    expect(d.searchRelated).not.toHaveBeenCalled();
+    expect(stages).toEqual([]);
+  });
+});
+

@@ -48,6 +48,17 @@ function reasonFor(c: Candidate, shared: string[], members: readonly Member[]): 
   return parts.join(" ");
 }
 
+const words = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const HONORIFICS = new Set(["rep", "sen", "representative", "senator", "mr", "mrs", "ms", "dr", "hon"]);
+const SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
+// Every word of the name except the first (after a title like "Rep."), minus a generational suffix; one-word names block that word.
+function blockedWords(name: string): string[] {
+  const w = words(name);
+  while (w.length > 1 && HONORIFICS.has(w[0]!)) w.shift();
+  while (w.length > 1 && SUFFIXES.has(w.at(-1)!)) w.pop();
+  return (w.length === 1 ? w : w.slice(1)).filter((x) => x.length >= 2);
+}
+
 const chunks = <T>(xs: readonly T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
 export async function findRelated(
@@ -57,17 +68,19 @@ export async function findRelated(
   onStage?: (stage: Stage) => void,
 ): Promise<RelatedResult> {
   const chosen = PLACES.filter((p) => places.includes(p));
+  if (chosen.length === 0) return { state: "none", reason: "not-searched", judged: 0, keywords: [], searched: [] };
   onStage?.({ step: "topics" });
   const issues = await deps.findIssues({ headline: page.title, text: page.text });
-  // Names stay on the device: a search phrase that contains a named lawmaker's last name is dropped
-  // (the matched member is sent as an ID instead, to the Congress search only). Review finding 2026-11-28.
-  const lastNames = issues.lawmakers.map((l) => l.name.trim().split(/\s+/).at(-1)!.toLowerCase()).filter((n) => n.length >= 2);
+  // Names stay on the device: a phrase with any word of a named lawmaker's name (but the first) is dropped; the matched
+  // member goes as an ID instead, to the Congress search only. One tokenizer and one blocked list serve the search phrases
+  // and the story words, so they cannot drift. Over-blocking costs recall; a leaked name breaks a promise.
+  const blocked = new Set(issues.lawmakers.flatMap((l) => blockedWords(l.name)));
   const seen = new Set<string>();
   const keywords = [...issues.topics, ...issues.billTerms]
-    .filter((t) => !t.toLowerCase().split(/[\s'\u2019-]+/).some((w) => lastNames.includes(w)))
+    .filter((t) => !words(t).some((w) => blocked.has(w)))
     .filter((t) => !seen.has(t.toLowerCase()) && !!seen.add(t.toLowerCase()))
     .slice(0, MAX_PHRASES);
-  if (chosen.length === 0 || keywords.length === 0) return { state: "none", reason: "not-searched", judged: 0, keywords, searched: [] };
+  if (keywords.length === 0) return { state: "none", reason: "not-searched", judged: 0, keywords, searched: [] };
 
   const memberIds = [...new Set(issues.lawmakers.flatMap((l) => matchMember(deps.members, { name: l.name }) ?? []))].slice(0, 3);
   onStage?.({ step: "searching", places: chosen });
@@ -79,9 +92,8 @@ export async function findRelated(
 
   // Code ranks, and filters nothing: bills found by more phrases, then more shared title words, then a named sponsor.
   // Lawmaker names are removed first, so "Foster" never matches a foster-care bill.
-  const names = issues.lawmakers.flatMap((l) => l.name.split(/\s+/));
-  const storyWords = [page.title, ...keywords].join(" ").split(/\s+/).filter((w) => !names.includes(w)).join(" ");
-  const perPlace = MAX_JUDGED / searched.length;
+  const storyWords = words([page.title, ...keywords].join(" ")).filter((w) => !blocked.has(w)).join(" ");
+  const perPlace = MAX_JUDGED / searched.length; // places that answered share eight slots: one that answers alone gets all eight (two lists, inside the cloud allowance)
   const lists = settled.flatMap((r, i) => {
     if (r.status !== "fulfilled") return [];
     const ranked = r.value
