@@ -21,6 +21,7 @@ import {
   type SummaryLanguage,
   type Votes,
 } from "@sidebar/core";
+import type { PageTarget } from "../page/types";
 
 export interface Page {
   title: string;
@@ -30,6 +31,9 @@ export interface Page {
   published?: string;
   dateline?: string;
   lang?: string;
+  /** The tab and document the text was read from, and what was read. Only the highlights use them; nothing sends them. */
+  target?: PageTarget;
+  scope?: "selection" | "article";
 }
 
 export interface PipelineDeps {
@@ -45,7 +49,7 @@ export interface PipelineDeps {
 export type CardResult =
   // quote: the article sentences that matched, or null when the page has no sentence there (a bill page's menus).
   // Private text: shown in the panel, never sent or copied (rule 2).
-  | { kind: "card"; record: BillRecord; stage: StageResult; assumed: boolean; votes: Votes; quote: string | null; language: SummaryLanguage }
+  | { kind: "card"; record: BillRecord; stage: StageResult; assumed: boolean; votes: Votes; quote: string | null; mention: string; language: SummaryLanguage }
   | { kind: "lookup-error"; billId: string; label: string };
 
 export type PipelineResult =
@@ -168,7 +172,7 @@ export async function runPipeline(page: Page, deps: PipelineDeps): Promise<Pipel
   const cards: CardResult[] = [];
   plan.forEach(({ c, tries }, i) => {
     const result = results[i]!;
-    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed: used[i]!.assumed, votes: result.votes, quote: storyQuote(c.quoteSnippet, c.raw), language: summaryLanguage(page.lang) });
+    if (result.kind === "fit") cards.push({ kind: "card", record: result.record, stage: stageFromRecord(result.record), assumed: used[i]!.assumed, votes: result.votes, quote: storyQuote(c.quoteSnippet, c.raw), mention: c.raw, language: summaryLanguage(page.lang) });
     else if (result.kind === "error") cards.push({ kind: "lookup-error", billId: formatBillId({ jurisdiction: c.jurisdiction, congressOrSession: tries[0]!.session, type: c.type, number: c.number }), label: displayNumber(c) });
     else dropped += 1;
   });

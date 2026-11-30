@@ -157,3 +157,25 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 - Chrome measurement on the eleven test stories (on-device model, 2026-11-30 09:18 CST, both indexes live), against the same run with the live search that morning: cards shown 22 (was 18); cards that are on the hand-built list of known related bills 4 (was 4); stories with no card 2 (was 3); median time per story 34 s (was 30 s). Reading every card: 21 of 22 are on the story's topic; one is weak ("Financial Reporting Threshold Modernization Act" for a story about AI financial risk, shown on two generic shared words from two different search phrases). The data-center story found its two bills in the morning run and none in this one: the on-device model chose different search phrases ("grid expansion" rather than "data center"), so phrase choice, not the search, still decides most misses. Raw results: .superpowers/sdd/2026-11-30-related-bills-two-places/out-related-device-3.rows.json (not committed).
 
 **In my words:**
+
+## 2026-11-30 — The History tab needed no new backend
+
+- **Expected:** A full action history would need a new request to Congress.gov and a redeploy of the cloud functions.
+- **Happened:** Reading the lookup code first showed it already asked Congress.gov for 250 actions and kept every Wisconsin action, so the stored bill record already held the history. The real mess was in the data, not the plumbing: Congress.gov lists newest first, Open States oldest first, the same action can appear twice under two source codes, and some actions have no date. Building the stage dates on the same per-action rule as the stage label meant the timeline and the label cannot disagree. A style check on the citations found that APA 7 and Chicago give no pattern for a state bill, and the Chicago manual sits behind a login.
+- **Now believe:** Read what the stored record carries before planning a backend change. And when two parts of a page show the same fact (a stage and its date), derive both from one rule.
+
+## 2026-11-30 — Hand the page words, not positions
+
+- **Expected:** Because the model had read the article, Sidebar could tell the page exactly where each bill number sat, and the highlight could point there.
+- **Happened:** The model never read the live page. It read a cleaned copy (menus and footers removed, a blank line added after every block), so a position in that copy points at nothing in the real page. Passing positions was a dead end. What works is passing the words: the panel sends each phrase as the story wrote it, after checking the phrase really is in the text the model read, and a small script re-finds it in the live page, one block at a time so a number never matches across two paragraphs. A real browser test also showed something the docs did not say: marks set from the extension's isolated world paint fine, but the page's own scripts can see the highlight list.
+- **Now believe:** Pass words, not positions, across any boundary where the text may have been cleaned on the way. Check each word against what was read, skip what is not found (a missed mark is fine, a wrong mark is not), and test the claim "the page is unchanged" by comparing the page's HTML before and after, not by looking.
+
+**In my words:**
+
+## 2026-11-30 — One settings page per computer turned out to mean two
+
+- **Expected:** A single Settings page would hold every choice, and a reader who set "On-device only" would have it everywhere.
+- **Happened:** Sidebar runs as two separate things, the website and the Chrome extension, and each keeps its own storage; a web page cannot read an extension's. Syncing them through the account would also have meant sending the reader's private "personal context" text to the cloud, which the hard rules forbid. So each copy has its own settings and each Settings page says which copy it changes. Building the page also showed how many designed settings control features that do not exist yet; those are shown with the unusable options switched off and a line saying what will use them. Two owner requests arrived mid-build (sign out, and install steps for a file-based install); both changed what the setup page and the navigation say.
+- **Now believe:** Every settings screen has to say which copy it changes, and any text that must stay private is a reason not to sync. A control that does nothing should say so on the screen rather than pretend.
+
+**In my words:**

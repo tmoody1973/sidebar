@@ -19,6 +19,8 @@ export interface DocketPageProps {
   addBill(record: BillRecord): Promise<void>;
   removeBill(billId: string): Promise<void>;
   billHref(billId: string): string;
+  /** Website only: the empty state links to the install page. */
+  extensionHref?: string;
   now?: () => Date;
 }
 
@@ -27,7 +29,7 @@ const SECONDARY = `${BUTTON} border border-[#D0D5DD] bg-white text-[#101828]`;
 const CARD = "flex flex-col gap-2 rounded-xl border border-[#E4E7EC] bg-white p-5";
 const csvName = (now: Date) => `sidebar-docket-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}.csv`;
 
-export function DocketPage({ loadEntries, lookupBill, addBill, removeBill, billHref, now: clock = () => new Date() }: DocketPageProps) {
+export function DocketPage({ loadEntries, lookupBill, addBill, removeBill, billHref, extensionHref, now: clock = () => new Date() }: DocketPageProps) {
   const [view, setView] = useState<View>({ kind: "loading" });
   const [filter, setFilter] = useState<DocketFilter>(NO_FILTER);
   const [status, setStatus] = useState("");
@@ -163,6 +165,11 @@ export function DocketPage({ loadEntries, lookupBill, addBill, removeBill, billH
         <section className={CARD}>
           <h2 className="font-semibold">Your docket is empty</h2>
           <p className="text-sm text-[#344054]">Open a news story, click Sidebar in the toolbar, read the article, then click Save to docket on a bill.</p>
+          {extensionHref && (
+            <a href={extensionHref} className="inline-flex min-h-11 items-center self-start text-sm font-semibold text-[#1F4FD8] underline">
+              Get the extension
+            </a>
+          )}
         </section>
       )}
 

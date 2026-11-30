@@ -1150,26 +1150,33 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       const foot = screen.getByRole("contentinfo");
       const settings = within(foot).getByRole("button", { name: "Settings" });
       expect(settings.className).toContain("min-h-11");
-      expect(screen.queryByRole("group", { name: "AI mode" })).toBeNull();
+      expect(screen.queryByRole("radiogroup", { name: "AI mode" })).toBeNull();
       fireEvent.click(settings);
-      expect(screen.getByRole("group", { name: "AI mode" })).toBeTruthy();
+      expect(screen.getByRole("radiogroup", { name: "AI mode" })).toBeTruthy();
       expect(settings.getAttribute("aria-expanded")).toBe("true");
       fireEvent.click(settings);
-      expect(screen.queryByRole("group", { name: "AI mode" })).toBeNull();
+      expect(screen.queryByRole("radiogroup", { name: "AI mode" })).toBeNull();
       fireEvent.click(settings);
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
-      expect(screen.queryByRole("group", { name: "AI mode" })).toBeNull();
+      expect(screen.queryByRole("radiogroup", { name: "AI mode" })).toBeNull();
+    });
+
+    it("the card links to all settings, which open in their own page", () => {
+      render(<App />);
+      fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "All settings" }));
+      expect(chrome.tabs.create).toHaveBeenCalledWith({ url: expect.stringContaining("settings.html") });
     });
 
     it("choosing On-device only writes the store and removes the cloud button at once", async () => {
       render(<App />);
       expect(await screen.findByRole("button", { name: "Continue with cloud" })).toBeTruthy();
       fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
-      fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
+      fireEvent.click(screen.getByRole("radio", { name: "On-device only" }));
       expect(await screen.findByText(/Sidebar is set to On-device only/)).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
       expect(store.aiMode).toBe("device-only");
-      fireEvent.click(screen.getByRole("button", { name: "On-device first" }));
+      fireEvent.click(screen.getByRole("radio", { name: "On-device first" }));
       expect(await screen.findByRole("button", { name: "Continue with cloud" })).toBeTruthy();
     });
   });
@@ -1178,11 +1185,11 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     it("switching AI mode to On-device only while the consent card is open", async () => {
       await openCloud();
       fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
-      fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
+      fireEvent.click(screen.getByRole("radio", { name: "On-device only" }));
       await vi.waitFor(() => expect(consentCard()).toBeNull());
       expect(screen.queryByRole("button", { name: "Send article text" })).toBeNull();
       expect(ai.approveCloudStep).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: "On-device first" }));
+      fireEvent.click(screen.getByRole("radio", { name: "On-device first" }));
       await screen.findByRole("button", { name: "Continue with cloud" });
       expect(consentCard()).toBeNull(); // closed, not hidden: it does not come back by itself
     });
@@ -1358,8 +1365,8 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
   describe("F: no dead ends when the cloud is switched off and there is no model", () => {
     const switchOff = async () => {
       fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
-      fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
-      await vi.waitFor(() => expect(screen.getByRole("button", { name: "On-device only" }).getAttribute("aria-pressed")).toBe("true"));
+      fireEvent.click(screen.getByRole("radio", { name: "On-device only" }));
+      await vi.waitFor(() => expect(screen.getByRole("radio", { name: "On-device only" }).getAttribute("aria-checked")).toBe("true"));
     };
 
     it("'The cloud read did not finish' goes back to the no-model card", async () => {
@@ -1422,8 +1429,8 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       }) as never;
       render(<App />);
       fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
-      fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
-      await vi.waitFor(() => expect(screen.getByRole("button", { name: "On-device only" }).getAttribute("aria-pressed")).toBe("true"));
+      fireEvent.click(screen.getByRole("radio", { name: "On-device only" }));
+      await vi.waitFor(() => expect(screen.getByRole("radio", { name: "On-device only" }).getAttribute("aria-checked")).toBe("true"));
       await act(async () => {
         await new Promise((r) => setTimeout(r, 20)); // the save and its own reload finish first
       });
@@ -1432,7 +1439,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
         late({ aiMode: "device-first" }); // the stale first read lands last
         await new Promise((r) => setTimeout(r, 20));
       });
-      expect(screen.getByRole("button", { name: "On-device only" }).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByRole("radio", { name: "On-device only" }).getAttribute("aria-checked")).toBe("true");
       expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
     });
 
@@ -1444,11 +1451,11 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
         throw new Error("quota");
       }) as never;
       fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
-      fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
-      expect(screen.getByRole("button", { name: "On-device first" }).getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(screen.getByRole("radio", { name: "On-device only" }));
+      expect(screen.getByRole("radio", { name: "On-device first" }).getAttribute("aria-checked")).toBe("true");
       expect(await screen.findByText("Could not save this setting. Try again.")).toBeTruthy();
-      expect(screen.getByRole("button", { name: "On-device first" }).getAttribute("aria-pressed")).toBe("true");
-      expect(screen.getByRole("button", { name: "On-device only" }).getAttribute("aria-pressed")).toBe("false");
+      expect(screen.getByRole("radio", { name: "On-device first" }).getAttribute("aria-checked")).toBe("true");
+      expect(screen.getByRole("radio", { name: "On-device only" }).getAttribute("aria-checked")).toBe("false");
       expect(screen.getByRole("button", { name: "Continue with cloud" })).toBeTruthy();
     });
 
@@ -1465,7 +1472,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     const NEVER = "Cloud consent is set to Never, so Sidebar will not use the cloud. You can change this in Settings.";
     const openSettings = () => fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
     const pressed = (group: string) =>
-      [...screen.getByRole("group", { name: group }).querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+      [...screen.getByRole("radiogroup", { name: group }).querySelectorAll("[role=radio]")].filter((b) => b.getAttribute("aria-checked") === "true").map((b) => b.textContent);
 
     it("the no-model card says consent is Never; choosing 'Ask every time' in Settings brings the cloud back at once", async () => {
       store = { cloudConsent: "never" };
@@ -1474,7 +1481,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
       openSettings();
       await vi.waitFor(() => expect(pressed("Cloud consent")).toEqual(["Never"]));
-      fireEvent.click(screen.getByRole("button", { name: "Ask every time" }));
+      fireEvent.click(screen.getByRole("radio", { name: "Ask every time" }));
       expect(await screen.findByRole("button", { name: "Continue with cloud" })).toBeTruthy();
       expect(store.cloudConsent).toBe("ask");
       expect(pressed("Cloud consent")).toEqual(["Ask every time"]);
@@ -1495,7 +1502,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       render(<App />);
       expect(await screen.findByRole("button", { name: "Continue with cloud" })).toBeTruthy();
       openSettings();
-      fireEvent.click(screen.getByRole("button", { name: "Never" }));
+      fireEvent.click(screen.getByRole("radio", { name: "Never" }));
       expect(await screen.findByText(new RegExp(NEVER.slice(0, 40)))).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
       expect(store.cloudConsent).toBe("never");
@@ -1505,7 +1512,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       render(<App />);
       await screen.findByRole("button", { name: "Continue with cloud" });
       openSettings();
-      fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
+      fireEvent.click(screen.getByRole("radio", { name: "Always allow" }));
       await vi.waitFor(() => expect(store.cloudConsent).toBe("always"));
       fireEvent.click(screen.getByRole("button", { name: "Continue with cloud" }));
       expect(await screen.findByRole("region", { name: READ_CONSENT })).toBeTruthy();
@@ -1522,7 +1529,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       chrome.storage.local.set = (async () => {
         throw new Error("quota");
       }) as never;
-      fireEvent.click(screen.getByRole("button", { name: "Never" }));
+      fireEvent.click(screen.getByRole("radio", { name: "Never" }));
       expect(await screen.findByText("Could not save this setting. Try again.")).toBeTruthy();
       expect(pressed("Cloud consent")).toEqual(["Ask every time"]);
       expect(screen.getByRole("button", { name: "Continue with cloud" })).toBeTruthy();
@@ -1540,7 +1547,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       render(<App />);
       fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
       expect(await screen.findByText("Could not read this setting.")).toBeTruthy();
-      for (const name of ["On-device only", "On-device first"]) expect(screen.getByRole("button", { name }).getAttribute("aria-pressed")).toBe("false");
+      for (const name of ["On-device only", "On-device first"]) expect(screen.getByRole("radio", { name }).getAttribute("aria-checked")).toBe("false");
       expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
     });
 
@@ -1838,7 +1845,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       send();
       expect(await screen.findByRole("heading", { name: "The cloud read did not finish" })).toBeTruthy();
       fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
-      fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
+      fireEvent.click(screen.getByRole("radio", { name: "On-device only" }));
       expect(await screen.findByRole("heading", { name: CANNOT_RUN })).toBeTruthy();
       expect(screen.getByText(/Sidebar is set to On-device only, so it will not use the cloud\./)).toBeTruthy();
       expect(screen.queryByText(/Nothing has been sent/)).toBeNull();

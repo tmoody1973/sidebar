@@ -17,6 +17,7 @@ The article stays on your computer unless you approve a cloud read for it. Gemin
 | Bill cards for a story that cites a bill number (federal and Wisconsin) | Extension side panel |
 | Save to docket, with a "Changed since you last looked" strip | Panel button, docket page |
 | Bill page: header, five-stage timeline, sponsors, plain-language summary | Extension page and website |
+| Marks in the article: the bill numbers and named lawmakers behind the cards, underlined where the story writes them (drawn by the browser; nothing is added to the page) | News page, after Read |
 | Privacy ledger: every model call and request, with what left the device | Extension page and website |
 | On-device model download and status; Google Chrome detection | Panel header |
 | Anonymous account, one-hour sign-in pass to the website, Google sign-in on the website | Extension and website |
@@ -76,10 +77,14 @@ Sidebar drops any search phrase that has a word of the surname of a lawmaker its
 
 - **Two doors, and a third that opens only with your approval.** Article text enters Sidebar's on-device AI only through `packages/ai/src/private.ts`, which creates `ONLY_ON_DEVICE` model instances and nothing else. A test reads that file and fails if it ever mentions a cloud mode, and another checks every model it creates while running.
 - **Cloud reading, asked every time.** When there is no on-device model (still downloading, not downloaded yet, the computer cannot run it, or the browser is not Google Chrome), the panel offers to read the article with the cloud model. A consent card names the article and says exactly what would be sent; nothing is stored and it is asked again for every step (reading the article, and separately looking for related bills). The only code that can send article text to the cloud is `packages/ai/src/consented.ts`, and it refuses unless it is handed an approval that the card's "Send article text" button created. An approval covers one step and a fixed number of calls, and is refused when AI mode is "On-device only". Each approved step that sends anything adds exactly one to the ledger's "Article text sent" total, however many model calls it takes, and the ledger entry states what was sent. If code finds no bill number in the article, there is nothing to send and no prompt is shown.
-- **An off switch.** Settings in the panel has an "AI mode" control. "On-device only" turns off every cloud feature in the extension: cloud reading and cloud summaries. The website is a separate site with its own storage; it has no such control yet and never reads articles.
+- **Highlights are drawn by the browser, on your screen.** After you press Read, Sidebar underlines the bill numbers and named lawmakers it used for its cards, in the article itself, using the browser's CSS Custom Highlight API (an effect that tints text without adding or changing any element on the page). Nothing is sent and no ledger row is written, because nothing leaves the computer. No button or other control is added to the page, and the page's structure is byte-for-byte the same before and after (an end-to-end test checks this). A news site's own scripts can tell that Sidebar marked text on its page, and can read which phrases were marked (the bill numbers and lawmakers Sidebar resolved). They cannot see the panel, the cards, your ledger or anything beyond their own page, and no article text leaves your computer. Each marked phrase is checked against the text the model read, and a phrase the page does not contain is simply skipped. The key to the colours is in the panel, not on the page.
+- **An off switch, in each copy.** Settings has an "AI mode" control. "On-device only" turns off every cloud feature in the extension: cloud reading and cloud summaries. The website has its own AI mode and cloud consent on its Settings page (`/settings`), kept in the website's own storage; they govern the bill page's cloud summary. The two copies do not share settings (a web page cannot read an extension's storage, and syncing would carry private text), so each Settings page says which copy it changes. The website still never reads articles.
+- **Your settings and personal context stay on the device.** Every setting, including the optional "Personal context" sentence, is saved in the browser's own storage in that copy only: never in the account database, never in a privacy-ledger row, never in a log. Nothing reads the personal context yet; when "What this means for you" does, only the on-device module can. A test fails if the text appears anywhere else in the code.
+- **Delete everything, Export my data, Sign out.** Settings > Account and data deletes the account's saved bills and account record, then this copy's settings and privacy ledger, then the sign-in account, and says plainly what happened if any step cannot finish. Export my data saves one JSON file (settings, docket, privacy ledger) on your computer and sends nothing. On the website, signed-in readers can sign out from the navigation or Settings.
 - **A guard before every on-device call.** In `@firebase/ai` 3.1.0, `callCloudOrDevice()` sends a request to the cloud when Chrome's `LanguageModel` object is missing, even in `ONLY_ON_DEVICE` mode. So `packages/ai/src/guard.ts` checks that `LanguageModel` exists and reports `available` before every call, and refuses otherwise. Nothing is sent.
 - **Code finds bill numbers, the model judges context.** A regular expression scans the whole article for bill-number patterns; Gemini Nano reads only the sentences around each match. This keeps long articles fast and keeps the model from inventing numbers.
 - **The database accepts only bill IDs.** `firestore.rules` lets a user save exactly four fields per bill (`billId`, `savedAt`, `lastSeenActionDate`, `lastSeenActionText`). A write with anything else, such as an article title, is refused. 18 emulator tests in `rules-test/` (counted from `rules-test/rules.test.ts`) prove it.
+- **Sharing copies text and sends nothing.** On a bill page, Share offers "Copy link to this page", "Copy context paragraph" and a citation in APA, MLA or Chicago style. The link holds only the bill number (the website address `/bill/{id}`, with no query, fragment, article address or setting). Copying makes no request, so it adds no ledger row, and nothing is posted anywhere.
 - **The privacy ledger** is stored only on the device. It lists every request Sidebar's code makes. It does not list Firebase's own background traffic, such as keeping you signed in.
 - **API keys** for Congress.gov (the same key serves GovInfo) and Open States live in Cloud Secret Manager and are used only by the `lookupBill` and `searchRelated` Cloud Functions. They are not in this repository or the extension.
 
@@ -93,19 +98,21 @@ Sidebar drops any search phrase that has a word of the surname of a lawmaker its
 
 ## Setup for judges
 
-You need **Google Chrome 139 or later on a desktop or laptop**. Other Chromium browsers expose the interface but not the model; Sidebar says "Sidebar needs Google Chrome" there.
+You need **Google Chrome 139 or later on a desktop or laptop**. Other Chromium browsers expose the interface but not the model; Sidebar says "Sidebar needs Google Chrome" there. Nothing to build: the extension comes ready to load. The full steps are at https://sidebar-law.web.app/setup.
 
-1. Build the extension (Node 22+ and pnpm 10):
-   ```bash
-   pnpm install
-   pnpm -F extension build
-   ```
-2. In Google Chrome open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose `apps/extension/dist`.
-3. Open a news story that cites a bill number, click the puzzle-piece icon, then **Sidebar**.
+1. Download [`sidebar-extension-0.1.0.zip`](https://sidebar-law.web.app/download/sidebar-extension-0.1.0.zip) and unzip it.
+2. In Google Chrome open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose the unzipped folder.
+3. Pin **Sidebar** from the puzzle-piece menu, open a news story that cites a bill number, then click the Sidebar icon.
 4. The first time, click **Get the on-device model**. Chrome downloads about 4 GB once; this took about 3 minutes plus a minute or two of preparation in our test. It needs about 22 GB free disk.
 5. Click **Read this article**. Save a bill, then **Open my docket** or **Open on the web**.
 
-The website at https://sidebar-law.web.app shows the same docket after **Open on the web**. Inside the extension, summaries are always written on the device; on the website they appear only where Chrome makes the on-device model available.
+**Without the on-device model** (still downloading, or a computer that cannot run it) the panel says so and offers **Continue with cloud**. That opens a consent card, "Use the cloud for this article?", which names the article and says exactly what would be sent; nothing leaves until you press **Send article text**. This is the hybrid design working, not an error. Saving bills, the docket and the privacy ledger work the same either way.
+
+The website's **/setup** page has the same steps with a download link (it is also linked from the landing page's install button and the navigation's "Get the extension"), and a fresh install of the extension opens its own setup page once. The website at https://sidebar-law.web.app shows the same docket after **Open on the web**. Inside the extension, summaries are always written on the device; on the website they appear only where Chrome makes the on-device model available.
+
+**Build from source instead** (for reviewing the code; Node 22+ and pnpm 10): run `pnpm install` and `pnpm -F extension build`, then choose `apps/extension/dist` in step 2. `pnpm package:extension` builds the same zip judges download into `release/` and copies it to `apps/web/public/download/` for the website; build the site for deploy with `pnpm build:web` so the zip is in it (it refuses to pack source maps, env files, an App Check debug token or any key other than the public Firebase web config).
+
+A bill page has four tabs. **Overview** (stage dates, the plain-language summary) and **History** (every official action, newest first) are built. **Second opinion** and **Lobbying** open, and say plainly that they are not built yet; the Overview's "Ask about this bill" and "Take action" cards say the same.
 
 ### Running locally (developers)
 
@@ -114,6 +121,7 @@ pnpm install
 pnpm test           # unit tests
 pnpm typecheck
 pnpm test:rules     # Firestore rules on the emulator (needs Java 21)
+pnpm test:e2e:extension  # the built extension in headless Chromium: in-article highlights
 pnpm -F web dev     # website on localhost
 ```
 
@@ -136,6 +144,7 @@ For the website on localhost, App Check runs in debug mode. Put a debug token in
 | Tailwind CSS | 4.3.5 (`@tailwindcss/vite` 4.3.5) |
 | Vite | 8.4.0 (`@vitejs/plugin-react` 6.3.0) |
 | Vitest | 5.1.2 |
+| Playwright (`@playwright/test`) | 1.65.1 (the extension end-to-end tests) |
 | TypeScript | 7.0.2 |
 | esbuild | 0.28.2 |
 | @firebase/rules-unit-testing | 6.0.0 |

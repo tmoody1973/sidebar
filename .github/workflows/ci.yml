@@ -34,3 +34,5 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - name: End-to-end tests (fake services, no network)
         run: pnpm test:e2e
+      - name: Extension end-to-end tests (the built extension in headless Chromium, no network)
+        run: pnpm test:e2e:extension

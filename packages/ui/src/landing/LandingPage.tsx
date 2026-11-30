@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, buttonVariants } from "@heroui/react";
 import { Badge } from "../Badge";
+import { BrandMark } from "../BrandMark";
 import { RouteFigure } from "./RouteFigure";
 import { COVERAGE, EVIDENCE, FOOTER, GOOGLE, HERO, HOW, HYBRID, LEDGER, NAV, TRY, WHO } from "./copy";
 
@@ -68,7 +69,7 @@ function Header({ repoHref }: { repoHref: string }) {
         Skip to content
       </a>
       <div className={`${WRAP} flex flex-wrap items-center justify-between gap-2 py-4`}>
-        <span className="font-display text-xl font-semibold tracking-[-0.01em] text-[#101828]">Sidebar</span>
+        <span className="inline-flex items-center gap-2 font-display text-xl font-semibold tracking-[-0.01em] text-[#101828]"><BrandMark />Sidebar</span>
         <nav aria-label={NAV.label}>
           <ul className="m-0 flex list-none flex-wrap gap-1 p-0">
             <li><a className={item} href="#try">{NAV.judges}</a></li>
@@ -220,10 +221,13 @@ function Try({ appHref, repoHref }: Pick<LandingPageProps, "appHref" | "repoHref
           <h3 className="m-0 font-display text-xl font-semibold text-[#101828]">{TRY.extension.title}</h3>
           <p className="m-0 text-sm leading-relaxed text-[#475467]">{TRY.extension.needs}</p>
           <p className="m-0 leading-relaxed text-[#344054]">{TRY.extension.status}</p>
-          <pre className="m-0 overflow-x-auto rounded-lg border border-[#E4E7EC] bg-[#F6F7F9] px-4 py-3 font-mono text-[13px] leading-relaxed text-[#101828]"><code>{TRY.extension.commands}</code></pre>
+          <a className={`${PRIMARY} self-start`} href={TRY.extension.download.href} download>{TRY.extension.download.label}</a>
           <ol className="m-0 flex list-decimal flex-col gap-2 pl-5 leading-relaxed text-[#344054] marker:font-semibold marker:text-[#101828]">
             {TRY.extension.steps.map((s) => <li key={s}>{s}</li>)}
           </ol>
+          <Link className={`${INLINE} self-start`} href={TRY.extension.setup.href}>{TRY.extension.setup.label}</Link>
+          <p className="m-0 text-sm leading-relaxed text-[#475467]">{TRY.extension.fromSource}</p>
+          <pre className="m-0 overflow-x-auto rounded-lg border border-[#E4E7EC] bg-[#F6F7F9] px-4 py-3 font-mono text-[13px] leading-relaxed text-[#101828]"><code>{TRY.extension.commands}</code></pre>
           <Link className={`${INLINE} self-start`} href={repoHref}>{TRY.code}</Link>
         </div>
       </div>
@@ -312,7 +316,7 @@ export function LandingPage({ appHref, installHref, repoHref, ledgerHref }: Land
       </main>
       <footer className="bg-[#F6F7F9] py-10">
         <div className={`${WRAP} flex flex-wrap items-center justify-between gap-4 text-sm text-[#475467]`}>
-          <p className="m-0"><span className="font-display font-semibold text-[#101828]">Sidebar</span> · {FOOTER.line}</p>
+          <p className="m-0 flex flex-wrap items-center gap-2"><span className="inline-flex items-center gap-2 font-display font-semibold text-[#101828]"><BrandMark />Sidebar</span> · {FOOTER.line}</p>
           <div className="flex flex-wrap gap-1">
             <a className="inline-flex min-h-11 items-center rounded-lg px-3 font-medium text-[#344054] hover:bg-[#E4E7EC]" href={ledgerHref}>{FOOTER.ledger}</a>
             <a className="inline-flex min-h-11 items-center rounded-lg px-3 font-medium text-[#344054] hover:bg-[#E4E7EC]" href={repoHref}>{FOOTER.code}</a>

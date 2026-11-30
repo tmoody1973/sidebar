@@ -1,20 +1,28 @@
 // The website's only door to Firebase. Pages get this object, so end-to-end tests can swap in fakes (see e2e/fakeServices.ts).
-import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, signInWithCredential } from "firebase/auth";
-import { cloudReason, getModelStatus, summarizeOfficial, summarizeOfficialHybrid, type ModelStatus } from "@sidebar/ai";
+import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, signInWithCredential, signOut } from "firebase/auth";
+import { cloudReason, getModelStatus, prepareModel, summarizeOfficial, summarizeOfficialHybrid, type ModelStatus } from "@sidebar/ai";
 import type { BillRecord, Ledger } from "@sidebar/core";
 import {
   copyEntry,
   listDocket,
   localStorageAiMode,
   localStorageConsent,
+  localStorageSettings,
   markSeen,
   removeBill,
   saveBill,
   type CloudOption,
+  type DeleteResult,
   type DocketEntry,
+  type SettingsStore,
 } from "@sidebar/ui";
+import { deleteMyData, exportMyData } from "./account";
+import { SIGNED_OUT, SIGNED_OUT_NO_SESSION, SIGN_OUT_FAILED } from "./signOutMessages";
 import { consumePass, hasGoogle, linkGoogleMessage, moveIntoGoogleAccount } from "./auth";
 import { auth, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
+
+export { SIGNED_OUT, SIGNED_OUT_NO_SESSION, SIGN_OUT_FAILED };
+
 
 export interface WebUser {
   email: string | null;
@@ -26,6 +34,7 @@ export interface Services {
   ready(): Promise<{ message: string | null }>;
   watchUser(cb: (u: WebUser | null) => void): () => void;
   signInWithGoogle(): Promise<{ message: string | null; docketChanged: boolean }>;
+  signOut(): Promise<{ message: string; docketChanged: boolean }>;
   loadEntries(): Promise<DocketEntry[]>;
   lookupBill(billId: string): Promise<BillRecord>;
   addBill(record: BillRecord): Promise<void>;
@@ -34,6 +43,11 @@ export interface Services {
   modelStatus(): Promise<ModelStatus>;
   summarize: typeof summarizeOfficial;
   cloud: CloudOption;
+  // Device settings of this website (localStorage), model setup, and the account card's two actions (account.ts).
+  settings: SettingsStore;
+  prepareModel: typeof prepareModel;
+  exportData(): Promise<string>;
+  deleteEverything(): Promise<DeleteResult>;
 }
 
 // Hybrid step: on browsers without Gemini Nano (or summaries too long for it), the public official summary
@@ -80,6 +94,24 @@ export const services: Services = {
       return { message: linkGoogleMessage(error), docketChanged: false };
     }
   },
+  async signOut() {
+    try {
+      // Written like the sign-in rows: one "account" row for the request Sidebar's code starts.
+      await ledger.append({ task: "Sign out", where: "account", door: "none", sent: "Sign-out request" });
+      await signOut(auth);
+    } catch (error) {
+      console.error("Sign-out failed", error);
+      return { message: SIGN_OUT_FAILED, docketChanged: false };
+    }
+    // Signed out: the docket must reload either way, so Google's bills never stay on screen.
+    try {
+      await ensureSignedIn(); // a fresh anonymous session, as for a new visitor; the docket reloads empty
+      return { message: SIGNED_OUT, docketChanged: true };
+    } catch (error) {
+      console.error("Could not start a new session after signing out", error);
+      return { message: SIGNED_OUT_NO_SESSION, docketChanged: true };
+    }
+  },
   loadEntries: async () => listDocket(db, await ensureSignedIn(), ledger),
   lookupBill,
   addBill: async (record) => saveBill(db, await ensureSignedIn(), record, ledger),
@@ -95,4 +127,8 @@ export const services: Services = {
   modelStatus: getModelStatus,
   summarize: summarizeOfficial,
   cloud,
+  settings: localStorageSettings(),
+  prepareModel,
+  exportData: exportMyData,
+  deleteEverything: deleteMyData,
 };

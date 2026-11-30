@@ -23,7 +23,7 @@ const hr1 = (): BillRecord => ({
 });
 const ab300 = (): BillRecord => ({ ...fromOpenStates((fixture("openstates-wi-2025-ab300.json") as { results: unknown[] }).results[0], null, NOW), summaryText: null });
 const QUOTE = "Lawmakers sent the bill to the governor on Tuesday after a long debate.";
-const card = (record: BillRecord) => ({ kind: "card" as const, record, stage: stageFromRecord(record), assumed: false, votes: { agree: 2, asked: 2 }, quote: QUOTE, language: "en" as const });
+const card = (record: BillRecord) => ({ kind: "card" as const, record, stage: stageFromRecord(record), assumed: false, votes: { agree: 2, asked: 2 }, quote: QUOTE, mention: "H.R. 1", language: "en" as const });
 const show = (record: BillRecord) => render(<BillCard result={card(record)} saved={false} onSave={async () => {}} />);
 
 const writeText = vi.fn();

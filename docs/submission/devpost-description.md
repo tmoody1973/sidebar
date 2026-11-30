@@ -6,13 +6,43 @@
 
 A news story names a bill. Is it still alive, who wrote it, what does it say? We did not want a tool that sends every article a person reads to a server to answer that. Sidebar asks whether a model running on the reader's own computer can do the reading, so that only public records and a few search words leave it. <!-- docs/PRD.md, KICKOFF.md -->
 
+## The problem
+
+News stories discuss laws constantly but rarely say where a bill stands, who wrote it, or what it would do. Finding out takes several tabs and some knowledge of how Congress.gov and state legislature websites work, so most readers never check. AI assistants could do that work, but they do it by sending the page you are reading to a server, and what a person reads about politics is sensitive. <!-- docs/PRD.md "Problem and goals" -->
+
+## Who it is for
+
+Three readers share one product. <!-- docs/PRD.md "Users" -->
+
+- **The engaged citizen**, who asks: I read about this. Is it real, and where does it stand? Sidebar shows the official status, sponsor and a plain-language summary beside the story. Why privacy matters to them: what you read reveals your politics.
+- **The journalist**, who needs accurate context on deadline and wants to follow a beat. Sidebar gives the official record in one click and a docket that shows what moved since they last looked. Why privacy matters to them: research can tip off a story before it runs.
+- **The political science student**, who ties coursework and current events to real legislation. Sidebar connects the story to the bill and its official record, and shows where the bill stands in the process. Why on-device matters to them: the reading runs on their own computer, at no cost per use.
+
+After the hackathon, the same front door serves legislative staffers and government-affairs professionals, who already read the news all day with a bill tracker in another tab. <!-- docs/PRD.md "Professional users (after the hackathon)" -->
+
 ## What it does
 
-Sidebar is a Chrome extension (a side panel) and a web app at https://sidebar-law.web.app. The reader opens a story and presses Read this article. For each bill the story cites, Sidebar shows the official title, where the bill stands, its sponsor, its last action and a link to the official record. It covers federal bills and Wisconsin bills. <!-- README.md "What it does" -->
+Sidebar is a Chrome extension (a side panel) and a web app at https://sidebar-law.web.app. It covers bills in Congress and in the Wisconsin Legislature. Everything below works today. <!-- README.md "What it does" -->
 
-For a story with no bill number, the reader can press Look for related bills. Each bill shown comes with a reason written by code from checkable facts ("Sponsored by Rep. Bill Foster, who is named in this story"), not by the model. <!-- docs/qa/voting-eval.md -->
+**Reading a story**
+- Press Read this article: the on-device model finds the bills the story cites, and a card shows each bill's official title, where it stands, its sponsor, its last action, the sentence from the story that names it, and a link to the official record. <!-- README.md; apps/extension/src/panel/BillCard.tsx -->
+- A plain-language summary of the official summary, written on the device, with a badge that says where it ran (On-device, Cloud or Lookup). <!-- README.md "Where Firebase AI Logic runs" -->
+- Long official summaries go to the cloud only after the reader says yes, and the consent card names exactly what would leave. <!-- packages/ai/src/public.ts -->
+- On a computer without the on-device model, the reader can approve a cloud read of that one article; Sidebar asks every time and never saves the choice. <!-- docs/decisions/015; apps/extension/src/panel/ArticleCloudConsent.tsx -->
+- Marks in the article: after Read, the bill numbers and named lawmakers behind the cards are underlined where the story writes them, drawn by the browser with nothing added to the page and nothing sent. <!-- docs/decisions/016, 026; apps/extension/src/page -->
+- Copy context: a ready-to-paste paragraph with the official link. <!-- apps/extension/src/panel/BillCard.tsx -->
 
-Bills can be saved to a docket that shows what changed since the reader last looked. Every model call and every outbound request is a row in a privacy ledger that says exactly what was sent. <!-- README.md "What it does" -->
+**Stories with no bill number**
+- Look for related bills, in Wisconsin, Congress or both. The on-device model picks a few search words and official policy areas; Sidebar's server matches them against a nightly index of official bill descriptions for 17,406 federal and 2,725 Wisconsin bills; the on-device model votes on each candidate; code writes the reason shown ("Sponsored by Sen. Tom Cotton, who is named in this story"). <!-- docs/decisions/024; docs/LEARNING-LOG.md 2026-11-30 -->
+
+**Keeping track**
+- A docket of saved bills on the web and in the extension: what changed since you last looked, search, filters by place and stage, add a bill by number, remove, download as CSV, and bills grouped by official policy area. <!-- packages/ui/src/docket -->
+- A bill page with a stage timeline that explains each step, sponsor, latest action and the plain-language summary. <!-- packages/ui/src/bill -->
+- Anonymous use by default; Google sign-in carries a docket to another computer. <!-- docs/decisions/021 -->
+
+**Privacy you can check**
+- A privacy ledger: every model call and every outbound request is a row that says where it ran and exactly what was sent, with totals and an export. The panel's footer sentence ("Article text sent: none") is written from those rows. <!-- packages/core/src/ledger.ts; docs/decisions/019 -->
+- An On-device only mode that switches every cloud path off. <!-- apps/extension/src/panel/Settings.tsx -->
 
 ## How we built it
 
@@ -46,9 +76,16 @@ The test set produced no wrong card. Related-bill reasons come from code, not th
 
 Choose the inference mode by what the model reads, not by what it can do. Read the SDK's code before trusting a documented fallback. <!-- docs/LEARNING-LOG.md -->
 
-## What's next (not built)
+## What's next (designed, not built yet)
 
-Topic watches (the page says "not built yet"), legislator records, client folders, image input, asking a question about a bill, and more states than Wisconsin. <!-- packages/ui/src/shell/PlannedPage.tsx; docs/users-and-features.txt; docs/PRD.md -->
+The designs cover twelve screens; these features are planned and are not in the product today. <!-- docs/PRD.md "Users"; mockups/README.md -->
+
+- **Engaged citizen:** "What this means for you", explained against a profile that stays on the device; reading an image such as a screenshot or a campaign mailer; topic watches; Take action (your legislators, contact links, a message drafted on the device); alerts when a saved bill moves; a label for news, opinion or press release.
+- **Journalist:** topic watches by beat; Story versus record, side by side; Who's who (each named legislator's real role on the bill); a beat board; vote tallies on the bill page.
+- **Student:** full action history; jargon on hover; citations in APA, MLA and Chicago; a reading-level switch; a glossary; a shared class reading list; notes export.
+- **Staffers (after the hackathon):** a member lens; clips triage on the device; a one-paragraph brief; a shared team docket; cosponsor tracking; district tags.
+- **Government-affairs professionals (after the hackathon):** client folders; more states; hearing and amendment alerts; a client update export; private position notes kept on the device.
+- **Across the product:** legislator record pages (a record, not a score); asking a question about a bill, with the reader's consent; the Settings and onboarding pages on the web. <!-- docs/decisions/016, 017; mockups/ -->
 
 ## Built during the submission period, with Claude Code
 

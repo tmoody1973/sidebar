@@ -20,3 +20,5 @@ export * from "./stageBar";
 export * from "./sentSummary";
 export * from "./officialSite";
 export * from "./policyAreas";
+export * from "./history";
+export * from "./citation";

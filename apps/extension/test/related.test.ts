@@ -67,7 +67,7 @@ describe("findRelated", () => {
     const r = await findRelated(page, deps({ searchRelated: vi.fn(async () => FOUND) }), ["us"]);
     expect(r).toEqual({ state: "related", judged: 4, keywords: KW, searched: ["us"], failed: [], picks: [
       { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", match: "same policy", reason: "Title and story both mention: financial, risks.", votes: { agree: 2, asked: 2 } },
-      { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", match: "same area", reason: "Sponsored by Rep. Bill Foster, who is named in this story. Title and story both mention: financial.", votes: { agree: 2, asked: 2 } },
+      { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", match: "same area", reason: "Sponsored by Rep. Bill Foster, who is named in this story. Title and story both mention: financial.", votes: { agree: 2, asked: 2 }, sponsorName: "Rep. Bill Foster" },
     ] });
   });
 
@@ -350,6 +350,13 @@ describe("findRelated: 'the story names the sponsor' is checked against the stor
     const r = await findRelated(quiet, invented(same), ["us"]);
     expect(r.state).toBe("related");
     expect(r.state === "related" && r.picks[0]!.reason).not.toContain("named in this story");
+  });
+
+  it('sponsorName is "Rep. Bill Foster" only when the surname is in the story', async () => {
+    const named = await findRelated(page, invented(area), ["us"]);
+    expect(named.state === "related" && named.picks[0]!.sponsorName).toBe("Rep. Bill Foster");
+    const unnamed = await findRelated(quiet, invented(same), ["us"]);
+    expect(unnamed.state === "related" && unnamed.picks[0]).not.toHaveProperty("sponsorName");
   });
 
   it("when the story does name the lawmaker, the tie and the sentence stand", async () => {

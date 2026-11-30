@@ -1,6 +1,36 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { createLedger, fromInferenceSource, localStorageStore, memoryStore, startOfWeek, totalsOf } from "../src/ledger";
+import { createLedger, fromInferenceSource, localStorageStore, memoryStore, retentionCutoff, startOfWeek, totalsOf } from "../src/ledger";
+
+describe("ledger retention", () => {
+  it("prune drops only rows older than the cutoff and returns how many", async () => {
+    const store = memoryStore();
+    await store.write([
+      { id: "new", at: 2_000, task: "t", where: "lookup", door: "public", sent: "x" },
+      { id: "old", at: 500, task: "t", where: "lookup", door: "public", sent: "x" },
+      { id: "older", at: 100, task: "t", where: "lookup", door: "public", sent: "x" },
+    ]);
+    const ledger = createLedger(store);
+    expect(await ledger.prune(1_000)).toBe(2);
+    expect((await ledger.list()).map((r) => r.id)).toEqual(["new"]);
+  });
+
+  it("prune runs after a pending append", async () => {
+    const ledger = createLedger(memoryStore());
+    const pending = ledger.append({ task: "t", where: "lookup", door: "public", sent: "x" });
+    const pruned = ledger.prune(Date.now() + 10_000);
+    await pending;
+    expect(await pruned).toBe(1);
+    expect(await ledger.list()).toEqual([]);
+  });
+
+  it("retentionCutoff is local midnight N days back, and null for forever", () => {
+    const now = new Date(2026, 10, 30, 15, 0);
+    expect(retentionCutoff(30, now)).toBe(new Date(2026, 9, 31).getTime());
+    expect(retentionCutoff(7, now)).toBe(new Date(2026, 10, 23).getTime());
+    expect(retentionCutoff("forever", now)).toBeNull();
+  });
+});
 
 const row = (over: Partial<Parameters<ReturnType<typeof createLedger>["append"]>[0]> = {}) => ({
   task: "Find bills in article",

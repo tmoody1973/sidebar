@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@heroui/react";
 import { finishCloudStep, getModelStatus, OnDeviceUnavailableError, prepareModel, warmUp, type CloudApproval, type ModelStatus } from "@sidebar/ai";
 import { findBillCandidates, MEMBERS_US, sentSummary, timed, type LedgerRow } from "@sidebar/core";
-import { listDocket, ModelStatusChip } from "@sidebar/ui";
+import { BrandMark, listDocket, ModelStatusChip } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, openOnTheWeb, startFirebase } from "../firebase";
 import { ArticleCloudConsent } from "./ArticleCloudConsent";
 import { FootLine, isNoModel, noModelScreen, type CloudOffer } from "./NoModelStates";
@@ -15,13 +15,15 @@ import { articleKey, LEDGER_SHOWS, NOTHING_SENT, sentNothing, type ArticleKey } 
 import { useArticleWork } from "./articleWork";
 import { useOnReconnect } from "./useOnReconnect";
 import { SettingsCard, useCloudSettings } from "./Settings";
+import { HighlightLegend } from "./HighlightLegend";
+import { useHighlights } from "./useHighlights";
 
 export { Reading, Results, resultsHavePrimary } from "./Results";
 
 // article: the key of the article a view is about. What was sent for it lives in the panel's per-article rows
 // (articleRows.ts), never in the view, so every card and the footer read one source. A view that follows work for an
 // article is set only after runForArticle (articleWork.ts) has returned or thrown, which is after it recorded the rows.
-type View =
+export type View =
   | { kind: "idle" }
   | { kind: "reading"; via: Via }
   // places: where the last related search looked (Retry searches them again); both until the reader searches.
@@ -54,6 +56,7 @@ export function App() {
   // "Wait for download": the article (articleKey) that was in front when it was pressed; null if it could not be told.
   const waitingFor = useRef<ArticleKey | null>(null);
   const [view, setView] = useState<View>({ kind: "idle" });
+  const highlightCounts = useHighlights(view); // marks in the article, drawn by the browser; sends nothing
   const [consent, setConsent] = useState<Consent | null>(null);
   // What this panel has sent for each article since it opened, and the one way to do work for an article (articleWork.ts).
   const { rowsOf, sentNothing: panelSentNothing, runForArticle, summarySettled } = useArticleWork();
@@ -324,7 +327,7 @@ export function App() {
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-[#101828]">
       <header className="flex items-center justify-between gap-2 border-b border-[#E4E7EC] bg-white px-5 py-4">
-        <h1 className="font-display text-[18px] font-semibold">Sidebar</h1>
+        <h1 className="flex items-center gap-2 font-display text-[18px] font-semibold"><BrandMark />Sidebar</h1>
         <ModelStatusChip status={status} />
       </header>
 
@@ -398,6 +401,7 @@ export function App() {
 
         {/* The one element that takes the free space: the foot line (mockups/States.dc.html) sits directly on the footer. */}
         <div className="mt-auto flex flex-col gap-3.5">
+          <HighlightLegend counts={highlightCounts} />
           {noModelShown?.footLine && <FootLine text={noModelShown.footLine} />}
           <PanelFooter
             rows={shownRows} searching={view.kind === "done" && view.related?.state === "searching"}

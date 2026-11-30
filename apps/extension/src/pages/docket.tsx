@@ -11,7 +11,7 @@ function Page() {
   const addBill = useCallback(async (record: Parameters<typeof saveBill>[2]) => saveBill(db, await ensureSignedIn(), record, ledger), []);
   const remove = useCallback(async (billId: string) => removeBill(db, await ensureSignedIn(), billId, ledger), []);
   return (
-    <AppShell current="docket" items={EXT_NAV} note={<DeviceNote ledger={ledger} modelStatus={getModelStatus} scope="extension" />}>
+    <AppShell current="docket" items={EXT_NAV} message={new URLSearchParams(location.search).has("deleted") ? "Everything was deleted." : null} note={<DeviceNote ledger={ledger} modelStatus={getModelStatus} scope="extension" />}>
       <DocketPage
         loadEntries={loadEntries}
         lookupBill={lookupBill}

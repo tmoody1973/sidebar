@@ -11,13 +11,19 @@ Sidebar shows the legislation behind a news story, read privately. Hosted site: 
 
 The table of every model call, file and inference mode is in the README, "Where Firebase AI Logic runs". <!-- README.md -->
 
-## Load the extension (the model download is the slow part)
+## Load the extension (no build; the model download is the slow part)
+
+Full steps: https://sidebar-law.web.app/setup
 
 1. Use **Google Chrome 139 or later** on a desktop or laptop. Other Chromium browsers say "Sidebar needs Google Chrome". <!-- apps/extension/public/manifest.json -->
-2. Node 22+ and pnpm 10: run `pnpm install`, then `pnpm -F extension build`.
-3. Open `chrome://extensions`, turn on Developer mode, click **Load unpacked**, choose `apps/extension/dist`.
-4. Open a news story, click the puzzle-piece icon, then **Sidebar**.
+2. Download [`sidebar-extension-0.1.0.zip`](https://sidebar-law.web.app/download/sidebar-extension-0.1.0.zip) and unzip it. <!-- pnpm package:extension -->
+3. Open `chrome://extensions`, turn on Developer mode, click **Load unpacked**, choose the unzipped folder.
+4. Pin **Sidebar** from the puzzle-piece menu, open a news story, then click the Sidebar icon.
 5. Optional, for the on-device path: click **Get the on-device model**. Chrome downloads about 4 GB once (about 3 minutes plus a minute or two of preparation in our test) and needs about 22 GB of free disk. <!-- README.md "Setup for judges" -->
+
+Without the model, the panel says "This computer cannot run the on-device model" (or that it is still downloading) and offers **Continue with cloud**, which opens the consent card described above. Nothing is sent until you press "Send article text". A fresh install was checked this way on 2026-11-30 in a clean browser profile: anonymous sign-in, the App Check token, the empty docket, adding and removing S. 1837, and "Open on the web" all worked. <!-- docs/qa/2026-11-30/judge-install-*.png -->
+
+Reviewing the code? Build it instead: Node 22+ and pnpm 10, `pnpm install`, `pnpm -F extension build`, then choose `apps/extension/dist` in step 3.
 
 The website needs no install.
 
@@ -37,7 +43,7 @@ In the panel, press **View privacy ledger**. It lists every model call and outbo
 
 ## App Check and the debug token
 
-Google enforces App Check on Firebase AI Logic. On the hosted site and the unpacked extension you need **no debug token**: the site uses reCAPTCHA Enterprise, and the extension gets a short-lived token from the `issueAppCheckToken` function after anonymous sign-in. A debug token is needed only to run the website on localhost: put `VITE_APPCHECK_DEBUG_TOKEN=<token>` in `apps/web/.env.local` and register the token in the Firebase console under App Check, Manage debug tokens. Never commit one. <!-- README.md "App Check" -->
+Google enforces App Check on Firebase AI Logic. On the hosted site and the downloaded (or self-built) extension you need **no debug token**: the site uses reCAPTCHA Enterprise, and the extension gets a short-lived token from the `issueAppCheckToken` function after anonymous sign-in. A debug token is needed only to run the website on localhost: put `VITE_APPCHECK_DEBUG_TOKEN=<token>` in `apps/web/.env.local` and register the token in the Firebase console under App Check, Manage debug tokens. Never commit one. <!-- README.md "App Check" -->
 
 ## Known limits
 

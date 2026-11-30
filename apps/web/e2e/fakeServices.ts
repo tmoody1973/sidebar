@@ -1,8 +1,10 @@
 // Visual and end-to-end fixture: stands in for ../src/services (vite.e2e.config.ts aliases it). Holds the designs' sample data.
 // Not part of the production bundle. `?fake=loading|empty|error` (read once) makes the lists never settle, come back empty, or fail.
 import { createLedger, memoryStore, type BillAction, type BillRecord, type LedgerRow } from "@sidebar/core";
-import { localStorageAiMode, localStorageConsent, type DocketEntry } from "@sidebar/ui";
+import type { ModelStatus } from "@sidebar/ai";
+import { deleteEverything, exportData, localStorageAiMode, localStorageConsent, localStorageSettings, type DocketEntry, type SettingsStore } from "@sidebar/ui";
 import type { Services } from "../src/services";
+import { SIGNED_OUT, SIGN_OUT_FAILED } from "../src/signOutMessages";
 
 const FAKE = new URLSearchParams(globalThis.location?.search ?? "").get("fake");
 
@@ -17,11 +19,20 @@ interface Spec {
   actions: BillAction[];
   policyArea: string | null;
   lawNumber?: string;
+  /** Only H.R. 1234 carries the designs' sample sponsor, cosponsors and summary. */
+  sample?: { sponsor: string; cosponsors: number; summary: string };
 }
 
 // Latest-action dates follow the plan: 2026 except S. 456 (2025-10-02) and H.R. 2210 (2025-09-14).
 const SPECS: Spec[] = [
-  { id: "us-119-hr-1234", number: "H.R. 1234", title: "Insulin Price Cap Act", origin: "House", policyArea: "Health", actions: [INTRODUCED_HOUSE, action("2026-11-19", "Reported by the Committee on Energy and Commerce")] },
+  { id: "us-119-hr-1234", number: "H.R. 1234", title: "Insulin Price Cap Act", origin: "House", policyArea: "Health", sample: { sponsor: "Rep. Dana Whitfield", cosponsors: 42, summary: "The official summary of H.R. 1234, a sample." },
+    actions: [
+      action("2026-03-04", "Introduced in House"),
+      action("2026-03-06", "Referred to the House Committee on Energy and Commerce."),
+      action("2026-09-30", "Subcommittee Hearings Held."),
+      action("2026-11-19", "Reported by the Committee on Energy and Commerce"),
+    ],
+  },
   { id: "us-119-s-456", number: "S. 456", title: "Prescription Price Transparency Act", origin: "Senate", policyArea: "Health", actions: [action("2025-10-02", "Introduced in Senate")] },
   { id: "wi-2025-sb-301", number: "SB 301", title: "Pharmacy benefit manager rules", origin: "Senate", policyArea: null, actions: [action("2026-03-11", "Passed Senate", ["passage"], "Senate")] },
   {
@@ -57,13 +68,13 @@ function record(spec: Spec): BillRecord {
     shortTitle: null,
     otherTitles: [],
     policyArea: spec.policyArea,
-    sponsor: null,
-    cosponsorCount: null,
+    sponsor: spec.sample ? { name: spec.sample.sponsor, party: null, state: null, district: null, url: null } : null,
+    cosponsorCount: spec.sample?.cosponsors ?? null,
     originChamber: spec.origin,
     actions: spec.actions,
     latestAction: { date: latest.date, text: latest.text },
     lawNumber: spec.lawNumber ?? null,
-    summaryText: null,
+    summaryText: spec.sample?.summary ?? null,
     officialUrl: us ? "https://www.congress.gov/" : "https://docs.legis.wisconsin.gov/",
     sessionEnded: false,
     source: us ? "congress.gov" : "openstates",
@@ -114,17 +125,56 @@ function makeLedger() {
   return base;
 }
 
+// `?model=available|downloadable|downloading|unavailable|no-interface|fails` sets what Chrome says about the on-device model
+// (default available). A download walks 25%, 62%, 100%, then the model is available; `fails` rejects it instead.
+type FakeModel = ModelStatus;
+const MODEL_PARAM = new URLSearchParams(globalThis.location?.search ?? "").get("model");
+let modelNow: FakeModel = (["available", "downloadable", "downloading", "unavailable", "no-interface"] as const).find((s) => s === MODEL_PARAM) ?? (MODEL_PARAM === "fails" ? "downloadable" : "available");
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const prepareFake: Services["prepareModel"] = async (onProgress) => {
+  modelNow = "downloading";
+  for (const fraction of [0.25, 0.62]) {
+    await pause(500);
+    onProgress(fraction);
+  }
+  if (MODEL_PARAM === "fails") {
+    await pause(500);
+    modelNow = "downloadable";
+    throw new Error("fake download failure");
+  }
+  await pause(500);
+  onProgress(1);
+  await pause(1200);
+  modelNow = "available";
+};
+
+// `?settings=broken`: the device store cannot be read (blocked storage), to show every row's error state.
+const brokenSettings = (): SettingsStore => ({
+  get: () => Promise.reject(new Error("fake settings read failure")),
+  set: () => Promise.reject(new Error("fake settings write failure")),
+  subscribe: () => () => undefined,
+  clear: () => Promise.reject(new Error("fake settings failure")),
+});
+
+const fakeLedger = makeLedger();
+const fakeSettings: SettingsStore = new URLSearchParams(globalThis.location?.search ?? "").get("settings") === "broken" ? brokenSettings() : localStorageSettings();
+
 export const services: Services = {
-  ledger: makeLedger(),
+  ledger: fakeLedger,
   ready: async () => ({ message: null }),
   watchUser: (cb) => {
     cb({ email: "reader@example.com", hasGoogle: true });
     return () => undefined;
   },
   signInWithGoogle: async () => ({ message: null, docketChanged: false }),
+  // Fake only: nothing is signed out. `?signout=fails` shows the failure line.
+  signOut: async () =>
+    new URLSearchParams(globalThis.location?.search ?? "").get("signout") === "fails"
+      ? { message: SIGN_OUT_FAILED, docketChanged: false }
+      : { message: SIGNED_OUT, docketChanged: true },
   loadEntries: async () => {
     if (FAKE === "loading") return never<DocketEntry[]>();
-    if (FAKE === "empty") return [];
+    if (FAKE === "empty" || new URLSearchParams(globalThis.location?.search ?? "").has("deleted")) return [];
     if (FAKE === "error") throw new Error("fake docket failure");
     return SAVED.map(entryFor);
   },
@@ -139,7 +189,21 @@ export const services: Services = {
     if (billId === "wi-2025-sb-212") throw new Error("fake remove failure");
   },
   markSeen: async () => undefined,
-  modelStatus: async () => "available",
+  modelStatus: async () => modelNow,
+  settings: fakeSettings,
+  prepareModel: prepareFake,
+  // The real export and delete orchestration, wired to fakes only: nothing here can reach Firestore, Auth or a real account.
+  exportData: async () => exportData({ settings: fakeSettings, ledger: fakeLedger, loadEntries: async () => SAVED.map(entryFor), now: new Date(2026, 10, 30, 12) }),
+  deleteEverything: async () =>
+    deleteEverything({
+      online: true,
+      loadEntries: async () => SAVED.map(entryFor),
+      removeBill: async () => undefined,
+      deleteUserDoc: async () => undefined,
+      deleteAccount: async () => undefined,
+      ledger: fakeLedger,
+      settings: fakeSettings,
+    }),
   summarize: (async () => ({ text: "A sample summary.", where: "on-device" })) as unknown as Services["summarize"],
   cloud: {
     reason: async () => null,

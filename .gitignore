@@ -27,3 +27,7 @@ lib/
 # Playwright
 test-results/
 playwright-report/
+
+# Packaged extension for download (pnpm package:extension)
+release/
+apps/web/public/download/

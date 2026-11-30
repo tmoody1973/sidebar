@@ -3,8 +3,9 @@ import type { StateAction, StateCard } from "./StateCard";
 
 type StateCardProps = Parameters<typeof StateCard>[0];
 
-// Chrome's page on the built-in AI (Prompt API / Gemini Nano) hardware requirements.
-export const REQUIREMENTS_URL = "https://developer.chrome.com/docs/ai/prompt-api#hardware-requirements";
+// Chrome's page on the built-in AI (Prompt API / Gemini Nano) hardware requirements (one copy, shared with Settings).
+import { REQUIREMENTS_URL } from "@sidebar/ui";
+export { REQUIREMENTS_URL };
 
 // The model statuses with no on-device model to read with: the panel shows one of these screens.
 export const NO_MODEL_STATUSES = ["no-interface", "unavailable", "downloadable", "downloading", "preparing"] as const;
