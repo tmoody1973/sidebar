@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const logged = vi.hoisted(() => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() }));
@@ -208,12 +209,14 @@ describe("buildCongress", () => {
 const WI = "https://docs.legis.wisconsin.gov";
 const FIRST = `${WI}/document/subjectindex/2025/A`;
 const pageUrl = (n: number) => `${WI}/2025/related/subject_index/index/p${n}?down=1`;
+const wiHeading = (i: number) => `<div class="qsSubject x" data-path="/p/h${i}"><a class="reference" href="/x/${i}">h${i}</a>Heading ${i}</div>`;
+const wiLine = (heading: number, n: number, text: string, bill: number) =>
+  `<div class="qsAbstract x" data-path="/p/h${heading}/_${n}">${text} - <a rel="session/2025/REG/AB${bill}">AB${bill}</a></div>`;
 /** One page: headings h0..h(k-1), each with one bill; `down` is the Down link (absent on none). */
 function wiPage(firstHeading: number, headings: number, down: string | null): string {
   let html = "<html><body>";
   for (let i = firstHeading; i < firstHeading + headings; i++) {
-    html += `<div class="qsSubject x"><a class="reference" href="/x/${i}">h${i}</a>Heading ${i}</div>`;
-    html += `<div class="qsAbstract x">Line for bill ${i} - <a rel="session/2025/REG/AB${i + 1}">AB${i + 1}</a></div>`;
+    html += wiHeading(i) + wiLine(i, 1, `Line for bill ${i}`, i + 1);
   }
   if (down) html += `<div class='navigation'><a href='${down}'>Down</a></div>`;
   return html + "</body></html>";
@@ -247,16 +250,47 @@ describe("buildWisconsin", () => {
     expect(bills[0]).toMatchObject({ billId: "wi-2025-ab-1", subjects: ["Heading 0"], lines: ["Line for bill 0"] });
   });
 
-  it("passes each page's last heading to the next page", async () => {
-    // Page 2 starts with a bill line and no heading of its own: it belongs to page 1's last heading.
-    const pages = {
-      [FIRST]: wiPage(0, 120, pageUrl(2)),
-      [pageUrl(2)]: `<div class="qsAbstract x">Continued line - <a rel="session/2025/REG/AB900">AB900</a></div><div class='navigation'><a href='${pageUrl(2)}'>Down</a></div>`,
-    };
+  it("files a page's leading lines under the heading their own path names, not the previous page's last heading", async () => {
+    // Page 2 re-shows the tail of heading 5 (the overlap), though page 1 ended on heading 119.
+    const nav = `<div class='navigation'><a href='${pageUrl(2)}'>Down</a></div>`;
+    const pages = { [FIRST]: wiPage(0, 120, pageUrl(2)), [pageUrl(2)]: wiLine(5, 2, "Continued line", 900) + nav };
     const store = memoryStore();
     await buildWisconsin({ fetchText: fakeFetchText(pages), sleep: async () => {}, store, now: () => NOW }, 2025);
     const bills = store.write.mock.calls[0]![1] as IndexedBill[];
-    expect(bills.find((b) => b.billId === "wi-2025-ab-900")?.subjects).toEqual(["Heading 119"]);
+    expect(bills.find((b) => b.billId === "wi-2025-ab-900")?.subjects).toEqual(["Heading 5"]);
+  });
+
+  it("a walk over the real overlapping pages 258 -> 259 is stored and ends on the self-link", async () => {
+    const real = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), "utf8");
+    const down = (html: string) => new URL(/<div class='navigation'><a href='([^']*)'/.exec(html)![1]!, WI).href;
+    const [heading, p258, p259] = [real("wi-youth-heading.html"), real("wi-youth-258.html"), real("wi-youth-259.html")];
+    const second = down(p258);
+    expect(down(p259)).toBe(second);
+    const pages = { [FIRST]: heading + p258, [second]: p259 };
+    const fetchText = fakeFetchText(pages);
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText, sleep: async () => {}, store, now: () => NOW }, 2025)).resolves.toMatchObject({ id: "wi-2025" });
+    expect(fetchText.mock.calls.map((c) => c[0])).toEqual([FIRST, second]);
+    const bills = store.write.mock.calls[0]![1] as IndexedBill[];
+    expect(new Set(bills.flatMap((b) => b.subjects))).toEqual(new Set(["Youth"]));
+  });
+
+  /** A walk of 100 lines under 100 headings, then `ghosts` lines whose heading never appears. */
+  const withGhosts = (ghosts: number): Record<string, string> => {
+    let tail = "";
+    for (let i = 0; i < ghosts; i++) tail += wiLine(1000 + i, 1, `Ghost ${i}`, 5000 + i);
+    return { [FIRST]: wiPage(0, 100, pageUrl(2)), [pageUrl(2)]: tail + `<div class='navigation'><a href='${pageUrl(2)}'>Down</a></div>` };
+  };
+
+  it("more than 1% of lines under a heading that never appears fails the build and stores nothing", async () => {
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText: fakeFetchText(withGhosts(2)), sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/unresolved|heading/i);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("exactly 1% unresolved is stored", async () => {
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText: fakeFetchText(withGhosts(1)), sleep: async () => {}, store, now: () => NOW }, 2025)).resolves.toMatchObject({ count: 100 });
   });
 
   it("ends when there is no Down link at all", async () => {
@@ -276,10 +310,10 @@ describe("buildWisconsin", () => {
     expect(store.write).not.toHaveBeenCalled();
   });
 
-  it("a page with zero entries fails the build", async () => {
+  it("a page with zero lines fails the build", async () => {
     const pages = { ...threePages(), [pageUrl(2)]: "<html>" + `<div class='navigation'><a href='${pageUrl(3)}'>Down</a></div>` + "</html>" };
     const store = memoryStore();
-    await expect(buildWisconsin({ fetchText: fakeFetchText(pages), sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/no entries/i);
+    await expect(buildWisconsin({ fetchText: fakeFetchText(pages), sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/no lines|layout/i);
     expect(store.write).not.toHaveBeenCalled();
   });
 
@@ -289,7 +323,7 @@ describe("buildWisconsin", () => {
     for (let i = 0; i < count; i++) {
       const url = i === 0 ? FIRST : pageUrl(i + 1);
       const next = i === count - 1 ? url : pageUrl(i + 2);
-      pages[url] = `<div class="qsSubject x">Heading ${i % headings}</div><div class="qsAbstract x">Line ${i} - <a rel="session/2025/REG/AB${i + 1}">AB${i + 1}</a></div><div class='navigation'><a href='${next}'>Down</a></div>`;
+      pages[url] = `<div class="qsSubject x" data-path="/p/h${i % headings}">Heading ${i % headings}</div><div class="qsAbstract x" data-path="/p/h${i % headings}/_${i}">Line ${i} - <a rel="session/2025/REG/AB${i + 1}">AB${i + 1}</a></div><div class='navigation'><a href='${next}'>Down</a></div>`;
     }
     return pages;
   };
@@ -298,7 +332,7 @@ describe("buildWisconsin", () => {
     const pages = Object.fromEntries(Array.from({ length: 5 }, (_, i) => {
       const url = i === 0 ? FIRST : pageUrl(i + 1);
       let html = "";
-      for (let h = i * 6; h < i * 6 + 6; h++) html += `<div class="qsSubject x">Heading ${h}</div><div class="qsAbstract x">L - <a rel="session/2025/REG/AB${h + 1}">AB${h + 1}</a></div>`;
+      for (let h = i * 6; h < i * 6 + 6; h++) html += wiHeading(h) + wiLine(h, 1, "L", h + 1);
       return [url, html + `<div class='navigation'><a href='${i === 4 ? url : pageUrl(i + 2)}'>Down</a></div>`];
     }));
     const store = memoryStore();

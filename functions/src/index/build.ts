@@ -7,7 +7,7 @@ import { congressForDate, wiSessionForDate } from "@sidebar/core";
 import { fieldCoverage, parseBillStatus } from "./billStatus";
 import { type IndexStore } from "./store";
 import type { IndexedBill } from "./types";
-import { groupWisconsin, parseSubjectIndexPage, type SubjectIndexEntry } from "./wiSubjectIndex";
+import { groupWisconsin, parseSubjectIndexPage, resolveWisconsin, type SubjectIndexPage } from "./wiSubjectIndex";
 import { readZip } from "./zip";
 
 export type { IndexStore };
@@ -17,6 +17,7 @@ const WI_FIRST = (session: number) => `https://docs.legis.wisconsin.gov/document
 const WI_DELAY_MS = 300;
 const WI_MAX_PAGES = 600;
 const WI_MIN_HEADINGS = 100;
+const WI_MAX_UNRESOLVED_SHARE = 0.01;
 const WI_HEADING_CHECK_PAGES = 50; // a smaller index is a new session, legitimately small
 const WI_ORIGIN = "https://docs.legis.wisconsin.gov";
 const MIN_SUBJECT_AGE_DAYS = 60;
@@ -112,23 +113,26 @@ export interface WisconsinDeps { fetchText(url: string): Promise<string>; sleep(
 
 export async function buildWisconsin(d: WisconsinDeps, session: number): Promise<{ id: string; count: number }> {
   const id = `wi-${session}`;
-  const entries: SubjectIndexEntry[] = [];
+  const pages: SubjectIndexPage[] = [];
   const seen = new Set<string>();
   let url: string = WI_FIRST(session);
-  let carry: string | undefined;
   for (;;) {
     if (seen.size >= WI_MAX_PAGES) throw new Error(`${id}: more than ${WI_MAX_PAGES} pages; the walk is not ending`);
     if (seen.size > 0) await d.sleep(WI_DELAY_MS);
     seen.add(url);
-    const page = parseSubjectIndexPage(await d.fetchText(url), session, carry);
-    if (page.entries.length === 0) throw new Error(`${id}: page ${seen.size} has no entries; the source's layout may have changed`);
-    entries.push(...page.entries);
-    carry = page.lastHeading ?? undefined;
+    const page = parseSubjectIndexPage(await d.fetchText(url), session);
+    if (page.lines.length === 0) throw new Error(`${id}: page ${seen.size} has no lines; the source's layout may have changed`);
+    pages.push(page);
     // The real last page's Down link points to itself; null also ends the walk. Anything else must be a new page on this host.
     if (page.next === null || page.next === url) break;
     if (new URL(page.next).origin !== WI_ORIGIN) throw new Error(`${id}: a Down link leaves ${WI_ORIGIN} (host ${new URL(page.next).host}); not following it`);
     if (seen.has(page.next)) throw new Error(`${id}: the Down links loop back to a page already read (cycle at page ${seen.size})`);
     url = page.next;
+  }
+  // The pages overlap, so a line's heading comes from its own path and a repeated line counts once.
+  const { entries, lines, repeated, unresolved } = resolveWisconsin(pages);
+  if (unresolved > lines * WI_MAX_UNRESOLVED_SHARE) {
+    throw new Error(`${id}: ${unresolved} of ${lines} lines name a heading that never appears (more than 1%); the source's layout may have changed`);
   }
   const headings = new Set(entries.map((e) => e.heading)).size;
   if (seen.size > WI_HEADING_CHECK_PAGES && headings < WI_MIN_HEADINGS) {
@@ -137,7 +141,7 @@ export async function buildWisconsin(d: WisconsinDeps, session: number): Promise
   const bills = groupWisconsin(entries);
   await checkAgainstLast(d.store, id, bills.length);
   await d.store.write(id, bills, d.now().getTime());
-  info("Index built", { id, count: bills.length, pages: seen.size });
+  info("Index built", { id, count: bills.length, pages: seen.size, lines, repeated, unresolved });
   return { id, count: bills.length };
 }
 

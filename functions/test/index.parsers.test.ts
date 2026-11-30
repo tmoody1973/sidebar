@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { fieldCoverage, parseBillStatus } from "../src/index/billStatus";
-import { groupWisconsin, parseSubjectIndexPage } from "../src/index/wiSubjectIndex";
+import { groupWisconsin, parseSubjectIndexPage, resolveWisconsin } from "../src/index/wiSubjectIndex";
 import { readZip } from "../src/index/zip";
 
 const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url);
@@ -111,29 +111,34 @@ describe("parseBillStatus", () => {
   });
 });
 
-describe("parseSubjectIndexPage", () => {
-  const { entries, next, lastHeading } = parseSubjectIndexPage(page, 2025);
+const PATH = "/2025/related/subject_index/index/x";
+/** Divs shaped like the real ones: heading and description divs each carry their own data-path. */
+const hd = (slug: string, name: string, attrs = "") =>
+  `<div class="qsSubject  level2" data-path="${PATH}/${slug}"   data-cites='[]'${attrs}><a class="reference" href="/a">${slug}</a>${name}</div>`;
+const ln = (slug: string, n: number, text: string, ...bills: string[]) =>
+  `<div class="qsAbstract" data-path="${PATH}/${slug}/_${n}"   data-cites='[]'>${text} - ${bills.map((b) => `<a rel="session/2025/REG/${b}" href="/z">${b}</a>`).join(", ")}</div>`;
 
-  it("reads headings, lines and bills from the real D page", () => {
-    expect(entries).toContainEqual({
-      heading: "Dairy product — Regulation",
+describe("parseSubjectIndexPage", () => {
+  const { headings, lines, next } = parseSubjectIndexPage(page, 2025);
+
+  it("reads headings and lines (each with its own path) from the real D page", () => {
+    expect(lines).toHaveLength(67);
+    expect(headings.map((h) => h.name)).toEqual(expect.arrayContaining(["Dairy product", "Dairy product — Regulation", "Damage (to property)"]));
+    const dairy = headings.find((h) => h.name === "Dairy product — Regulation")!;
+    expect(dairy.path).toBe("/2025/related/subject_index/index/d/dairy_product___regulation");
+    expect(lines).toContainEqual({
+      path: `${dairy.path}/_1`,
+      headingPath: dairy.path,
       line: "Lab-grown milk in food products: requirements for sale, service, and labeling",
-      billId: "wi-2025-ab-1024",
+      billIds: ["wi-2025-ab-1024"],
     });
-    // "Dairy product, see also Food" keeps its entries under the heading without the cross-reference clause.
-    expect(entries).toContainEqual({ heading: "Dairy product", line: "Dairy cattle innovation program established in WEDC", billId: "wi-2025-ab-363" });
-    expect(entries.some((e) => /, see /.test(e.heading))).toBe(false);
-    expect(entries.some((e) => e.line.startsWith("see"))).toBe(false);
-    expect(new Set(entries.map((e) => e.billId.split("-")[2]))).toEqual(new Set(["ab", "sb", "ajr", "sjr"]));
-    expect(lastHeading).toBe(entries[entries.length - 1]!.heading);
+    expect(headings.some((h) => /, see /.test(h.name))).toBe(false);
+    expect(new Set(lines.flatMap((l) => l.billIds.map((b) => b.split("-")[2])))).toEqual(new Set(["ab", "sb", "ajr", "sjr"]));
   });
 
-  it("the page starts mid-heading: entries before the first heading take the carried heading, or are skipped", () => {
-    const withoutCarry = parseSubjectIndexPage(page, 2025);
-    const withCarry = parseSubjectIndexPage(page, 2025, "Criminal identification and investigation");
-    expect(withCarry.entries.length).toBeGreaterThan(withoutCarry.entries.length);
-    expect(withCarry.entries[0]).toMatchObject({ heading: "Criminal identification and investigation", billId: "wi-2025-ab-50" });
-    expect(withCarry.entries[0]!.line).toMatch(/^Background checks on all transfers of firearms, penalty provision; JRCCP may report \[Sec\. 325,.*\]$/);
+  it("a line before the page's first heading keeps the path of the heading it belongs to", () => {
+    expect(lines[0]).toMatchObject({ headingPath: "/2025/related/subject_index/index/c/criminal_identification_and_investigation", billIds: ["wi-2025-ab-50"] });
+    expect(lines[0]!.line).toMatch(/^Background checks on all transfers of firearms, penalty provision; JRCCP may report \[Sec\. 325,.*\]$/);
   });
 
   it("next is the absolute Down link, null when there is none", () => {
@@ -141,35 +146,98 @@ describe("parseSubjectIndexPage", () => {
     expect(parseSubjectIndexPage(page.replace(/<div class='navigation'><a href='[^']*down=1'>Down<\/a><\/div>/, ""), 2025).next).toBeNull();
   });
 
-  it("pure cross-references are not headings with entries", () => {
-    const html =
-      `<div class="qsSubject  level2"><a class="reference" href="/document/subjectindex/2025/x">x</a>Dairy farm, see <a href="/y">Farm and farming</a></div>` +
-      `<div class="qsAbstract">Stray line - <a rel="session/2025/REG/AB1" href="/z">AB1</a></div>`;
-    expect(parseSubjectIndexPage(html, 2025).entries).toEqual([]);
+  it("cross-reference divs produce no heading ('see also' ones keep the heading, trimmed)", () => {
+    const html = hd("dairy_farm", "Dairy farm, see <a href=\"/y\">Farm and farming</a>") + hd("dairy_product", "Dairy product, see also <a href=\"/y\">Food</a>");
+    expect(parseSubjectIndexPage(html, 2025).headings).toEqual([{ path: `${PATH}/dairy_product`, name: "Dairy product" }]);
   });
 
-  it("a line followed by several bill anchors gives one entry per bill", () => {
-    const html = `<div class="qsSubject  level2"><a class="reference" href="/a">a</a>Heading</div>` +
-      `<div class="qsAbstract extra">Companion measures - <a rel="session/2025/REG/AB1" href="/z">AB1</a>, <a rel="session/2025/REG/SB2" href="/z">SB2</a></div>`;
-    expect(parseSubjectIndexPage(html, 2025).entries).toEqual([
-      { heading: "Heading", line: "Companion measures", billId: "wi-2025-ab-1" },
-      { heading: "Heading", line: "Companion measures", billId: "wi-2025-sb-2" },
+  it("a line followed by several bill anchors is one line with several bill ids", () => {
+    const out = parseSubjectIndexPage(ln("h", 1, "Companion measures", "AB1", "SB2"), 2025);
+    expect(out.lines).toEqual([{ path: `${PATH}/h/_1`, headingPath: `${PATH}/h`, line: "Companion measures", billIds: ["wi-2025-ab-1", "wi-2025-sb-2"] }]);
+  });
+
+  it("matches the class by token and reads data-path whatever the attribute order", () => {
+    const html = `<div data-cites='[]' data-path="${PATH}/k" class="qsSubject level2 more"><a class="reference" href="/a">k</a>Heading K</div>` +
+      `<div class="qsAbstractFoo" data-path="${PATH}/k/_1">Not a line - <a rel="session/2025/REG/AB9" href="/z">AB9</a></div>` +
+      `<div data-path="${PATH}/k/_2" class="more qsAbstract">A line - <a rel="session/2025/REG/AB3" href="/z">AB3</a></div>`;
+    const out = parseSubjectIndexPage(html, 2025);
+    expect(out.headings).toEqual([{ path: `${PATH}/k`, name: "Heading K" }]);
+    expect(out.lines).toEqual([{ path: `${PATH}/k/_2`, headingPath: `${PATH}/k`, line: "A line", billIds: ["wi-2025-ab-3"] }]);
+  });
+
+  it("a description div without a data-path ending /_n is not a line; a heading without data-path is skipped", () => {
+    const html = `<div class="qsAbstract">No path - <a rel="session/2025/REG/AB1" href="/z">AB1</a></div>` +
+      `<div class="qsAbstract" data-path="${PATH}/h">Wrong path - <a rel="session/2025/REG/AB2" href="/z">AB2</a></div>` +
+      `<div class="qsSubject  level2"><a class="reference" href="/a">a</a>No path heading</div>`;
+    const out = parseSubjectIndexPage(html, 2025);
+    expect(out.lines).toEqual([]);
+    expect(out.headings).toEqual([]);
+  });
+
+  it("keeps a line whose bills are all resolutions or rules, with no bill ids", () => {
+    const out = parseSubjectIndexPage(ln("h", 1, "A resolution", "AR4") + ln("h", 2, "Joint", "SJR63"), 2025);
+    expect(out.lines.map((l) => l.billIds)).toEqual([[], ["wi-2025-sjr-63"]]);
+  });
+});
+
+describe("the real overlapping pages", () => {
+  const read = (n: string) => parseSubjectIndexPage(readFileSync(fixture(n), "utf8"), 2025);
+
+  it("page 003 starts with lines of an earlier heading than page 002's last one", () => {
+    const p2 = read("wi-admin-002.html");
+    const p3 = read("wi-admin-003.html");
+    expect(p2.headings.at(-1)!.name).toBe("Administration, Department of — Boards and other subdivisions");
+    const { entries, unresolved } = resolveWisconsin([p2, p3]);
+    expect(unresolved).toBe(0);
+    const lead = p3.lines[0]!;
+    expect(entries).toContainEqual({ heading: "Administration, Department of — Agency and general functions", line: lead.line, billId: lead.billIds[0] });
+    expect(entries).not.toContainEqual({ heading: "Administration, Department of — Boards and other subdivisions", line: lead.line, billId: lead.billIds[0] });
+  });
+
+  it("the 26 lines repeated on pages 258 and 259 give one entry per bill under Youth", () => {
+    const p258 = read("wi-youth-258.html");
+    const p259 = read("wi-youth-259.html");
+    const heading = read("wi-youth-heading.html");
+    expect(p258.lines).toHaveLength(77);
+    expect(p259.lines).toHaveLength(26);
+    expect(p259.headings).toEqual([]); // cross-reference divs only: a page of leading lines parses fine
+    expect(heading.headings).toEqual([{ path: "/2025/related/subject_index/index/y/youth", name: "Youth" }]);
+    expect(p258.headings).toEqual([]);
+    const out = resolveWisconsin([heading, p258, p259]);
+    expect(out).toMatchObject({ lines: 77, repeated: 26, unresolved: 0 });
+    expect(new Set(out.entries.map((e) => e.heading))).toEqual(new Set(["Youth"]));
+    const billsOf74to99 = p259.lines.flatMap((l) => l.billIds);
+    for (const id of new Set(billsOf74to99)) {
+      const tail = p259.lines.filter((l) => l.billIds.includes(id)).map((l) => l.line);
+      for (const line of tail) expect(out.entries.filter((e) => e.billId === id && e.line === line)).toHaveLength(1);
+    }
+  });
+});
+
+describe("resolveWisconsin", () => {
+  const pageOf = (html: string) => parseSubjectIndexPage(html, 2025);
+
+  it("files a line under the heading its own path names, wherever it sits in the page", () => {
+    const out = resolveWisconsin([pageOf(hd("a", "Heading A") + ln("a", 1, "One", "AB1")), pageOf(ln("a", 2, "Two", "AB2", "SB3") + hd("b", "Heading B") + ln("b", 1, "Three", "AB4"))]);
+    expect(out.entries).toEqual([
+      { heading: "Heading A", line: "One", billId: "wi-2025-ab-1" },
+      { heading: "Heading A", line: "Two", billId: "wi-2025-ab-2" },
+      { heading: "Heading A", line: "Two", billId: "wi-2025-sb-3" },
+      { heading: "Heading B", line: "Three", billId: "wi-2025-ab-4" },
     ]);
+    expect(out).toMatchObject({ lines: 3, repeated: 0, unresolved: 0 });
   });
 
-  it("matches the class by token: a second class is fine, qsAbstractFoo is not", () => {
-    const html = `<div class="qsSubject level2 more"><a class="reference" href="/a">a</a>Heading</div>` +
-      `<div class="qsAbstractFoo">Not a line - <a rel="session/2025/REG/AB9" href="/z">AB9</a></div>` +
-      `<div class="more qsAbstract">A line - <a rel="session/2025/REG/AB3" href="/z">AB3</a></div>`;
-    expect(parseSubjectIndexPage(html, 2025).entries).toEqual([{ heading: "Heading", line: "A line", billId: "wi-2025-ab-3" }]);
+  it("counts a line seen twice once, and a line whose heading never appears as unresolved with no entry", () => {
+    const first = pageOf(hd("a", "Heading A") + ln("a", 1, "One", "AB1") + ln("ghost", 1, "Orphan", "AB9"));
+    const out = resolveWisconsin([first, pageOf(ln("a", 1, "One", "AB1"))]);
+    expect(out.entries).toEqual([{ heading: "Heading A", line: "One", billId: "wi-2025-ab-1" }]);
+    expect(out).toMatchObject({ lines: 2, repeated: 1, unresolved: 1 });
   });
 
-  it("skips resolutions and rules", () => {
-    const html =
-      `<div class="qsSubject  level2"><a class="reference" href="/a">a</a>Heading</div>` +
-      `<div class="qsAbstract">A resolution - <a rel="session/2025/REG/AR4" href="/z">AR4</a></div>` +
-      `<div class="qsAbstract">Joint - <a rel="session/2025/REG/SJR63" href="/z">SJR63</a></div>`;
-    expect(parseSubjectIndexPage(html, 2025).entries).toEqual([{ heading: "Heading", line: "Joint", billId: "wi-2025-sjr-63" }]);
+  it("the first name seen for a path wins", () => {
+    const out = resolveWisconsin([pageOf(hd("a", "First name")), pageOf(hd("a", "Second name") + ln("a", 1, "One", "AB1"))]);
+    expect(out.entries[0]!.heading).toBe("First name");
   });
 });
 
