@@ -166,6 +166,34 @@ for (const state of ["loading", "empty", "error"] as const) {
   });
 }
 
+for (const [width, height] of <[number, number][]>[
+  [1126, 797],
+  [1024, 768],
+]) {
+  test(`the table fits its card at ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await waitForDocket(page);
+    const grids = page.getByRole("grid");
+    for (let g = 0; g < (await grids.count()); g++) {
+      const grid = grids.nth(g);
+      const card = grid.locator("xpath=ancestor::*[contains(@class,'rounded-xl')][1]");
+      const cardBox = (await card.boundingBox())!;
+      const buttons = grid.locator("[data-remove-for]");
+      expect(await buttons.count()).toBeGreaterThan(0);
+      for (let i = 0; i < (await buttons.count()); i++) {
+        const box = (await buttons.nth(i).boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(cardBox.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+      }
+      const overflows = await card.evaluate(
+        (el) => [el, ...el.querySelectorAll("*")].filter((n) => !n.closest("thead") && n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline").map((n) => `${n.tagName}.${String(n.className).slice(0,60)} ${n.scrollWidth}>${n.clientWidth}`),
+      );
+      expect(overflows).toEqual([]);
+    }
+    if (width === 1126) await page.screenshot({ path: "docs/qa/2026-11-30/0c-docket-1126.png" });
+  });
+}
+
 test("no horizontal overflow of the page", async ({ page }) => {
   await waitForDocket(page);
   const width = page.viewportSize()!.width;
