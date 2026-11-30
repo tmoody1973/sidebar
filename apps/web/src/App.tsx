@@ -83,7 +83,7 @@ function Signed({ services, route, model }: { services: Services; route: AppRout
   const note = route.name === "docket" ? <DeviceNote ledger={services.ledger} modelStatus={services.modelStatus} scope="website" /> : undefined;
 
   return (
-    <AppShell current={current} items={WEB_NAV} note={note} account={<Account user={user} onGoogle={() => void google()} onSignOut={() => void signOut()} />} message={message}>
+    <AppShell current={current} items={WEB_NAV} extensionHref="/setup" note={note} account={<Account user={user} onGoogle={() => void google()} onSignOut={() => void signOut()} />} message={message}>
       {!ready ? (
         <p className="text-sm text-[#344054]">Signing in…</p>
       ) : route.name === "bill" ? (
@@ -117,6 +117,7 @@ function Signed({ services, route, model }: { services: Services; route: AppRout
           addBill={services.addBill}
           removeBill={services.removeBill}
           billHref={billHref}
+          extensionHref="/setup"
         />
       )}
     </AppShell>
