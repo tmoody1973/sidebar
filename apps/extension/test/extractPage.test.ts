@@ -72,6 +72,16 @@ describe("extractPage", () => {
     expect(text).not.toContain("Other text.");
   });
 
+  it('says scope "selection" for a long selection and "article" otherwise (highlights paint only for the article)', () => {
+    const long = "Selected paragraph about S. 12 and the budget. ".repeat(6);
+    document.body.innerHTML = `<article><p>Other text.</p><p id="sel">${long}</p></article>`;
+    expect(extractPage().scope).toBe("article");
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById("sel")!);
+    getSelection()!.addRange(range);
+    expect(extractPage().scope).toBe("selection");
+  });
+
   it("ignores a short selection", () => {
     document.body.innerHTML = '<article><p>Article body text.</p><p id="sel">tiny</p></article>';
     const range = document.createRange();

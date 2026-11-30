@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build && esbuild src/service-worker.ts --bundle --format=esm --target=chrome139 --outfile=dist/service-worker.js"
+    "build": "vite build && esbuild src/service-worker.ts --bundle --format=esm --target=chrome139 --outfile=dist/service-worker.js && esbuild src/page/highlight-entry.ts --bundle --format=iife --target=chrome139 --outfile=dist/highlight.js"
   },
   "dependencies": {
     "@heroui/react": "3.2.8",
