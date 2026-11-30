@@ -1,4 +1,4 @@
-# 045: The "Moved" tag is grey, with the word, not amber
+# 055: The "Moved" tag is grey, with the word, not amber
 
 **Decision:** On the Topic watches page, "New" keeps the design's blue and "Moved" is the grey used for public lookups, with the word on both.
 

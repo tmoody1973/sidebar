@@ -1,4 +1,4 @@
-# 044: A topic watch cannot be a lawmaker's name
+# 054: A topic watch cannot be a lawmaker's name
 
 **Decision:** A watch phrase is refused when it holds an honorific ("Sen.", "Rep.", "Senator", "Representative", "Congressman", "Congresswoman") or a current member of Congress's first name or nickname followed by their surname. A surname alone is allowed.
 

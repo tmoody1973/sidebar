@@ -1,4 +1,4 @@
-# 041: "Moved" is read from the official record when the page opens, not stored
+# 051: "Moved" is read from the official record when the page opens, not stored
 
 **Decision:** A watch's match is tagged "Moved" when the official record has an action dated after the day Sidebar found the bill, and "New" otherwise; nothing about it is stored.
 

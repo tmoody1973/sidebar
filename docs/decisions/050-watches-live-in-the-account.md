@@ -1,4 +1,4 @@
-# 040: A topic watch is saved in the reader's account and checked every night on the server
+# 050: A topic watch is saved in the reader's account and checked every night on the server
 
 **Decision:** Creating a topic watch saves the reader's own words in their Sidebar account, and a nightly job (a scheduled function: a program Google runs at a set time) checks them against the official records.
 

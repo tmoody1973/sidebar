@@ -1,4 +1,4 @@
-# 042: While Sidebar's Wisconsin index is out of date, the nightly check skips Wisconsin and says so
+# 052: While Sidebar's Wisconsin index is out of date, the nightly check skips Wisconsin and says so
 
 **Decision:** If the nightly index of Wisconsin bills (a copy of the official bill descriptions Sidebar searches) is more than 72 hours old, the nightly check skips Wisconsin for every watch and the watch's line says it was not checked.
 
