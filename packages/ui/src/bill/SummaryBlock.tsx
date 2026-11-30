@@ -76,11 +76,12 @@ export function SummaryBlock({ text, officialUrl, summarize, label = "this bill"
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runCloud only reads props listed here
   }, [text, summarize, cloud, label]);
 
-  const link = (
+  const officialLink = (words: string) => (
     <a href={officialUrl} target="_blank" rel="noreferrer" className="text-[#1F4FD8] underline">
-      Read the official summary
+      {words}
     </a>
   );
+  const link = officialLink("Read the official summary");
 
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-[#E4E7EC] bg-white px-6 py-5">
@@ -108,7 +109,7 @@ export function SummaryBlock({ text, officialUrl, summarize, label = "this bill"
       {state.kind === "too-long" && <p className="text-sm text-[#344054]">This bill's official summary is too long to summarize on your device.</p>}
       {state.kind === "none" && <p className="text-sm text-[#344054]">No official summary is available yet.</p>}
       {state.kind === "cloud-failed" && <p className="text-sm text-[#344054]">The cloud summary is not available right now. The official summary is linked below.</p>}
-      <p className="text-[13px] text-[#475467]">{link}</p>
+      <p className="text-[13px] text-[#475467]">{state.kind === "done" ? <>Written from the {officialLink("official summary")}.</> : link}</p>
     </section>
   );
 }

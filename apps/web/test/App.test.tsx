@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLedger, memoryStore } from "@sidebar/core";
 import { App } from "../src/App";
 import type { Services } from "../src/services";
@@ -91,5 +91,26 @@ describe("App", () => {
   it("says so when sign-in fails", async () => {
     render(<App services={fake({ ready: async () => Promise.reject(new Error("offline")) })} pathname="/docket" />);
     expect((await screen.findByRole("status")).textContent).toContain("Could not sign in. Check your connection and reload.");
+  });
+  it("gives the bill page the website address of its own page to share", async () => {
+    globalThis.ResizeObserver ??= class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const record = {
+      billId: "us-119-hr-1", jurisdiction: "us", congressOrSession: 119, displayNumber: "H.R. 1", title: "A Act", shortTitle: null, otherTitles: [],
+      sponsor: null, cosponsorCount: null, originChamber: "House", actions: [], latestAction: null, lawNumber: null, summaryText: null,
+      officialUrl: "https://www.congress.gov/", sessionEnded: false, source: "congress.gov", fetchedAt: 0,
+    } as unknown as Awaited<ReturnType<Services["lookupBill"]>>;
+    render(<App services={fake({ lookupBill: async () => record })} pathname="/bill/us-119-hr-1" />);
+    const share = await screen.findByRole("button", { name: "Share" });
+    share.focus();
+    for (const type of ["pointerDown", "mouseDown", "pointerUp", "mouseUp", "click"] as const) fireEvent[type](share, { button: 0, pointerType: "mouse", pointerId: 1 });
+    const item = await screen.findByRole("menuitem", { name: "Copy link to this page" });
+    for (const type of ["pointerDown", "mouseDown", "pointerUp", "mouseUp", "click"] as const) fireEvent[type](item, { button: 0, pointerType: "mouse", pointerId: 1 });
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${location.origin}/bill/us-119-hr-1`));
   });
 });

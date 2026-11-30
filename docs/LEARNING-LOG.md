@@ -157,3 +157,11 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 - Chrome measurement on the eleven test stories (on-device model, 2026-11-30 09:18 CST, both indexes live), against the same run with the live search that morning: cards shown 22 (was 18); cards that are on the hand-built list of known related bills 4 (was 4); stories with no card 2 (was 3); median time per story 34 s (was 30 s). Reading every card: 21 of 22 are on the story's topic; one is weak ("Financial Reporting Threshold Modernization Act" for a story about AI financial risk, shown on two generic shared words from two different search phrases). The data-center story found its two bills in the morning run and none in this one: the on-device model chose different search phrases ("grid expansion" rather than "data center"), so phrase choice, not the search, still decides most misses. Raw results: .superpowers/sdd/2026-11-30-related-bills-two-places/out-related-device-3.rows.json (not committed).
 
 **In my words:**
+
+## 2026-11-30 — The History tab needed no new backend
+
+- **Expected:** A full action history would need a new request to Congress.gov and a redeploy of the cloud functions.
+- **Happened:** Reading the lookup code first showed it already asked Congress.gov for 250 actions and kept every Wisconsin action, so the stored bill record already held the history. The real mess was in the data, not the plumbing: Congress.gov lists newest first, Open States oldest first, the same action can appear twice under two source codes, and some actions have no date. Building the stage dates on the same per-action rule as the stage label meant the timeline and the label cannot disagree. A style check on the citations found that APA 7 and Chicago give no pattern for a state bill, and the Chicago manual sits behind a login.
+- **Now believe:** Read what the stored record carries before planning a backend change. And when two parts of a page show the same fact (a stage and its date), derive both from one rule.
+
+**In my words:**

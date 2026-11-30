@@ -17,11 +17,20 @@ interface Spec {
   actions: BillAction[];
   policyArea: string | null;
   lawNumber?: string;
+  /** Only H.R. 1234 carries the designs' sample sponsor, cosponsors and summary. */
+  sample?: { sponsor: string; cosponsors: number; summary: string };
 }
 
 // Latest-action dates follow the plan: 2026 except S. 456 (2025-10-02) and H.R. 2210 (2025-09-14).
 const SPECS: Spec[] = [
-  { id: "us-119-hr-1234", number: "H.R. 1234", title: "Insulin Price Cap Act", origin: "House", policyArea: "Health", actions: [INTRODUCED_HOUSE, action("2026-11-19", "Reported by the Committee on Energy and Commerce")] },
+  { id: "us-119-hr-1234", number: "H.R. 1234", title: "Insulin Price Cap Act", origin: "House", policyArea: "Health", sample: { sponsor: "Rep. Dana Whitfield", cosponsors: 42, summary: "The official summary of H.R. 1234, a sample." },
+    actions: [
+      action("2026-03-04", "Introduced in House"),
+      action("2026-03-06", "Referred to the House Committee on Energy and Commerce."),
+      action("2026-09-30", "Subcommittee Hearings Held."),
+      action("2026-11-19", "Reported by the Committee on Energy and Commerce"),
+    ],
+  },
   { id: "us-119-s-456", number: "S. 456", title: "Prescription Price Transparency Act", origin: "Senate", policyArea: "Health", actions: [action("2025-10-02", "Introduced in Senate")] },
   { id: "wi-2025-sb-301", number: "SB 301", title: "Pharmacy benefit manager rules", origin: "Senate", policyArea: null, actions: [action("2026-03-11", "Passed Senate", ["passage"], "Senate")] },
   {
@@ -57,13 +66,13 @@ function record(spec: Spec): BillRecord {
     shortTitle: null,
     otherTitles: [],
     policyArea: spec.policyArea,
-    sponsor: null,
-    cosponsorCount: null,
+    sponsor: spec.sample ? { name: spec.sample.sponsor, party: null, state: null, district: null, url: null } : null,
+    cosponsorCount: spec.sample?.cosponsors ?? null,
     originChamber: spec.origin,
     actions: spec.actions,
     latestAction: { date: latest.date, text: latest.text },
     lawNumber: spec.lawNumber ?? null,
-    summaryText: null,
+    summaryText: spec.sample?.summary ?? null,
     officialUrl: us ? "https://www.congress.gov/" : "https://docs.legis.wisconsin.gov/",
     sessionEnded: false,
     source: us ? "congress.gov" : "openstates",

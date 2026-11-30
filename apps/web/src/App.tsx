@@ -64,7 +64,7 @@ function Signed({ services, route }: { services: Services; route: AppRoute }) {
       {!ready ? (
         <p className="text-sm text-[#344054]">Signing in…</p>
       ) : route.name === "bill" ? (
-        <BillPage billId={route.billId} lookupBill={services.lookupBill} summarize={services.summarize} cloud={services.cloud} onLoaded={onLoaded} docketHref="/docket" />
+        <BillPage billId={route.billId} lookupBill={services.lookupBill} summarize={services.summarize} cloud={services.cloud} onLoaded={onLoaded} docketHref="/docket" shareOrigin={location.origin} />
       ) : route.name === "ledger" ? (
         <LedgerPage ledger={services.ledger} note={LEDGER_NOTE} />
       ) : route.name === "watches" || route.name === "settings" ? (

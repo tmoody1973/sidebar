@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { cloudReason, getModelStatus, summarizeOfficial, summarizeOfficialHybrid } from "@sidebar/ai";
 import type { BillRecord } from "@sidebar/core";
 import { AppShell, BillPage, chromeStorageAiMode, chromeStorageConsent, markSeen, type CloudOption } from "@sidebar/ui";
-import { db, ensureSignedIn, lookupBill, startFirebase } from "../firebase";
+import { WEB_URL, db, ensureSignedIn, lookupBill, startFirebase } from "../firebase";
 import { DOCKET_HREF, EXT_NAV } from "./nav";
 
 const billId = new URLSearchParams(location.search).get("id") ?? "";
@@ -40,7 +40,7 @@ function Page() {
 
   return (
     <AppShell current="docket" items={EXT_NAV}>
-      <BillPage billId={billId} lookupBill={lookupBill} summarize={summarize} cloud={cloud} onLoaded={onLoaded} docketHref={DOCKET_HREF} />
+      <BillPage billId={billId} lookupBill={lookupBill} summarize={summarize} cloud={cloud} onLoaded={onLoaded} docketHref={DOCKET_HREF} shareOrigin={WEB_URL} />
     </AppShell>
   );
 }
