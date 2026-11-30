@@ -27,7 +27,7 @@ vi.mock("../src/firebase", () => ({
   get ledger() {
     return hoisted.ledger;
   },
-  lookupBill: vi.fn(), openOnTheWeb: vi.fn(), searchRelated: vi.fn(), startFirebase: vi.fn(async () => {}),
+  lookupBill: vi.fn(), openOnTheWeb: vi.fn(), searchRelated: vi.fn(), startFirebase: vi.fn(async () => {}), createWatch: vi.fn(),
 }));
 vi.mock("../src/panel/readPage", () => ({ readActivePage: vi.fn(), activeTabUrl: vi.fn() }));
 vi.mock("@sidebar/ui", async (importOriginal) => ({ ...(await importOriginal<typeof import("@sidebar/ui")>()), listDocket: vi.fn(async () => []) }));

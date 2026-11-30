@@ -2,7 +2,7 @@
 // (on-device, or the cloud model under the reader's approval) only judges them (rule 4). Input is keywords and member IDs, never article text.
 
 import { HttpsError } from "firebase-functions/https";
-import { billIdFromGovinfo, congressForDate, POLICY_AREAS, wiSessionForDate } from "@sidebar/core";
+import { billIdFromGovinfo, congressForDate, POLICY_AREAS, SEARCH_PHRASE, wiSessionForDate } from "@sidebar/core";
 import { error as logError, warn } from "firebase-functions/logger";
 import { getJson, type FetchJson } from "./upstream";
 import { loadIndex, searchIndex } from "./index/search";
@@ -41,7 +41,7 @@ export interface RelatedBill {
 const MAX_RESULTS = 20;
 const PER_MEMBER = 10;
 const PER_PHRASE = 10;
-const KEYWORD = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,39}$/u; // no quotes, colons or parentheses: nothing that changes a search query
+
 const MEMBER_ID = /^[A-Z]\d{6}$/;
 // Congress.gov member lists sometimes hang (2026-11-29: a 10 s timeout, then the retry, made the first search 32.7 s).
 // A stored member list or phrase result (24 h) skips the request; a stuck first attempt is dropped after 4 s and the retry gets the full 10 s.
@@ -59,7 +59,7 @@ function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; 
   const memberIds = Array.isArray(d.memberIds) ? d.memberIds : [];
   const ok =
     (d.jurisdiction === "us" || d.jurisdiction === "wi") &&
-    keywords !== null && keywords.length >= 1 && keywords.length <= 5 && keywords.every((k) => typeof k === "string" && KEYWORD.test(k)) &&
+    keywords !== null && keywords.length >= 1 && keywords.length <= 5 && keywords.every((k) => typeof k === "string" && SEARCH_PHRASE.test(k)) &&
     memberIds.length <= 3 && memberIds.every((m) => typeof m === "string" && MEMBER_ID.test(m)) &&
     (d.withSource === undefined || typeof d.withSource === "boolean") &&
     Array.isArray(policyAreas) && policyAreas.length <= 2 && policyAreas.every((a) => typeof a === "string" && POLICY_AREAS.includes(a));

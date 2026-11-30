@@ -98,6 +98,51 @@ describe("deleteEverything", () => {
     expect(calls).not.toContain("settings.clear");
   });
 
+  describe("topic watches", () => {
+    const withWatches = (over: Partial<Parameters<typeof deleteEverything>[0]> = {}) => {
+      const s = setup();
+      s.deps.loadWatchIds = async () => ["w1", "w2"];
+      s.deps.deleteWatch = async (id) => void s.calls.push(`deleteWatch:${id}`);
+      Object.assign(s.deps, over);
+      return s;
+    };
+
+    it("deletes every watch after the saved bills and before the user document", async () => {
+      const { deps, calls } = withWatches();
+      expect(await deleteEverything(deps)).toEqual({ kind: "done" });
+      expect(calls).toEqual(["removeBill:a", "removeBill:b", "deleteWatch:w1", "deleteWatch:w2", "deleteUserDoc", "settings.clear", "deleteAccount"]);
+    });
+
+    it("a watch that cannot be deleted: failed as partial, the user document and this computer untouched", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { deps, calls, settings } = withWatches({ deleteWatch: async (id) => { if (id === "w2") throw new Error("denied"); } });
+      expect(await deleteEverything(deps)).toEqual({ kind: "failed", stage: "partial" });
+      expect(calls).not.toContain("deleteUserDoc");
+      expect(calls).not.toContain("settings.clear");
+      expect(await settings.get("personalContext")).toBe("I rent.");
+    });
+
+    it("the very first watch fails with no bills saved: nothing was deleted anywhere", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { deps } = withWatches({ loadEntries: async () => [], deleteWatch: async () => Promise.reject(new Error("denied")) });
+      expect(await deleteEverything(deps)).toEqual({ kind: "failed", stage: "none" });
+    });
+
+    it("the watches cannot be listed: failed, nothing touched", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { deps, calls } = withWatches({ loadWatchIds: async () => Promise.reject(new Error("offline")), loadEntries: async () => [] });
+      expect(await deleteEverything(deps)).toEqual({ kind: "failed", stage: "none" });
+      expect(calls).toEqual([]);
+    });
+
+    it("the later outcomes still hold: stale anonymous sign-in leaves only an empty account", async () => {
+      const stale = Object.assign(new Error("stale"), { code: "auth/requires-recent-login" });
+      const { deps, calls } = withWatches({ deleteAccount: async () => Promise.reject(stale) });
+      expect(await deleteEverything(deps)).toEqual({ kind: "anonymous-left" });
+      expect(calls).toContain("deleteWatch:w1");
+    });
+  });
+
   const stale = () => Object.assign(new Error("stale"), { code: "auth/requires-recent-login" });
 
   it("anonymous account, stale sign-in: the data is gone and an empty anonymous account remains (no 'sign in again')", async () => {

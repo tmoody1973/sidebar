@@ -83,7 +83,7 @@ export function resultsHavePrimary(result: PipelineResult, related: RelatedShown
 // nothingSent: sentNothing(the article's rows); only then may the no-number prompt say nothing has left the device.
 // canSearch: false when neither the on-device model nor the cloud can run a related search; no button is offered then.
 // places: where the prompt's boxes start (the places the reader last chose for this article; both on a fresh read).
-export function Results({ result, related, saved, searchVia = "device", articleSent = false, nothingSent, canSearch = true, places, onRetry, onLookForRelated, onSummarySettled }: {
+export function Results({ result, related, saved, searchVia = "device", articleSent = false, nothingSent, canSearch = true, places, onWatch, onRetry, onLookForRelated, onSummarySettled }: {
   result: PipelineResult;
   related: RelatedShown;
   saved: Set<string>;
@@ -95,18 +95,25 @@ export function Results({ result, related, saved, searchVia = "device", articleS
   onRetry: () => void;
   // places: the places ticked on the prompt; none (Retry) means the places of the last search.
   onLookForRelated: (places?: Place[]) => void;
+  // Watch the topic of this story: the search words and the places searched. None: no button is drawn.
+  onWatch?: (input: { phrases: string[]; places: Place[] }) => Promise<void>;
   onSummarySettled?: () => void;
 }) {
   if (related === null && needsRelated(result) && navigator.onLine && canSearch) return <NoNumberPrompt onSearch={onLookForRelated} lookedUp={result.state === "results"} nothingSent={nothingSent} cloudSearch={searchVia === "cloud"} initialPlaces={places} />;
   if (related?.state === "searching") return <Reading label={stageLine(related.stage)} />;
-  if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} searched={related.searched} failed={related.failed} stopped={related.stopped === true} via={searchVia} />;
+  if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} searched={related.searched} failed={related.failed} stopped={related.stopped === true} via={searchVia} onWatch={onWatch && (() => onWatch({ phrases: related.keywords, places: related.searched }))} />;
   if (related?.state === "none") {
     const topic = related.keywords[0];
     // Nothing was searched (no usable phrase, or no place): say why, and claim nothing about what was sent (on the cloud
     // path the article text went to find the topic; the footer says so).
     if (related.reason === "not-searched" || !topic || related.searched.length === 0)
       return <StateCard title="No topic found to search for" body="Sidebar could not pick out a policy topic to search for in this story, so it searched no official records." />;
-    return <StateCard title="No pending legislation found for this story" body={`Sidebar found the topic "${topic}" but no bill in ${placeNames(related.searched, "or")} matches it yet.`} />;
+    return (
+      <StateCard
+        title="No pending legislation found for this story" body={`Sidebar found the topic "${topic}" but no bill in ${placeNames(related.searched, "or")} matches it yet.`}
+        primary={onWatch ? { label: "Watch this topic", onPress: () => void onWatch({ phrases: related.keywords, places: related.searched }) } : undefined}
+      />
+    );
   }
   if (related?.state === "error") {
     // One place answered and another could not be reached: the search is not complete (never "no bill matches" on half an answer).

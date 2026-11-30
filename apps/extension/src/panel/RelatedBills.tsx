@@ -1,4 +1,4 @@
-import { Card } from "@heroui/react";
+import { Button, Card } from "@heroui/react";
 import { PLACE_NAME, type Place, type RelatedPick } from "./related";
 import { agreementLabel, displayNumber, ordinal, parseBillId, type Votes } from "@sidebar/core";
 import { Badge } from "@sidebar/ui";
@@ -20,7 +20,7 @@ export const placeNames = (places: readonly Place[], joiner: "and" | "or" = "and
 // via: where the bills were judged; a cloud search says so and carries the Cloud badge (one source badge per card).
 // searched: the places whose records answered; failed: the places that could not be reached (bills shown from the others only).
 // stopped: judging ended before every found bill was checked; `searched` then holds only the places whose bills were judged.
-export function RelatedBills({ picks, judged, searched, failed, stopped = false, via = "device" }: { picks: RelatedPick[]; judged: number; searched: readonly Place[]; failed: readonly Place[]; stopped?: boolean; via?: "device" | "cloud" }) {
+export function RelatedBills({ picks, judged, searched, failed, stopped = false, via = "device", onWatch }: { picks: RelatedPick[]; judged: number; searched: readonly Place[]; failed: readonly Place[]; stopped?: boolean; via?: "device" | "cloud"; onWatch?: () => Promise<void> }) {
   return (
     <section className="flex flex-col gap-3" aria-labelledby="related-heading">
       <div className="flex flex-col gap-1">
@@ -62,6 +62,11 @@ export function RelatedBills({ picks, judged, searched, failed, stopped = false,
           </Card>
         );
       })}
+      {onWatch && (
+        <Button variant="outline" onPress={() => void onWatch()} className="h-11 min-h-11 w-full rounded-lg border border-[#1F4FD8] bg-white text-sm font-semibold text-[#1F4FD8]">
+          Watch this topic
+        </Button>
+      )}
     </section>
   );
 }

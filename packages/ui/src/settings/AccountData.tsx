@@ -15,17 +15,17 @@ const LINE_EXTENSION = "This extension uses Sidebar without signing in. Sign in 
 const EXPORT_PENDING = "Preparing your file…";
 const EXPORT_FAILED = "Could not prepare your file. Nothing was sent.";
 const deleteBody = (scope: SettingsScope) =>
-  `This deletes your saved bills and your Sidebar account, and the settings and privacy ledger this ${scope === "website" ? "website" : "extension"} keeps on this computer. ` +
+  `This deletes your saved bills, your topic watches and your Sidebar account, and the settings and privacy ledger this ${scope === "website" ? "website" : "extension"} keeps on this computer. ` +
   `${scope === "website" ? "If you opened this website from the extension, the extension uses the same account. " : ""}` +
   "This cannot be undone. The privacy ledger is cleared as part of this; if Google asks you to confirm it is you, that one request is recorded. Use Export my data first if you want a copy.";
 const DELETE_MESSAGES = {
   offline: "You are offline. Nothing was deleted.",
-  relogin: "Your saved bills and this computer's Sidebar data are deleted, apart from one privacy ledger row recording the request to Google to confirm it is you. Google needs that confirmation before the account itself can go: press Delete everything again and confirm when asked.",
-  "anonymous-left": "Your saved bills and this computer's Sidebar data were deleted. An empty anonymous account remains; it holds no data.",
+  relogin: "Your saved bills, topic watches and this computer's Sidebar data are deleted, apart from one privacy ledger row recording the request to Google to confirm it is you. Google needs that confirmation before the account itself can go: press Delete everything again and confirm when asked.",
+  "anonymous-left": "Your saved bills, topic watches and this computer's Sidebar data were deleted. An empty anonymous account remains; it holds no data.",
   none: "Could not delete everything. Nothing was deleted. Try again.",
-  partial: "Could not delete everything. Some of your saved bills may already be deleted, and nothing on this computer was changed. Press Delete everything again to finish.",
-  local: "Your saved bills and account record are deleted, but the settings and privacy ledger on this computer may not be fully cleared. Press Delete everything again.",
-  account: "Your saved bills and this computer's Sidebar data are deleted (if Google was asked to confirm it is you, that one request is still in the privacy ledger), but the account itself could not be deleted. Check your connection, then press Delete everything again.",
+  partial: "Could not delete everything. Some of your saved bills and topic watches may already be deleted, and nothing on this computer was changed. Press Delete everything again to finish.",
+  local: "Your saved bills, topic watches and account record are deleted, but the settings and privacy ledger on this computer may not be fully cleared. Press Delete everything again.",
+  account: "Your saved bills, topic watches and this computer's Sidebar data are deleted (if Google was asked to confirm it is you, that one request is still in the privacy ledger), but the account itself could not be deleted. Check your connection, then press Delete everything again.",
   unknown: "Something went wrong, and Sidebar cannot tell how much was deleted. Press Delete everything again.",
 } as const;
 

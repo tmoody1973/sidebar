@@ -11,7 +11,7 @@ vi.mock("@sidebar/ai", () => ({
 }));
 vi.mock("../src/firebase", () => ({
   db: {}, ensureSignedIn: vi.fn(), ledger: { list: vi.fn(), append: vi.fn() }, lookupBill: vi.fn(),
-  openOnTheWeb: vi.fn(), searchRelated: vi.fn(), startFirebase: vi.fn(),
+  openOnTheWeb: vi.fn(), searchRelated: vi.fn(), startFirebase: vi.fn(), createWatch: vi.fn(),
 }));
 
 const { Reading, Results, PanelFooter, resultsHavePrimary } = await import("../src/panel/App");
@@ -290,5 +290,26 @@ describe("resultsHavePrimary mirrors which Results branches render a filled butt
   ];
   it.each(table)("%s", (_n, result, related, online, expected) => {
     expect(resultsHavePrimary(result as never, related as never, online)).toBe(expected);
+  });
+});
+
+describe("Watch this topic in the results", () => {
+  it("hands the words and the places searched to onWatch, also when the cloud chose them", async () => {
+    for (const via of ["device", "cloud"] as const) {
+      const onWatch = vi.fn(async () => {});
+      show({ related: none(), onWatch, searchVia: via });
+      fireEvent.click(screen.getByRole("button", { name: "Watch this topic" }));
+      expect(onWatch).toHaveBeenCalledWith({ phrases: ["landlord tax credits", "rent"], places: ["wi", "us"] });
+      cleanup();
+    }
+  });
+  it("draws Watch this topic under the related bills and hands it the words searched", async () => {
+    const onWatch = vi.fn(async () => {});
+    show({ onWatch, related: {
+      state: "related", judged: 2, keywords: ["rent increase notice"], searched: ["wi", "us"], failed: [],
+      picks: [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", match: "same policy", reason: "Title and story both mention: rent.", votes: { agree: 2, asked: 2 } }],
+    } });
+    fireEvent.click(screen.getByRole("button", { name: "Watch this topic" }));
+    expect(onWatch).toHaveBeenCalledWith({ phrases: ["rent increase notice"], places: ["wi", "us"] });
   });
 });

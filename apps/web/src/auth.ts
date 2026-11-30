@@ -38,12 +38,34 @@ const plural = (n: number) => (n === 1 ? "1 saved bill" : `${n} saved bills`);
 
 // The Google account already exists, so link failed. Read this browser's docket FIRST (we are still the
 // temporary user, the only one who may read it), sign in to Google, then copy over bills it does not have.
-export async function moveIntoGoogleAccount(deps: {
+type Moved = { ok: true; message: string } | { ok: false; message: string };
+interface DocketMove {
   listTemp(): Promise<DocketEntry[]>;
   signIn(): Promise<string>;
   listGoogle(uid: string): Promise<DocketEntry[]>;
   copy(uid: string, entry: DocketEntry): Promise<void>;
-}): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
+}
+/** A topic watch as createWatch takes it: the words, the place and where the words came from. */
+export interface MovableWatch { keywords: string[]; where: "both" | "us" | "wi"; from: "typed" | "article" }
+
+const WATCHES_NOT_MOVED = " Your topic watches could not be moved. Create them again on this account.";
+
+// Topic watches follow the reader to the Google account too (decision W7): read here first, like the docket, then recreated
+// under the new account with createWatch (which lists their matches again; dismissals are not carried).
+export async function moveIntoGoogleAccount(deps: DocketMove & {
+  listTempWatches?(): Promise<MovableWatch[]>;
+  recreateWatch?(watch: MovableWatch): Promise<unknown>;
+}): Promise<Moved> {
+  const temp = await deps.listTempWatches?.().catch(() => null);
+  const moved = await moveDocket(deps);
+  if (!moved.ok || temp === undefined) return moved;
+  if (temp === null) return { ok: true, message: moved.message + WATCHES_NOT_MOVED };
+  if (temp.length === 0 || !deps.recreateWatch) return moved;
+  const results = await Promise.allSettled(temp.map((w) => deps.recreateWatch!(w)));
+  return results.every((r) => r.status === "fulfilled") ? moved : { ok: true, message: moved.message + WATCHES_NOT_MOVED };
+}
+
+async function moveDocket(deps: DocketMove): Promise<Moved> {
   const temp = await deps.listTemp().catch(() => null);
   let uid: string;
   try {

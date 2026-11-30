@@ -36,6 +36,7 @@ Sidebar is a Chrome extension (a side panel) and a web app at https://sidebar-la
 - Look for related bills, in Wisconsin, Congress or both. The on-device model picks a few search words and official policy areas; Sidebar's server matches them against a nightly index of official bill descriptions for 17,406 federal and 2,725 Wisconsin bills; the on-device model votes on each candidate; code writes the reason shown ("Sponsored by Sen. Tom Cotton, who is named in this story"). <!-- docs/decisions/024; docs/LEARNING-LOG.md 2026-11-30 -->
 
 **Keeping track**
+- Topic watches on the web and in the extension: type a few words about an issue (or press Watch this topic under a story's related bills), and Sidebar saves them to your account, lists the bills that match now, and checks its own nightly index every night for new ones. Pause, delete and dismiss are one click; the page says the words are stored with your account. No model is called. <!-- packages/ui/src/watches; functions/src/watches; docs/decisions/050 -->
 - A docket of saved bills on the web and in the extension: what changed since you last looked, search, filters by place and stage, add a bill by number, remove, download as CSV, and bills grouped by official policy area. <!-- packages/ui/src/docket -->
 - A bill page with a stage timeline that explains each step, sponsor, latest action and the plain-language summary. <!-- packages/ui/src/bill -->
 - Anonymous use by default; Google sign-in carries a docket to another computer. <!-- docs/decisions/021 -->
@@ -80,8 +81,8 @@ Choose the inference mode by what the model reads, not by what it can do. Read t
 
 The designs cover twelve screens; these features are planned and are not in the product today. <!-- docs/PRD.md "Users"; mockups/README.md -->
 
-- **Engaged citizen:** "What this means for you", explained against a profile that stays on the device; reading an image such as a screenshot or a campaign mailer; topic watches; Take action (your legislators, contact links, a message drafted on the device); alerts when a saved bill moves; a label for news, opinion or press release.
-- **Journalist:** topic watches by beat; Story versus record, side by side; Who's who (each named legislator's real role on the bill); a beat board; vote tallies on the bill page.
+- **Engaged citizen:** "What this means for you", explained against a profile that stays on the device; reading an image such as a screenshot or a campaign mailer; Take action (your legislators, contact links, a message drafted on the device); alerts when a saved bill moves; a label for news, opinion or press release.
+- **Journalist:** topic watches grouped by beat; Story versus record, side by side; Who's who (each named legislator's real role on the bill); a beat board; vote tallies on the bill page.
 - **Student:** full action history; jargon on hover; citations in APA, MLA and Chicago; a reading-level switch; a glossary; a shared class reading list; notes export.
 - **Staffers (after the hackathon):** a member lens; clips triage on the device; a one-paragraph brief; a shared team docket; cosponsor tracking; district tags.
 - **Government-affairs professionals (after the hackathon):** client folders; more states; hearing and amendment alerts; a client update export; private position notes kept on the device.

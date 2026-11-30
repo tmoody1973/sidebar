@@ -1,11 +1,6 @@
 import { Card, Link } from "@heroui/react";
 
 const PAGES = {
-  watches: {
-    title: "Topic watches",
-    subtitle: "Follow an issue without knowing a bill number.",
-    body: "Topic watches are not built yet. Until then, save bills from the Sidebar panel or add them to your docket by number.",
-  },
   settings: {
     title: "Settings",
     subtitle: null,

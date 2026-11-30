@@ -24,6 +24,7 @@ vi.mock("../src/firebase", () => ({
   ledger: { append: (r: { task: string }) => append(r), list: vi.fn(), prune: vi.fn(), clear: vi.fn() },
   ensureSignedIn: () => ensureSignedIn(),
   lookupBill: vi.fn(),
+  createWatch: vi.fn(),
   signInWithPass: vi.fn(),
 }));
 vi.mock("../src/auth", () => ({ consumePass: vi.fn(), hasGoogle: vi.fn(), linkGoogleMessage: vi.fn(), moveIntoGoogleAccount: vi.fn() }));

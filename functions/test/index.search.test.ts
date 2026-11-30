@@ -10,6 +10,21 @@ const filler = (count: number) => Array.from({ length: count }, () => bill({ sub
 const none = { policyAreas: [], memberIds: [] };
 const ids = (r: { billId: string }[]) => r.map((b) => b.billId);
 
+describe("searchIndex exclude", () => {
+  it("drops excluded bills before the top-20 cut, so a lower-ranked bill takes a freed place", () => {
+    const bills = Array.from({ length: 22 }, (_, i) => bill({ billId: `us-119-s-${String(i + 1).padStart(3, "0")}`, title: "School funding formula" }));
+    const all = searchIndex(bills, ["school funding"], none);
+    expect(all).toHaveLength(20);
+    const excluded = new Set(all.map((r) => r.billId));
+    const rest = searchIndex(bills, ["school funding"], { ...none, exclude: excluded });
+    expect(rest.map((r) => r.billId)).toEqual(["us-119-s-021", "us-119-s-022"]);
+  });
+  it("changes nothing when no exclude set is given", () => {
+    const bills = [bill({ title: "School funding formula" }), bill({ title: "School funding formula" })];
+    expect(searchIndex(bills, ["school funding"], none)).toHaveLength(2);
+  });
+});
+
 describe("words", () => {
   it("lower-cases, drops one-character, function and stop words, and removes one trailing s", () => {
     // "2nd" is kept: tokens are runs of ASCII letters and digits, no longer only those starting with a letter.

@@ -121,6 +121,11 @@ describe("LandingPage", () => {
     expect(COVERAGE.notBuilt).not.toContain("Highlights inside the article");
   });
 
+  it("lists topic watches as built, not as not built yet", () => {
+    expect(COVERAGE.built).toContain("Topic watches: follow an issue by a few words, checked every night");
+    expect(COVERAGE.notBuilt).not.toContain("Topic watches");
+  });
+
   it("gives every link a destination and every badge a word", () => {
     const { container } = page();
     for (const a of container.querySelectorAll("a")) expect(a.getAttribute("href")).toBeTruthy();

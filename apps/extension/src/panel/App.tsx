@@ -3,7 +3,7 @@ import { Button } from "@heroui/react";
 import { finishCloudStep, getModelStatus, OnDeviceUnavailableError, prepareModel, warmUp, type CloudApproval, type ModelStatus } from "@sidebar/ai";
 import { findBillCandidates, MEMBERS_US, sentSummary, timed, type LedgerRow } from "@sidebar/core";
 import { BrandMark, listDocket, ModelStatusChip } from "@sidebar/ui";
-import { db, ensureSignedIn, ledger, openOnTheWeb, startFirebase } from "../firebase";
+import { createWatch, db, ensureSignedIn, ledger, openOnTheWeb, startFirebase } from "../firebase";
 import { ArticleCloudConsent } from "./ArticleCloudConsent";
 import { FootLine, isNoModel, noModelScreen, type CloudOffer } from "./NoModelStates";
 import { SECONDARY_COLOURS, StateCard } from "./StateCard";
@@ -16,6 +16,7 @@ import { useArticleWork } from "./articleWork";
 import { useOnReconnect } from "./useOnReconnect";
 import { SettingsCard, useCloudSettings } from "./Settings";
 import { HighlightLegend } from "./HighlightLegend";
+import { WatchTopic } from "./WatchTopic";
 import { useHighlights } from "./useHighlights";
 
 export { Reading, Results, resultsHavePrimary } from "./Results";
@@ -58,6 +59,8 @@ export function App() {
   const [view, setView] = useState<View>({ kind: "idle" });
   const highlightCounts = useHighlights(view); // marks in the article, drawn by the browser; sends nothing
   const [consent, setConsent] = useState<Consent | null>(null);
+  // "Watch this topic" was pressed: the confirm card for these words, tied to the page it was pressed on.
+  const [watchAsk, setWatchAsk] = useState<{ page: Page; phrases: string[]; places: Place[]; via: Via } | null>(null);
   // What this panel has sent for each article since it opened, and the one way to do work for an article (articleWork.ts).
   const { rowsOf, sentNothing: panelSentNothing, runForArticle, summarySettled } = useArticleWork();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -376,6 +379,7 @@ export function App() {
                 // Decision 4b: re-reading a cloud read asks again; with the model or without the cloud, it is a device read.
                 onRetry={() => (view.via === "cloud" && cloudOffered ? void openReadConsent(view.page) : void read(view.page))}
                 places={view.places}
+                onWatch={async ({ phrases, places }) => setWatchAsk({ page: view.page, phrases, places, via: view.relatedVia })}
                 onLookForRelated={(places) => {
                   if (!cloudOffered) return void lookForRelated(places);
                   // Kept on the view now, so the prompt comes back with them after "Stay on-device".
@@ -384,6 +388,12 @@ export function App() {
                   openConsent("related", view.page, chosen);
                 }}
                 onSummarySettled={() => void summarySettled(view.article)}
+              />
+            )}
+            {view.kind === "done" && watchAsk?.page === view.page && (
+              <WatchTopic
+                key={watchAsk.phrases.join("|")} keywords={watchAsk.phrases} places={watchAsk.places} chosenBy={watchAsk.via}
+                create={createWatch} watchesHref={globalThis.chrome?.runtime?.getURL?.("watches.html") ?? "watches.html"} onClose={() => setWatchAsk(null)}
               />
             )}
           </>
