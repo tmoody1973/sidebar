@@ -21,6 +21,7 @@ export interface Lawmaker {
 }
 export interface Issues {
   topics: string[];
+  billTerms: string[];
   jurisdiction: CandidateJurisdiction;
   lawmakers: Lawmaker[];
 }
@@ -42,6 +43,7 @@ export interface Reader {
 const ISSUES_SCHEMA = Schema.object({
   properties: {
     topics: Schema.array({ items: Schema.string() }),
+    billTerms: Schema.array({ items: Schema.string() }),
     jurisdiction: Schema.enumString({ enum: [...JURISDICTIONS] }),
     // Names only: writing chamber and state for each person doubled this ask (2026-11-29, E1: 6.3–10 s with
     // them, 4.5–5.6 s without). Code finds chamber and state in the member list.
@@ -134,13 +136,13 @@ const RANK_STORY_CHARS = 2500;
 // Same rule the server enforces: no quotes, colons or parentheses in a search term.
 const TOPIC = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{1,39}$/u;
 
-function cleanTopics(raw: unknown): string[] {
+function cleanTopics(raw: unknown, max = 3): string[] {
   const out = new Set<string>();
   for (const t of Array.isArray(raw) ? raw : []) {
     const clean = String(t).replace(/[^\p{L}\p{N} '’-]/gu, "").replace(/\s+/g, " ").trim();
     if (TOPIC.test(clean)) out.add(clean);
   }
-  return [...out].slice(0, 4);
+  return [...out].slice(0, max);
 }
 
 function cleanLawmakers(raw: unknown): Lawmaker[] {
@@ -204,7 +206,7 @@ export function makeReader(ask: Ask, opts: { fitsPerAsk: "one" | "all" }): Reade
     const prompt = `${config.promptFindIssues}\n\nHEADLINE: ${input.headline.slice(0, 200)}\nSTORY:\n${input.text.slice(0, STORY_CHARS)}`;
     const parsed = parseJson(await ask({ prompt, schema: ISSUES_SCHEMA, task: "Find the story's topics" }));
     const jurisdiction = JURISDICTIONS.includes(parsed?.jurisdiction as CandidateJurisdiction) ? (parsed!.jurisdiction as CandidateJurisdiction) : "unclear";
-    return { topics: cleanTopics(parsed?.topics), jurisdiction, lawmakers: cleanLawmakers(parsed?.lawmakers) };
+    return { topics: cleanTopics(parsed?.topics), billTerms: cleanTopics(parsed?.billTerms), jurisdiction, lawmakers: cleanLawmakers(parsed?.lawmakers) };
   }
 
   // Decision-style: fixed answers, no free text; code writes the reasons (rule 4). All bills go in one question,

@@ -228,14 +228,16 @@ describe("an approval covers only its own step and a fixed number of calls", () 
     await expectRefusedAndNothingNew(reader.checkTitleFits(fits), 5, 5);
   });
 
-  it("a related approval allows exactly one findIssues and one judgeRelatedMany", async () => {
+  it("a related approval allows exactly one findIssues and two judgeRelatedMany", async () => {
     const reader = ai.cloudReader(ai.approveCloudStep("related", DESCRIBES));
     issues();
     await reader.findIssues(story);
     await expectRefusedAndNothingNew(reader.findIssues(story), 1, 1);
     judged();
     expect(await reader.judgeRelatedMany({ ...story, titles: ["A bill"] })).toHaveLength(1);
-    await expectRefusedAndNothingNew(reader.judgeRelatedMany({ ...story, titles: ["A bill"] }), 3, 3);
+    judged();
+    expect(await reader.judgeRelatedMany({ ...story, titles: ["A bill"] })).toHaveLength(1);
+    await expectRefusedAndNothingNew(reader.judgeRelatedMany({ ...story, titles: ["A bill"] }), 5, 5);
   });
 
   it("counts per approval, not per reader: a second reader on the same approval gets no fresh allowance", async () => {

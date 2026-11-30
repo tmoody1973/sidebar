@@ -37,11 +37,12 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
     "Say only what the summary says. No opinions, no predictions.",
   promptSummaryLanguage: "Write the answer in {language}.",
   promptFindIssues:
-    "Read this news story. topics: 2 to 4 short search phrases (1 to 3 words each) naming the policy issues it covers, " +
-    "in the words an official bill title would use. jurisdiction: 'US' if it is about the U.S. Congress or federal law, " +
+    "Read this news story. topics: 2 to 3 short search phrases (1 to 3 words each) naming the policy issues it covers, " +
+    "in the story's own words. billTerms: 2 to 3 short phrases (1 to 4 words each) that a legislature would use in the " +
+    "official title of a bill on those issues. jurisdiction: 'US' if it is about the U.S. Congress or federal law, " +
     "'Wisconsin' if about the Wisconsin Legislature, 'other state' for another state, 'unclear' otherwise. " +
     "lawmakers: full names of members of Congress or state legislators named in the story. " +
-    "Use only what the story says.",
+    "For topics, jurisdiction and lawmakers use only what the story says.",
   promptJudgeRelated:
     // One answer per numbered BILL; see judgeRelatedMany. Single-bill wording tested in Chrome 2026-11-28 on E1.
     "For each BILL below, does its title describe the same specific policy the STORY describes? Judge each BILL on its own. " +
