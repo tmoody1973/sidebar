@@ -71,7 +71,8 @@ test.describe("in-article highlights", () => {
     const painted = await save(page, "0e-main.png");
     expect(painted.equals(before)).toBe(false);
     await clear(serviceWorker, "mockup-main");
-    expect((await page.screenshot({ clip: CLIP })).equals(before)).toBe(true);
+    // The repaint after clearing can land a frame late on a busy machine: poll until the pixels match.
+    await expect.poll(async () => (await page.screenshot({ clip: CLIP })).equals(before), { timeout: 5000 }).toBe(true);
     expect(await registered(page)).toEqual([]);
   });
 
