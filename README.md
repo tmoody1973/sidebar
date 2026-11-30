@@ -21,7 +21,7 @@ The article never leaves your computer. Gemini Nano reads it on the device throu
 | On-device model download and status; Google Chrome detection | Panel header |
 | Anonymous account, one-hour sign-in pass to the website, Google sign-in on the website | Extension and website |
 
-Facts (status, sponsors, dates) come only from official records fetched by code: Congress.gov for federal bills, Open States for Wisconsin (its links point to the Wisconsin Legislature's own pages). The model never supplies a fact. A bill number that does not resolve to a matching official record is dropped, never shown.
+Facts (status, sponsors, dates) come only from official records fetched by code: Congress.gov for federal bills, Open States for Wisconsin (its links point to the Wisconsin Legislature's own pages). Related bills for a story with no bill number are found by searching GovInfo and Congress.gov member lists (Congress) and Open States (Wisconsin). The model never supplies a fact. A bill number that does not resolve to a matching official record is dropped, never shown.
 
 ## Where Firebase AI Logic runs
 
@@ -31,12 +31,12 @@ Every model call goes through the Firebase AI Logic client SDK (`firebase/ai`). 
 | --- | --- | --- | --- | --- |
 | `packages/ai/src/private.ts` | `checkCandidates` | `ONLY_ON_DEVICE`, one ask for every bill number in the story | The headline, the dateline and, for each bill-number match, the sentences around it (the one before, the match, the one after) | `apps/extension/src/panel/pipeline.ts` |
 | `packages/ai/src/private.ts` | `checkTitleFits` | `ONLY_ON_DEVICE`, rotated vote (2–3 asks) for each bill, one bill per question | One bill's sentences plus its official titles and the start of its official summary | `apps/extension/src/panel/pipeline.ts` |
-| `packages/ai/src/private.ts` | `findIssues` | `ONLY_ON_DEVICE` | The headline and the first 6,000 characters of a story with no bill number | `apps/extension/src/panel/related.ts` |
-| `packages/ai/src/private.ts` | `judgeRelatedMany` | `ONLY_ON_DEVICE`, rotated vote (2–3 asks) covering all candidate bills | The headline, the first 2,500 characters of the story, and up to four official bill titles | `apps/extension/src/panel/related.ts` |
+| `packages/ai/src/private.ts` | `findIssues` | `ONLY_ON_DEVICE`; returns the story's topics and the words a bill title would use, as search phrases | The headline and the first 6,000 characters of a story with no bill number | `apps/extension/src/panel/related.ts` |
+| `packages/ai/src/private.ts` | `judgeRelatedMany` | `ONLY_ON_DEVICE`, rotated vote (2–3 asks) for each list of up to four bills; at most two lists per search (eight bills) | The headline, the first 2,500 characters of the story, and up to four official bill titles per list | `apps/extension/src/panel/related.ts` |
 | `packages/ai/src/public.ts` | `summarizeOfficial` | `ONLY_ON_DEVICE` | The public official bill summary | `apps/extension/src/panel/BillCard.tsx`, `packages/ui/src/bill/SummaryBlock.tsx` |
 | `packages/ai/src/public.ts` | `summarizeOfficialHybrid` | `PREFER_ON_DEVICE` (fits on the device) or `ONLY_IN_CLOUD` (too long), **only after the reader consents** | The public official bill summary, nothing else | `packages/ui/src/bill/SummaryBlock.tsx` (website and extension bill pages), `apps/extension/src/panel/BillCard.tsx` (only when the reader chose "always") |
 | `packages/ai/src/consented.ts` | `cloudReader(approval)` → `checkCandidates`, `checkTitleFits` | `ONLY_IN_CLOUD`, **only with an approval created by the reader pressing "Send article text"**; one ask for every bill number, then a rotated vote (2–3 asks) covering all the story's bills in one question per round | The same inputs as the two on-device rows above, for the one article named on the consent card: first the sentences around each bill number with the headline and dateline; then, for numbers that matched an official record, those sentences again with the record's official titles and the start of its summary. The consent card says both, and each request's ledger row says what that request carried | `apps/extension/src/panel/articleWork.ts` (cloud read) |
-| `packages/ai/src/consented.ts` | `cloudReader(approval)` → `findIssues`, `judgeRelatedMany` | `ONLY_IN_CLOUD`, **only with a separate approval for the related-bills step** | The same inputs as the two on-device rows above: first the headline and the first 6,000 characters; then, if the search found bills, the headline and the first 2,500 characters again with those bills' official titles. The consent card says both | `apps/extension/src/panel/articleWork.ts` (cloud related search) |
+| `packages/ai/src/consented.ts` | `cloudReader(approval)` → `findIssues`, `judgeRelatedMany` | `ONLY_IN_CLOUD`, **only with a separate approval for the related-bills step** | The same inputs as the two on-device rows above: first the headline and the first 6,000 characters; then, if the search found bills, the headline and the first 2,500 characters again with those bills' official titles, in up to six requests (two lists of up to four bills, 2–3 asks each). The consent card says both | `apps/extension/src/panel/articleWork.ts` (cloud related search) |
 | `packages/ai/src/index.ts` | `prepareModel` (`initializeDeviceModel`) | on-device download | none | Panel "Get the on-device model" button |
 
 The prompts, answer parsing and voting for both doors live in `packages/ai/src/reader.ts`, which reaches no model: each door hands it a function that asks its own model.
@@ -68,7 +68,7 @@ This covers the check that an official record matches a bill number in the story
 
 Measured on the 21-story test set (`docs/qa/voting-eval.md`): **0 wrong cards** across 19 bill-number stories; 56 on-device decisions, 1 of which needed a tie-break.
 
-Stories with no bill number send nothing until you press **Look for related bills**; then only a few search words chosen on the device and member ID numbers leave it.
+Stories with no bill number send nothing until you press **Look for related bills**; then only a few search words chosen on the device and member ID numbers leave it. You choose where the search goes: the Wisconsin Legislature, Congress, or both (both are ticked to start). No search word contains a named lawmaker's surname; a lawmaker the story names is sent as a member ID, to the Congress search only.
 
 ## Privacy design
 
@@ -79,7 +79,7 @@ Stories with no bill number send nothing until you press **Look for related bill
 - **Code finds bill numbers, the model judges context.** A regular expression scans the whole article for bill-number patterns; Gemini Nano reads only the sentences around each match. This keeps long articles fast and keeps the model from inventing numbers.
 - **The database accepts only bill IDs.** `firestore.rules` lets a user save exactly four fields per bill (`billId`, `savedAt`, `lastSeenActionDate`, `lastSeenActionText`). A write with anything else, such as an article title, is refused. 17 emulator tests in `rules-test/` prove it.
 - **The privacy ledger** is stored only on the device. It lists every request Sidebar's code makes. It does not list Firebase's own background traffic, such as keeping you signed in.
-- **API keys** for Congress.gov and Open States live in Cloud Secret Manager and are used only by the `lookupBill` Cloud Function. They are not in this repository or the extension.
+- **API keys** for Congress.gov (the same key serves GovInfo) and Open States live in Cloud Secret Manager and are used only by the `lookupBill` and `searchRelated` Cloud Functions. They are not in this repository or the extension.
 
 ## App Check
 
@@ -138,7 +138,7 @@ For the website on localhost, App Check runs in debug mode. Put a debug token in
 | esbuild | 0.28.2 |
 | @firebase/rules-unit-testing | 6.0.0 |
 
-Data sources: [Congress.gov API](https://api.congress.gov/), [Open States API v3](https://docs.openstates.org/api-v3/).
+Data sources: [Congress.gov API](https://api.congress.gov/), [GovInfo API](https://api.govinfo.gov/docs/), [Open States API v3](https://docs.openstates.org/api-v3/).
 
 ## Repository layout
 
