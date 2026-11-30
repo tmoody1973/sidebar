@@ -25,8 +25,19 @@ export function decodeEntities(s: string): string {
   });
 }
 
-/** Removes tags (block tags and <br> become a space) then decodes entities and collapses whitespace. */
+/** Removes tags (block tags and <br> become a space); entities are left alone. */
+export function stripTags(markup: string): string {
+  return markup.replace(/<\/?(?:br|p|li|div|ul|ol|tr|h\d)\b[^>]*>/gi, " ").replace(/<[^>]*>/g, "");
+}
+
+export const collapse = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+/** Tags removed, then entities decoded, whitespace collapsed. */
 export function plainText(markup: string): string {
-  const stripped = markup.replace(/<\/?(?:br|p|li|div|ul|ol|tr|h\d)\b[^>]*>/gi, " ").replace(/<[^>]*>/g, "");
-  return decodeEntities(stripped).replace(/\s+/g, " ").trim();
+  return collapse(decodeEntities(stripTags(markup)));
+}
+
+/** The first `max` characters, counted by code point so a surrogate pair is never split. */
+export function cut(s: string, max: number): string {
+  return Array.from(s).slice(0, max).join("");
 }

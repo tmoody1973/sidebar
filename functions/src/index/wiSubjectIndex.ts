@@ -3,7 +3,7 @@
 // <div class="qsAbstract …">description - <a rel="session/2025/REG/AB88" …>AB88</a></div>.
 
 import { formatBillId } from "@sidebar/core";
-import { plainText, type IndexedBill } from "./types";
+import { cut, plainText, type IndexedBill } from "./types";
 
 const ORIGIN = "https://docs.legis.wisconsin.gov";
 const TYPES: Record<string, "ab" | "sb" | "ajr" | "sjr"> = { AB: "ab", SB: "sb", AJR: "ajr", SJR: "sjr" };
@@ -30,16 +30,23 @@ function headingOf(inner: string): string | null {
 export function parseSubjectIndexPage(html: string, session: number, carry?: string): SubjectIndexPage {
   const entries: SubjectIndexEntry[] = [];
   let heading = carry ?? null;
-  for (const m of html.matchAll(/<div class="qs(Subject|Abstract)\b[^>]*>([\s\S]*?)<\/div>/g)) {
-    if (m[1] === "Subject") {
-      heading = headingOf(m[2] ?? "");
+  for (const m of html.matchAll(/<div class="([^"]*(?<![\w-])qs(?:Subject|Abstract)(?![\w-])[^"]*)"[^>]*>([\s\S]*?)<\/div>/g)) {
+    const tokens = (m[1] ?? "").split(/\s+/);
+    const body = m[2] ?? "";
+    if (tokens.includes("qsSubject")) {
+      heading = headingOf(body);
       continue;
     }
-    const bill = /^([\s\S]*) - <a\s+rel="session\/\d+\/\w+\/([A-Z]+)(\d+)"[^>]*>[^<]*<\/a>\s*$/.exec(m[2] ?? "");
-    const type = TYPES[bill?.[2] ?? ""];
-    const line = plainText(bill?.[1] ?? "");
-    if (!bill || !type || !line || !heading) continue;
-    entries.push({ heading, line, billId: formatBillId({ jurisdiction: "wi", congressOrSession: session, type, number: Number(bill[3]) }) });
+    if (!tokens.includes("qsAbstract") || !heading) continue;
+    // "description - <a rel=session/…>AB1</a>[ <a …>SB2</a>]": one entry per bill anchor, same line.
+    const first = body.search(/<a\s+rel="session\//);
+    const lead = first < 0 ? null : /^([\s\S]*) - \s*$/.exec(body.slice(0, first));
+    const line = plainText(lead?.[1] ?? "");
+    if (!line) continue;
+    for (const a of body.slice(first).matchAll(/<a\s+rel="session\/\d+\/\w+\/([A-Z]+)(\d+)"/g)) {
+      const type = TYPES[a[1] ?? ""];
+      if (type) entries.push({ heading, line, billId: formatBillId({ jurisdiction: "wi", congressOrSession: session, type, number: Number(a[2]) }) });
+    }
   }
   const href = /<div class=['"]navigation['"]>\s*<a href=['"]([^'"]*down=1)['"]/.exec(html)?.[1];
   return { entries, next: href ? new URL(href, ORIGIN).href : null, lastHeading: heading };
@@ -50,7 +57,7 @@ export function groupWisconsin(entries: readonly SubjectIndexEntry[]): IndexedBi
   const byBill = new Map<string, { lines: string[]; subjects: string[] }>();
   for (const e of entries) {
     const prev = byBill.get(e.billId) ?? { lines: [], subjects: [] };
-    const line = e.line.slice(0, MAX_LINE).trim();
+    const line = cut(e.line, MAX_LINE).trim();
     byBill.set(e.billId, {
       lines: prev.lines.includes(line) || prev.lines.length >= MAX_LINES ? prev.lines : [...prev.lines, line],
       subjects: prev.subjects.includes(e.heading) ? prev.subjects : [...prev.subjects, e.heading],
