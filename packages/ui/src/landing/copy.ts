@@ -244,6 +244,7 @@ export const COVERAGE = {
     "The privacy ledger, in the extension and on the website",
     "“On-device only” mode in the extension",
     "Highlights inside the article",
+    "Topic watches: follow an issue by a few words, checked every night",
   ],
   notBuiltTitle: "Not built yet",
   notBuilt: [
@@ -251,7 +252,6 @@ export const COVERAGE = {
     "Reading an image, such as a screenshot or a mailer",
     "“What this means for you”",
     "Asking questions about a bill",
-    "Topic watches",
     "Legislator records",
     "Client folders",
   ],

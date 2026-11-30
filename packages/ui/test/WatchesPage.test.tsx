@@ -126,6 +126,11 @@ describe("rows", () => {
     await ready({ savedIds: async () => new Set(["us-119-hr-1234"]) });
     const row = (await screen.findByRole("link", { name: /H\.R\. 1234/ })).closest("div[data-match]") as HTMLElement;
     await waitFor(() => expect((within(row).getByRole("button", { name: "In your docket" }) as HTMLButtonElement).disabled).toBe(true));
+    // It must look disabled (grey fill, no blue border), while its text keeps contrast (#475467 on #F0F2F5 is in contrast.test.ts).
+    const cls = within(row).getByRole("button", { name: "In your docket" }).className;
+    expect(cls).toContain("bg-[#F0F2F5]");
+    expect(cls).toContain("text-[#475467]");
+    expect(cls).not.toContain("border-[#1F4FD8]");
   });
 
   it("Add to docket saves the looked-up record and says only the number was sent", async () => {

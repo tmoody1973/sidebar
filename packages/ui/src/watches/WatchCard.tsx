@@ -93,7 +93,7 @@ export function WatchCard({ watch, now, lookupBill, saved, billHref, onPause, on
               variant="secondary"
               isDisabled={inDocket || !record}
               onPress={() => record && onAdd(record)}
-              className={`${BUTTON} border bg-white font-semibold ${inDocket || !record ? "border-[#D0D5DD] text-[#344054] !opacity-100" : "border-[#1F4FD8] text-[#1F4FD8]"}`}
+              className={`${BUTTON} border bg-white font-semibold ${inDocket || !record ? "border-[#E4E7EC] !bg-[#F0F2F5] text-[#475467] !opacity-100" : "border-[#1F4FD8] text-[#1F4FD8]"}`}
             >
               {inDocket ? "In your docket" : "Add to docket"}
             </Button>
