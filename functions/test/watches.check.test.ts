@@ -66,6 +66,16 @@ describe("runWatchChecks", () => {
     expect(added(s).map((m) => m.billId)).toEqual(["us-119-hr-11", "us-119-hr-12", "us-119-hr-13", "us-119-hr-14"]);
   });
 
+  it("finds a 21st match once the 20 best-ranked are all listed already", async () => {
+    // 25 equally ranked matches in a stable order (zero-padded IDs); the first 20 were listed before, 15 of them dismissed since.
+    const bills = Array.from({ length: 25 }, (_, i) => bill(`us-119-hr-${String(i + 1).padStart(3, "0")}`, `School funding formula ${i + 1}`));
+    const listed = bills.slice(0, 20).map((b) => b.billId);
+    const s = setup([listing("users/u1/topicWatches/a", watch(), listed, 5)]);
+    s.index.mockImplementation(async (id) => (id === "us-119" ? [...bills, ...US_INDEX.slice(14)] : null));
+    await go(s);
+    expect(added(s).map((m) => m.billId)).toEqual(["us-119-hr-021", "us-119-hr-022", "us-119-hr-023", "us-119-hr-024", "us-119-hr-025"]);
+  });
+
   it("adds nothing once 10 are shown", async () => {
     const s = setup([listing("users/u1/topicWatches/a", watch(), ["x"], 10)]);
     await go(s);

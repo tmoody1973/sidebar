@@ -26,7 +26,7 @@ async function checkOne(l: WatchListing, indexOf: (place: WatchPlace) => Promise
     const index = await indexOf(place);
     if (!index) { skipped.push(place); continue; }
     // searchIndex returns at most 20 bills, best first; bills already listed are skipped below, and `room` caps what is added.
-    const hits = searchIndex(index, l.watch.keywords, { policyAreas: [], memberIds: [] }).filter((b) => b.matched.length > 0);
+    const hits = searchIndex(index, l.watch.keywords, { policyAreas: [], memberIds: [], exclude: matchIds }).filter((b) => b.matched.length > 0);
     for (const b of hits) {
       if (room <= 0) break;
       if (matchIds.has(b.billId) || found.some((f) => f.billId === b.billId)) continue;

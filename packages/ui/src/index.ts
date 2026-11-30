@@ -26,6 +26,6 @@ export { useDeviceSetting } from "./settings/useDeviceSetting";
 export { REQUIREMENTS_URL, useModelSetup, type ModelSetupDeps } from "./model/useModelSetup";
 export type { AccountProps, DeleteResult } from "./settings/account";
 export { WatchesPage, type WatchesPageProps } from "./watches/WatchesPage";
-export { deleteWatch, dismissMatch, listWatches, setPaused } from "./watches/data";
+export { deleteWatch, dismissMatch, listWatchIds, listWatches, setPaused } from "./watches/data";
 export { createWatchSent, type Watch, type WatchMatch } from "./watches/format";
 export type { CreateWatchInput, CreateWatchResult } from "./watches/NewWatchForm";

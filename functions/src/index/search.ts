@@ -62,7 +62,8 @@ export function prepareIndex(bills: readonly IndexedBill[]): Prepared {
 export function searchIndex(
   bills: readonly IndexedBill[],
   keywords: readonly string[],
-  opts: { policyAreas: readonly string[]; memberIds: readonly string[] },
+  // exclude: bill IDs left out BEFORE the top-N cut (the nightly watch check passes the bills a watch already lists, so a lower-ranked new bill is still found).
+  opts: { policyAreas: readonly string[]; memberIds: readonly string[]; exclude?: ReadonlySet<string> },
 ): RelatedBill[] {
   const { bags, lens, df, avgLen } = prepareIndex(bills);
   const N = bills.length;
@@ -88,7 +89,7 @@ export function searchIndex(
 
   const ranked = bills
     .map((b, i) => ({ b, i, score: keywordScores[i]! + (sponsored(b) ? bonus : 0) }))
-    .filter((r) => r.score > 0)
+    .filter((r) => r.score > 0 && !opts.exclude?.has(r.b.billId))
     .sort((x, y) => y.score - x.score || y.b.updated.localeCompare(x.b.updated) || x.b.billId.localeCompare(y.b.billId))
     .slice(0, MAX_RESULTS);
 

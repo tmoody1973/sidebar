@@ -28,7 +28,7 @@ vi.mock("firebase/firestore", () => ({
   getDocs,
 }));
 
-const { deleteWatch, dismissMatch, listWatches, setPaused } = await import("../src/watches/data");
+const { deleteWatch, dismissMatch, listWatchIds, listWatches, setPaused } = await import("../src/watches/data");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -43,6 +43,22 @@ describe("watch data", () => {
     expect(list[0]).toMatchObject({ keywords: ["rent", "tenant notice"], where: "both", from: "article", paused: true, skipped: ["wi"] });
     expect(list[0]!.matches.map((m) => m.billId)).toEqual(["us-119-hr-1"]);
     expect((await ledger.list())[0]).toMatchObject({ task: "Load your topic watches", where: "account", door: "none", sent: "Request for your topic watches and their matches" });
+  });
+
+  it("lists every watch id, a damaged document too, without parsing, with a ledger row", async () => {
+    const ledger = createLedger(memoryStore());
+    expect(await listWatchIds({} as never, "u1", ledger)).toEqual(["old", "new", "broken"]);
+    expect((await ledger.list())[0]).toMatchObject({ task: "Load your topic watches", where: "account", door: "none" });
+  });
+
+  it("deletes a damaged watch and its matches like any other", async () => {
+    const ledger = createLedger(memoryStore());
+    await deleteWatch({} as never, "u1", "broken", ledger);
+    expect(batchDelete.mock.calls.map((c) => (c[0] as { path: string }).path)).toEqual([
+      "users/u1/topicWatches/broken/matches/us-119-hr-1",
+      "users/u1/topicWatches/broken/matches/us-119-hr-2",
+      "users/u1/topicWatches/broken",
+    ]);
   });
 
   it("pauses and resumes with one field and a ledger row each", async () => {

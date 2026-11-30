@@ -51,6 +51,12 @@ export async function listWatches(db: Firestore, uid: string, ledger: Ledger): P
   return watches.flatMap((w) => w ?? []).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
+/** Every watch ID, read straight from the collection with no parsing: a damaged document is still listed, so Delete everything reaches it. */
+export async function listWatchIds(db: Firestore, uid: string, ledger: Ledger): Promise<string[]> {
+  await ledger.append({ task: "Load your topic watches", where: "account", door: "none", sent: "Request for your topic watches and their matches" });
+  return (await getDocs(collection(db, `users/${uid}/topicWatches`))).docs.map((d) => d.id);
+}
+
 export async function setPaused(db: Firestore, uid: string, id: string, paused: boolean, ledger: Ledger): Promise<void> {
   await ledger.append({ task: paused ? "Pause topic watch" : "Resume topic watch", where: "account", door: "none", sent: `Watch ID: ${id}` });
   await updateDoc(doc(db, watchPath(uid, id)), { paused });
