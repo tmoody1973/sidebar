@@ -3,6 +3,7 @@
 // and a long record does not win just by being long.
 
 import { STOP_WORDS } from "@sidebar/core";
+import { warn } from "firebase-functions/logger";
 import type { RelatedBill } from "../searchRelated";
 import type { IndexedBill } from "./types";
 import type { IndexStore } from "./store";
@@ -113,18 +114,43 @@ const RETRY_MS = 300_000; // a missing or unreadable index is asked for again af
 const MAX_AGE_MS = 72 * 3_600_000; // an index older than this is not used
 
 interface Copy { builtAt: number; bills: IndexedBill[] }
-const copies = new WeakMap<object, Map<string, { copy: Copy | null; checkedAt: number }>>();
+interface Entry { copy: Copy | null; checkedAt: number; /** Wait before the next read: 1 hour after a good read, 5 minutes after a failed or empty one. */ waitMs: number; /** The one read in flight; concurrent callers await it. */ pending?: Promise<void> }
+const copies = new WeakMap<object, Map<string, Entry>>();
 
 /** The index `id` if it is fresh (under 72 hours old), else null. Never throws. */
 export async function loadIndex(store: Pick<IndexStore, "read">, id: string, nowMs: number): Promise<readonly IndexedBill[] | null> {
-  const byId = copies.get(store) ?? new Map();
+  const byId = copies.get(store) ?? new Map<string, Entry>();
   copies.set(store, byId);
-  let entry = byId.get(id) as { copy: Copy | null; checkedAt: number } | undefined;
-  if (!entry || nowMs - entry.checkedAt >= (entry.copy ? REREAD_MS : RETRY_MS)) {
-    const read = await store.read(id).catch(() => null);
-    // The same builtAt keeps the copy already tokenised; a newer one replaces it.
-    entry = { copy: read && entry?.copy?.builtAt === read.builtAt ? entry.copy : read, checkedAt: nowMs };
-    byId.set(id, entry);
+  const entry = byId.get(id) ?? { copy: null, checkedAt: Number.NEGATIVE_INFINITY, waitMs: 0 };
+  byId.set(id, entry);
+  if (!entry.pending && nowMs - entry.checkedAt >= entry.waitMs) {
+    entry.pending = readInto(entry, store, id, nowMs);
   }
+  await entry.pending;
   return entry.copy && nowMs - entry.copy.builtAt < MAX_AGE_MS ? entry.copy.bills : null;
+}
+
+async function readInto(entry: Entry, store: Pick<IndexStore, "read">, id: string, nowMs: number): Promise<void> {
+  try {
+    const read = await store.read(id);
+    // The same builtAt keeps the copy already tokenised; a newer one replaces it.
+    if (read) {
+      entry.copy = read.builtAt === entry.copy?.builtAt ? entry.copy : read;
+      entry.waitMs = REREAD_MS;
+    } else failed(entry, id, nowMs, "no index found");
+  } catch (error) {
+    failed(entry, id, nowMs, error instanceof Error ? error.message : "read failed");
+  } finally {
+    entry.checkedAt = nowMs;
+    entry.pending = undefined;
+  }
+}
+
+/** A failed or empty read keeps a copy still under 72 hours old (asked again in 5 minutes); otherwise there is no index. */
+function failed(entry: Entry, id: string, nowMs: number, reason: string): void {
+  entry.waitMs = RETRY_MS;
+  const usable = entry.copy !== null && nowMs - entry.copy.builtAt < MAX_AGE_MS;
+  // Only the index id and the reason are logged: never a phrase, member ID or account.
+  if (usable || reason !== "no index found") warn("Could not re-read the bill index", { id, reason });
+  if (!usable) entry.copy = null;
 }

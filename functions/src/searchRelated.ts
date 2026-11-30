@@ -52,8 +52,8 @@ const CACHE_MS = 24 * 3_600_000;
 const SEQUENCE_BUDGET_MS = 20_000;
 const FIRST_ATTEMPT = { firstAttemptMs: 4000 };
 
-function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[]; policyAreas: string[] } {
-  const d = (data ?? {}) as { jurisdiction?: unknown; keywords?: unknown; memberIds?: unknown; policyAreas?: unknown };
+function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[]; policyAreas: string[]; withSource: boolean } {
+  const d = (data ?? {}) as { jurisdiction?: unknown; keywords?: unknown; memberIds?: unknown; policyAreas?: unknown; withSource?: unknown };
   const policyAreas = d.policyAreas === undefined ? [] : d.policyAreas;
   const keywords = Array.isArray(d.keywords) ? d.keywords : null;
   const memberIds = Array.isArray(d.memberIds) ? d.memberIds : [];
@@ -61,9 +61,10 @@ function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; 
     (d.jurisdiction === "us" || d.jurisdiction === "wi") &&
     keywords !== null && keywords.length >= 1 && keywords.length <= 5 && keywords.every((k) => typeof k === "string" && KEYWORD.test(k)) &&
     memberIds.length <= 3 && memberIds.every((m) => typeof m === "string" && MEMBER_ID.test(m)) &&
+    (d.withSource === undefined || typeof d.withSource === "boolean") &&
     Array.isArray(policyAreas) && policyAreas.length <= 2 && policyAreas.every((a) => typeof a === "string" && POLICY_AREAS.includes(a));
   if (!ok) throw new HttpsError("invalid-argument", "Search terms are not valid.");
-  return { jurisdiction: d.jurisdiction as "us" | "wi", keywords: keywords as string[], memberIds: memberIds as string[], policyAreas: policyAreas as string[] };
+  return { jurisdiction: d.jurisdiction as "us" | "wi", keywords: keywords as string[], memberIds: memberIds as string[], policyAreas: policyAreas as string[], withSource: d.withSource === true };
 }
 
 async function cached(cache: BillCache, d: RelatedDeps, key: string, fetch: () => Promise<Found[]>): Promise<Found[]> {
@@ -145,9 +146,18 @@ async function inSequence<T, R>(items: T[], run: (item: T) => Promise<R>, now: (
   return out;
 }
 
-export async function searchRelatedHandler(data: unknown, uid: string | undefined, d: RelatedDeps): Promise<RelatedBill[]> {
+/** What a request with `withSource: true` gets: which path answered, even when it found nothing. */
+export interface RelatedAnswer { source: "index" | "live"; bills: RelatedBill[] }
+
+/** The bare list for an old panel; `{ source, bills }` when the request says `withSource: true` (rule 5: the panel logs where the words went). */
+export async function searchRelatedHandler(data: unknown, uid: string | undefined, d: RelatedDeps): Promise<RelatedBill[] | RelatedAnswer> {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in first.");
   const parsed = parse(data);
+  const answer = await answerFor(parsed, uid, d);
+  return parsed.withSource ? answer : answer.bills;
+}
+
+async function answerFor(parsed: ReturnType<typeof parse>, uid: string, d: RelatedDeps): Promise<RelatedAnswer> {
   const { jurisdiction, memberIds } = parsed;
   // A repeated keyword is searched once; the first spelling wins (the cache key is lowercased).
   const keywords = parsed.keywords.filter((k, i) => parsed.keywords.findIndex((o) => o.toLowerCase() === k.toLowerCase()) === i);
@@ -155,7 +165,7 @@ export async function searchRelatedHandler(data: unknown, uid: string | undefine
   // below is NOT counted (it protects the upstream services, which this path never calls).
   const index = await loadIndex(d.indexStore, jurisdiction === "us" ? `us-${congressForDate(d.now())}` : `wi-${wiSessionForDate(d.now())}`, d.now().getTime());
   // Wisconsin records carry no sponsor, so memberIds has no effect there; policy areas are federal only.
-  if (index) return searchIndex(index, keywords, { policyAreas: jurisdiction === "us" ? parsed.policyAreas : [], memberIds: jurisdiction === "us" ? memberIds : [] });
+  if (index) return { source: "index", bills: searchIndex(index, keywords, { policyAreas: jurisdiction === "us" ? parsed.policyAreas : [], memberIds: jurisdiction === "us" ? memberIds : [] }) };
   if (!d.allowFetch(uid)) throw new HttpsError("resource-exhausted", "Too many searches for now. Try again later.");
 
   const congress = congressForDate(d.now());
@@ -182,7 +192,8 @@ export async function searchRelatedHandler(data: unknown, uid: string | undefine
   if (incomplete) throw unavailable();
   // One round-robin over member lists then phrases, so members cannot crowd phrase results out of the twenty.
   // Only lists that answered take part; each phrase keeps its own request-order rank through `matched`.
-  return merge(interleave([...fulfilled(memberSettled), ...fulfilled(phraseSettled)]), keywords)
+  const bills = merge(interleave([...fulfilled(memberSettled), ...fulfilled(phraseSettled)]), keywords)
     .slice(0, MAX_RESULTS)
     .map((b) => ({ ...b, subjects: [], line: null, source: "live" as const }));
+  return { source: "live", bills };
 }

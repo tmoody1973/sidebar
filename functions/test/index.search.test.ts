@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { prepareIndex, searchIndex, words } from "../src/index/search";
+import { describe, expect, it, vi } from "vitest";
+import { loadIndex, prepareIndex, searchIndex, words } from "../src/index/search";
 import type { IndexedBill } from "../src/index/types";
 
 let n = 0;
@@ -25,10 +25,21 @@ describe("searchIndex: ranking", () => {
   });
 
   it("a heading beats a description line beats nothing for the same word", () => {
-    const h = bill({ billId: "h", subjects: ["Zebra"] });
-    const l = bill({ billId: "l", lines: ["Zebra"] });
+    // The line bill's id sorts first, so a tie on score would put it first: only heading 3 > line 2 gives this order.
+    const h = bill({ billId: "z-head", subjects: ["Zebra"] });
+    const l = bill({ billId: "a-line", lines: ["Zebra"] });
     const r = searchIndex([l, h, bill({ billId: "x" }), ...filler(5)], ["zebra"], none);
-    expect(ids(r)).toEqual(["h", "l"]);
+    expect(ids(r)).toEqual(["z-head", "a-line"]);
+  });
+
+  it("a title word counts the same as a description-line word (2 each)", () => {
+    const pair = (aDate: string, bDate: string) => [
+      bill({ billId: "a", title: "Zebra rule", lines: ["Plain"], updated: aDate }),
+      bill({ billId: "b", title: "Plain rule", lines: ["Zebra"], updated: bDate }),
+    ];
+    // Identical bags if title weight equals line weight: a tie, so the newer bill is first, both ways round.
+    expect(ids(searchIndex(pair("2026-01-01", "2026-02-02"), ["zebra"], none))).toEqual(["b", "a"]);
+    expect(ids(searchIndex(pair("2026-02-02", "2026-01-01"), ["zebra"], none))).toEqual(["a", "b"]);
   });
 
   it("a word repeated across keywords counts at most 3 times", () => {
@@ -36,6 +47,13 @@ describe("searchIndex: ranking", () => {
     const wind = bill({ billId: "w", subjects: ["Wind"], updated: "2026-05-05" });
     const r = searchIndex([solar, wind, ...filler(5)], ["solar", "solar", "solar", "solar", "solar", "wind", "wind", "wind"], none);
     expect(ids(r)).toEqual(["w", "s"]); // tied at 3 uses each, so the newer first; uncapped, solar would win
+  });
+
+  it("the repeat cap is 3 uses: three uses beat two, though the two-use bill is newer", () => {
+    const solar = bill({ billId: "s", subjects: ["Solar"] });
+    const wind = bill({ billId: "w", subjects: ["Wind"], updated: "2026-05-05" });
+    const r = searchIndex([solar, wind, ...filler(5)], ["solar", "solar", "solar", "wind", "wind"], none);
+    expect(ids(r)).toEqual(["s", "w"]);
   });
 
   it("multiplies the score when the bill's policy area is requested", () => {
@@ -51,12 +69,23 @@ describe("searchIndex: ranking", () => {
     expect(ids(searchIndex([a, b], ["drone"], { policyAreas: [], memberIds: ["F000454"] }))).toEqual(["b", "a"]);
   });
 
-  it("a sponsor's bill with no keyword match is returned below the matches, with matched []", () => {
+  it("a sponsor's bill with no keyword match is returned with matched []", () => {
     const hit = bill({ billId: "hit", title: "Drone rules" });
-    const s = bill({ billId: "s", title: "Fishing", sponsorId: "F000454" });
+    const s = bill({ billId: "a-s", title: "Fishing", sponsorId: "F000454" });
     const r = searchIndex([s, hit, ...filler(3)], ["drone"], { policyAreas: [], memberIds: ["F000454"] });
-    expect(ids(r)).toEqual(["hit", "s"]);
+    expect(ids(r)).toEqual(["hit", "a-s"]);
     expect(r[1]).toMatchObject({ matched: [], sponsorId: "F000454", subjects: [], line: null });
+  });
+
+  it("the sponsor bonus is 0.25 x the best score: above a bill at 0.2 x best, below one at 0.3 x best", () => {
+    const pad = (n: number) => Array.from({ length: n }, (_, i) => `padword${i}x`).join(" ");
+    // Calibrated: x scores 0.295 x best, y scores 0.207 x best (same query, lines padded to lengthen the record).
+    const best = bill({ billId: "best", subjects: ["Zebra", "Yak"] });
+    const x = bill({ billId: "x", lines: [`Zebra ${pad(3)}`] });
+    const y = bill({ billId: "y", lines: [`Zebra ${pad(9)}`] });
+    const s = bill({ billId: "s", sponsorId: "F000454" });
+    const r = searchIndex([best, x, y, s, ...Array.from({ length: 6 }, () => bill({ subjects: ["Filler"] }))], ["zebra", "yak"], { policyAreas: [], memberIds: ["F000454"] });
+    expect(ids(r)).toEqual(["best", "x", "s", "y"]);
   });
 
   it("with no keyword match anywhere, a sponsor's bill is still returned", () => {
@@ -82,10 +111,12 @@ describe("searchIndex: ranking", () => {
   });
 
   it("a bill filed under thirty headings does not outrank a bill whose one heading and one line both match", () => {
-    const broad = bill({ billId: "broad", subjects: [...Array.from({ length: 29 }, (_, i) => `Heading number ${i}x`), "Budget repair"] });
-    const focused = bill({ billId: "focused", subjects: ["Budget repair"], lines: ["Budget repair"] });
+    // Same tf for both words in both bills (heading 3 + line 2 = 5), so only the record length differs.
+    // The broad bill's id sorts first: with no length normalisation the tie would put it first.
+    const broad = bill({ billId: "a-broad", subjects: [...Array.from({ length: 29 }, (_, i) => `Heading number ${i}x`), "Budget repair"], lines: ["Budget repair"] });
+    const focused = bill({ billId: "z-focused", subjects: ["Budget repair"], lines: ["Budget repair"] });
     const r = searchIndex([broad, focused, ...filler(10)], ["budget repair"], none);
-    expect(ids(r)).toEqual(["focused", "broad"]);
+    expect(ids(r)).toEqual(["z-focused", "a-broad"]);
   });
 });
 
@@ -144,5 +175,73 @@ describe("prepareIndex", () => {
     const a = [bill()];
     expect(prepareIndex(a)).toBe(prepareIndex(a));
     expect(prepareIndex([...a])).not.toBe(prepareIndex(a));
+  });
+});
+
+describe("loadIndex", () => {
+  const HOUR = 3_600_000;
+  const T0 = Date.parse("2026-11-28T12:00:00Z");
+  const one = [bill()];
+
+  it("two simultaneous calls on a cold cache cause exactly one read", async () => {
+    let finish!: (v: { builtAt: number; bills: IndexedBill[] }) => void;
+    const read = vi.fn(() => new Promise<{ builtAt: number; bills: IndexedBill[] }>((r) => { finish = r; }));
+    const store = { read };
+    const a = loadIndex(store, "us-119", T0);
+    const b = loadIndex(store, "us-119", T0);
+    finish({ builtAt: T0 - HOUR, bills: one });
+    expect(await a).toBe(one);
+    expect(await b).toBe(one);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed shared read clears the slot, so the next request after 5 minutes reads again", async () => {
+    const read = vi.fn(async () => { throw new Error("down"); });
+    const store = { read };
+    expect(await Promise.all([loadIndex(store, "us-119", T0), loadIndex(store, "us-119", T0)])).toEqual([null, null]);
+    expect(read).toHaveBeenCalledTimes(1);
+    await loadIndex(store, "us-119", T0 + 4 * 60_000);
+    expect(read).toHaveBeenCalledTimes(1);
+    await loadIndex(store, "us-119", T0 + 6 * 60_000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("an equal builtAt on re-read keeps the same tokenised copy", async () => {
+    const first = [bill()];
+    const read = vi.fn()
+      .mockResolvedValueOnce({ builtAt: T0 - HOUR, bills: first })
+      .mockResolvedValueOnce({ builtAt: T0 - HOUR, bills: [...first] });
+    const store = { read };
+    expect(await loadIndex(store, "us-119", T0)).toBe(first);
+    expect(await loadIndex(store, "us-119", T0 + 61 * 60_000)).toBe(first);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed re-read keeps serving a copy under 72 hours old, retries after 5 minutes", async () => {
+    const read = vi.fn()
+      .mockResolvedValueOnce({ builtAt: T0 - 10 * HOUR, bills: one })
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValueOnce({ builtAt: T0 - 10 * HOUR, bills: one });
+    const store = { read };
+    await loadIndex(store, "us-119", T0);
+    expect(await loadIndex(store, "us-119", T0 + 61 * 60_000)).toBe(one);
+    expect(await loadIndex(store, "us-119", T0 + 63 * 60_000)).toBe(one);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(await loadIndex(store, "us-119", T0 + 67 * 60_000)).toBe(one);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("a null re-read also keeps the copy", async () => {
+    const read = vi.fn().mockResolvedValueOnce({ builtAt: T0 - 10 * HOUR, bills: one }).mockResolvedValueOnce(null);
+    const store = { read };
+    await loadIndex(store, "us-119", T0);
+    expect(await loadIndex(store, "us-119", T0 + 61 * 60_000)).toBe(one);
+  });
+
+  it("a failed re-read does not keep a copy that is 72 hours old or more", async () => {
+    const read = vi.fn().mockResolvedValueOnce({ builtAt: T0 - 71.5 * HOUR, bills: one }).mockRejectedValueOnce(new Error("down"));
+    const store = { read };
+    expect(await loadIndex(store, "us-119", T0)).toBe(one);
+    expect(await loadIndex(store, "us-119", T0 + 61 * 60_000)).toBeNull();
   });
 });

@@ -53,7 +53,9 @@ export const mintSignInPass = onCall({ maxInstances: 5 }, (request) => mintSignI
 // per-account limit than lookups. A search of both places is two calls, so 60 calls an hour is 30 two-place searches.
 const searchesPerAccount = createRateLimiter(60, 3_600_000);
 
-export const searchRelated = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API_KEY], maxInstances: 5 }, (request) =>
+// 512 MiB: measured on the real federal index, the heap goes 9 MB empty, 19 MB with the bills, 32 MB with the tokenised form
+// (first search 125 ms, later ones 3-7 ms). The rest is headroom for the runtime, both indexes and the hourly re-read's transient copy.
+export const searchRelated = onCall({ secrets: [CONGRESS_API_KEY, OPENSTATES_API_KEY], maxInstances: 5, memory: "512MiB" }, (request) =>
   searchRelatedHandler(request.data, request.auth?.uid, {
     keys: { congress: CONGRESS_API_KEY.value(), openStates: OPENSTATES_API_KEY.value() },
     fetchJson: realFetchJson,

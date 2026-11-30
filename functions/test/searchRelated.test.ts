@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { warn } from "firebase-functions/logger";
 import { wiSessionForDate } from "@sidebar/core";
-import { searchRelatedHandler, type RelatedDeps } from "../src/searchRelated";
+import { searchRelatedHandler, type RelatedBill, type RelatedDeps } from "../src/searchRelated";
 import type { IndexedBill } from "../src/index/types";
+
+vi.mock("firebase-functions/logger", async (orig) => ({ ...(await orig<typeof import("firebase-functions/logger")>()), warn: vi.fn() }));
 
 const NOW = new Date("2026-11-28T12:00:00Z");
 const sponsored = { sponsoredLegislation: [
@@ -32,7 +35,8 @@ function deps(over: Partial<RelatedDeps> = {}): RelatedDeps {
   };
 }
 const LIVE = { subjects: [], line: null, source: "live" } as const;
-const call = (d: RelatedDeps, data: unknown) => searchRelatedHandler(data, "user-1", d);
+const call = (d: RelatedDeps, data: unknown) => searchRelatedHandler(data, "user-1", d) as Promise<RelatedBill[]>;
+const callWith = (d: RelatedDeps, data: unknown) => searchRelatedHandler(data, "user-1", d) as Promise<{ source: "index" | "live"; bills: RelatedBill[] }>;
 
 const HOUR = 3_600_000;
 const memberCalls = (d: RelatedDeps) => vi.mocked(d.fetchJson).mock.calls.filter((c) => c[0].includes("/sponsored-legislation"));
@@ -524,3 +528,77 @@ describe("searchRelatedHandler: the index", () => {
   });
 });
 const ids = (r: { billId: string }[]) => r.map((b) => b.billId);
+
+describe("searchRelatedHandler: withSource", () => {
+  it("without the flag, both paths return the bare array", async () => {
+    expect(Array.isArray(await call(indexDeps(), DRONE))).toBe(true);
+    expect(Array.isArray(await call(deps(), US))).toBe(true);
+    expect(Array.isArray(await call(indexDeps(), { ...DRONE, keywords: ["zebra"], memberIds: [] }))).toBe(true); // empty index answer
+  });
+
+  it("with the flag, the index path returns { source: index, bills }", async () => {
+    const r = await callWith(indexDeps(), { ...DRONE, withSource: true });
+    expect(r.source).toBe("index");
+    expect(r.bills).toHaveLength(1);
+  });
+
+  it("with the flag, the live path returns { source: live, bills }", async () => {
+    const r = await callWith(deps(), { ...US, withSource: true });
+    expect(r.source).toBe("live");
+    expect(r.bills[0]).toMatchObject({ billId: CACHED[0]!.billId, source: "live" });
+  });
+
+  it("an empty index answer with the flag says index, and uses no upstream, cache or limiter", async () => {
+    const d = indexDeps();
+    expect(await callWith(d, { jurisdiction: "us", keywords: ["zebra"], memberIds: [], withSource: true })).toEqual({ source: "index", bills: [] });
+    expect(d.fetchJson).not.toHaveBeenCalled();
+    expect(d.searchCache.get).not.toHaveBeenCalled();
+    expect(d.memberCache.get).not.toHaveBeenCalled();
+    expect(d.allowFetch).not.toHaveBeenCalled();
+  });
+
+  it("an empty live answer with the flag says live", async () => {
+    const empty = (u: string) => (u.includes("/sponsored-legislation") ? { status: 200, body: { sponsoredLegislation: [] } } : { status: 200, body: { results: [] } });
+    const d = deps({ fetchJson: vi.fn(async (u: string) => empty(u)) });
+    expect(await callWith(d, { ...US, memberIds: [], withSource: true })).toEqual({ source: "live", bills: [] });
+  });
+
+  it.each([["true"], [1], [null], [{}]])("refuses a non-boolean flag (%j)", async (withSource) => {
+    await expect(call(indexDeps(), { ...DRONE, withSource })).rejects.toMatchObject({ code: "invalid-argument" });
+  });
+
+  it("accepts an explicit false as the bare array", async () => {
+    expect(Array.isArray(await call(indexDeps(), { ...DRONE, withSource: false }))).toBe(true);
+  });
+});
+
+describe("searchRelatedHandler: a failed re-read", () => {
+  const HOURS = 3_600_000;
+  const run = async (ageHours: number, reread: () => Promise<never>) => {
+    let t = NOW.getTime();
+    const read = vi.fn().mockResolvedValueOnce({ builtAt: t - ageHours * HOURS, bills: BILLS }).mockImplementation(reread);
+    const d = deps({ now: () => new Date(t), allowFetch: vi.fn(() => true), indexStore: { read } });
+    await call(d, DRONE);
+    t += 61 * 60_000;
+    vi.mocked(warn).mockClear();
+    return { d, r: await call(d, DRONE) };
+  };
+  const down = async () => { throw new Error("firestore down"); };
+
+  it("keeps answering from a 10-hour-old copy, with no upstream request, and logs one warning without request data", async () => {
+    const { d, r } = await run(10, down);
+    expect(r[0]).toMatchObject({ billId: "us-119-s-1", source: "index" });
+    expect(d.fetchJson).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    const text = JSON.stringify(vi.mocked(warn).mock.calls[0]);
+    expect(text).toContain("us-119");
+    expect(text).toContain("firestore down");
+    expect(text).not.toMatch(/drone|F000454|user-1/);
+  });
+
+  it("goes live when the copy is 73 hours old", async () => {
+    const { d, r } = await run(71.5, down);
+    expect(r[0]).toMatchObject({ source: "live" });
+    expect(d.fetchJson).toHaveBeenCalled();
+  });
+});
