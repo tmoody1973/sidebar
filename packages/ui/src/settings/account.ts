@@ -5,6 +5,8 @@ export interface AccountProps {
   // The website's signed-in state; null on the extension, which has no Google sign-in of its own (decision D8a).
   user: { email: string | null; hasGoogle: boolean } | null;
   signInWithGoogle: (() => void) | null;
+  // Website only, shown while signed in with Google. Null in the extension (it has no Google sign-in).
+  signOut: (() => void) | null;
   openOnTheWeb: (() => void) | null;
   exportData(): Promise<string>;
   deleteEverything(): Promise<DeleteResult>;

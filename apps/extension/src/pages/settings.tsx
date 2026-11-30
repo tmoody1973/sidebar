@@ -22,6 +22,7 @@ createRoot(root).render(
         account={{
           user: null,
           signInWithGoogle: null,
+          signOut: null,
           openOnTheWeb: () => void openOnTheWeb().catch((error: unknown) => console.error("Could not open the web app", error)),
           exportData: exportMyData,
           deleteEverything: deleteMyData,

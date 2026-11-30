@@ -1,5 +1,5 @@
 // The website's only door to Firebase. Pages get this object, so end-to-end tests can swap in fakes (see e2e/fakeServices.ts).
-import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, signInWithCredential } from "firebase/auth";
+import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, signInWithCredential, signOut } from "firebase/auth";
 import { cloudReason, getModelStatus, prepareModel, summarizeOfficial, summarizeOfficialHybrid, type ModelStatus } from "@sidebar/ai";
 import type { BillRecord, Ledger } from "@sidebar/core";
 import {
@@ -20,6 +20,10 @@ import { deleteMyData, exportMyData } from "./account";
 import { consumePass, hasGoogle, linkGoogleMessage, moveIntoGoogleAccount } from "./auth";
 import { auth, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
 
+// NEW WORDING (owner request, 2026-11-30).
+export const SIGNED_OUT = "Signed out. Bills you saved with Google are still in that account; sign in again to see them.";
+export const SIGN_OUT_FAILED = "Could not sign out. Check your connection and try again.";
+
 export interface WebUser {
   email: string | null;
   hasGoogle: boolean;
@@ -30,6 +34,7 @@ export interface Services {
   ready(): Promise<{ message: string | null }>;
   watchUser(cb: (u: WebUser | null) => void): () => void;
   signInWithGoogle(): Promise<{ message: string | null; docketChanged: boolean }>;
+  signOut(): Promise<{ message: string; docketChanged: boolean }>;
   loadEntries(): Promise<DocketEntry[]>;
   lookupBill(billId: string): Promise<BillRecord>;
   addBill(record: BillRecord): Promise<void>;
@@ -87,6 +92,18 @@ export const services: Services = {
     } catch (error) {
       if ((error as { code?: string })?.code === "auth/credential-already-in-use") return signInToExistingGoogle(error);
       return { message: linkGoogleMessage(error), docketChanged: false };
+    }
+  },
+  async signOut() {
+    try {
+      // Written like the sign-in rows: one "account" row for the request Sidebar's code starts.
+      await ledger.append({ task: "Sign out", where: "account", door: "none", sent: "Sign-out request" });
+      await signOut(auth);
+      await ensureSignedIn(); // a fresh anonymous session, as for a new visitor; the docket reloads empty
+      return { message: SIGNED_OUT, docketChanged: true };
+    } catch (error) {
+      console.error("Sign-out failed", error);
+      return { message: SIGN_OUT_FAILED, docketChanged: false };
     }
   },
   loadEntries: async () => listDocket(db, await ensureSignedIn(), ledger),

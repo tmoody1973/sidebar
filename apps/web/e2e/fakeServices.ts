@@ -163,6 +163,11 @@ export const services: Services = {
     return () => undefined;
   },
   signInWithGoogle: async () => ({ message: null, docketChanged: false }),
+  // Fake only: nothing is signed out. `?signout=fails` shows the failure line.
+  signOut: async () =>
+    new URLSearchParams(globalThis.location?.search ?? "").get("signout") === "fails"
+      ? { message: "Could not sign out. Check your connection and try again.", docketChanged: false }
+      : { message: "Signed out. Bills you saved with Google are still in that account; sign in again to see them.", docketChanged: true },
   loadEntries: async () => {
     if (FAKE === "loading") return never<DocketEntry[]>();
     if (FAKE === "empty" || new URLSearchParams(globalThis.location?.search ?? "").has("deleted")) return [];

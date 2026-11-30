@@ -25,6 +25,7 @@ function fake(over: Partial<Services> = {}): Services {
     modelStatus: async () => "available",
     summarize: (async () => Promise.reject(new Error("unused"))) as unknown as Services["summarize"],
     cloud: {} as Services["cloud"],
+    signOut: async () => ({ message: "Signed out.", docketChanged: false }),
     settings: memorySettings(),
     prepareModel: (async () => undefined) as Services["prepareModel"],
     exportData: async () => "{}",
@@ -115,6 +116,32 @@ describe("App", () => {
     });
     render(<App services={signedOut} pathname="/ledger" />);
     expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeTruthy();
+  });
+  it("signed in with Google: shows a Sign out button; pressing it signs out, reloads the docket and says so", async () => {
+    const signOut = vi.fn(async () => ({ message: "Signed out. Bills you saved with Google are still in that account; sign in again to see them.", docketChanged: true }));
+    const loadEntries = vi.fn(async () => []);
+    render(<App services={fake({ signOut, loadEntries })} pathname="/docket" />);
+    const button = await screen.findByRole("button", { name: "Sign out" });
+    expect(button.className).toContain("min-h-11");
+    await vi.waitFor(() => expect(loadEntries).toHaveBeenCalledTimes(1));
+    fireEvent.click(button);
+    expect(await screen.findByText(/Signed out. Bills you saved with Google are still in that account/)).toBeTruthy();
+    expect(signOut).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(loadEntries).toHaveBeenCalledTimes(2));
+  });
+  it("says so when signing out fails, and does not reload the docket", async () => {
+    const signOut = async () => ({ message: "Could not sign out. Check your connection and try again.", docketChanged: false });
+    const loadEntries = vi.fn(async () => []);
+    render(<App services={fake({ signOut, loadEntries })} pathname="/docket" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByText("Could not sign out. Check your connection and try again.")).toBeTruthy();
+    expect(loadEntries).toHaveBeenCalledTimes(1);
+  });
+  it("an anonymous visitor sees Sign in with Google and no Sign out", async () => {
+    const anon = fake({ watchUser: (cb) => (cb({ email: null, hasGoogle: false }), () => undefined) });
+    render(<App services={anon} pathname="/ledger" />);
+    await screen.findByRole("button", { name: "Sign in with Google" });
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   });
   it("shows the sign-in message from ready()", async () => {
     render(<App services={fake({ ready: async () => ({ message: "Signed in from the extension." }) })} pathname="/ledger" />);
