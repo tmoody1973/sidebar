@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { createLedger, memoryStore } from "@sidebar/core";
+import { App } from "../src/App";
+import type { Services } from "../src/services";
+
+afterEach(cleanup);
+
+function fake(over: Partial<Services> = {}): Services {
+  return {
+    ledger: createLedger(memoryStore()),
+    ready: async () => ({ message: null }),
+    watchUser: (cb) => {
+      cb({ email: "reader@example.com", hasGoogle: true });
+      return () => undefined;
+    },
+    signInWithGoogle: async () => ({ message: null, docketChanged: false }),
+    loadEntries: async () => [],
+    lookupBill: async () => Promise.reject(new Error("offline")),
+    addBill: async () => undefined,
+    removeBill: async () => undefined,
+    markSeen: async () => undefined,
+    modelStatus: async () => "available",
+    summarize: (async () => Promise.reject(new Error("unused"))) as unknown as Services["summarize"],
+    cloud: {} as Services["cloud"],
+    ...over,
+  };
+}
+const current = () => {
+  const nav = screen.getByRole("navigation", { name: "Main" });
+  return within(nav).getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page").map((l) => l.textContent);
+};
+
+describe("App", () => {
+  it("shows the docket with the device note and Docket current", async () => {
+    render(<App services={fake()} pathname="/" />);
+    expect(await screen.findByRole("heading", { name: "Your docket" })).toBeTruthy();
+    expect(await screen.findByText(/On-device model ready\. Article text sent from this website this week: none\./)).toBeTruthy();
+    expect(current()).toEqual(["Docket"]);
+  });
+  it("shows the ledger without the device note", async () => {
+    render(<App services={fake()} pathname="/ledger" />);
+    expect(await screen.findByRole("heading", { name: "Privacy ledger" })).toBeTruthy();
+    expect(screen.queryByText(/Article text sent from this website/)).toBeNull();
+    expect(screen.getByText(/This list covers this website only/)).toBeTruthy();
+    expect(current()).toEqual(["Privacy ledger"]);
+  });
+  it("shows the two placeholder pages and not-found", async () => {
+    const first = render(<App services={fake()} pathname="/watches" />);
+    expect(await screen.findByRole("heading", { name: "Topic watches", level: 1 })).toBeTruthy();
+    expect(current()).toEqual(["Topic watches"]);
+    first.unmount();
+    const second = render(<App services={fake()} pathname="/settings" />);
+    expect(await screen.findByRole("heading", { name: "Settings", level: 1 })).toBeTruthy();
+    second.unmount();
+    render(<App services={fake()} pathname="/nope" />);
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeTruthy();
+    expect(current()).toEqual([]);
+  });
+  it("marks Docket current on a bill page", async () => {
+    render(<App services={fake()} pathname="/bill/us-119-hr-1" />);
+    expect(await screen.findByRole("link", { name: "Back to docket" })).toBeTruthy();
+    expect(current()).toEqual(["Docket"]);
+  });
+  it("shows the account line, or a sign-in button", async () => {
+    const first = render(<App services={fake()} pathname="/ledger" />);
+    expect(await screen.findByText("Signed in as reader@example.com")).toBeTruthy();
+    first.unmount();
+    const signedOut = fake({
+      watchUser: (cb) => {
+        cb({ email: null, hasGoogle: false });
+        return () => undefined;
+      },
+    });
+    render(<App services={signedOut} pathname="/ledger" />);
+    expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeTruthy();
+  });
+  it("shows the sign-in message from ready()", async () => {
+    render(<App services={fake({ ready: async () => ({ message: "Signed in from the extension." }) })} pathname="/ledger" />);
+    expect((await screen.findByRole("status")).textContent).toContain("Signed in from the extension.");
+  });
+  it("says so when sign-in fails", async () => {
+    render(<App services={fake({ ready: async () => Promise.reject(new Error("offline")) })} pathname="/" />);
+    expect((await screen.findByRole("status")).textContent).toContain("Could not sign in. Check your connection and reload.");
+  });
+});

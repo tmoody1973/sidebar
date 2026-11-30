@@ -20,7 +20,7 @@ function Total({ label, value, tone }: { label: string; value: number; tone: str
   );
 }
 
-export function LedgerPage({ ledger, note }: { ledger: Ledger; note?: string }) {
+export function LedgerPage({ ledger, note }: { ledger: Ledger; note?: string; now?: () => Date }) {
   const [rows, setRows] = useState<LedgerRow[] | null>(null);
   const [totals, setTotals] = useState<Totals | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -39,7 +39,7 @@ export function LedgerPage({ ledger, note }: { ledger: Ledger; note?: string }) 
   };
 
   return (
-    <main className="mx-auto flex max-w-5xl flex-col gap-5 px-6 py-8 text-[#101828]">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold">Privacy ledger</h1>
@@ -97,6 +97,6 @@ export function LedgerPage({ ledger, note }: { ledger: Ledger; note?: string }) 
           </table>
         </div>
       )}
-    </main>
+    </div>
   );
 }
