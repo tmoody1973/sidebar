@@ -24,6 +24,7 @@ const PAIRS: [string, string][] = [
   ["#D0D5DD", "#101828"],
   ["#FFFFFF", "#101828"],
   ["#FFFFFF", "#1F4FD8"],
+  ["#B42318", "#FFFFFF"],
 ];
 
 describe("design colour pairs", () => {

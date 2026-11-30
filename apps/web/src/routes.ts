@@ -1,10 +1,11 @@
 import { navItems } from "@sidebar/ui";
 
 export type AppRoute = { name: "docket" | "ledger" | "watches" | "settings" | "not-found" } | { name: "bill"; billId: string };
-export type Route = { name: "landing" } | AppRoute;
+export type Route = { name: "landing" } | { name: "setup" } | AppRoute;
 
 const PAGES: Record<string, Route> = {
   "/": { name: "landing" },
+  "/setup": { name: "setup" },
   "/docket": { name: "docket" },
   "/ledger": { name: "ledger" },
   "/watches": { name: "watches" },

@@ -11,6 +11,10 @@ describe("matchRoute", () => {
     expect(matchRoute("/watches")).toEqual({ name: "watches" });
     expect(matchRoute("/settings")).toEqual({ name: "settings" });
   });
+  it("maps /setup to the onboarding page", () => {
+    expect(matchRoute("/setup")).toEqual({ name: "setup" });
+    expect(matchRoute("/setup/")).toEqual({ name: "setup" });
+  });
   it("reads a bill id", () => {
     expect(matchRoute("/bill/us-119-hr-1")).toEqual({ name: "bill", billId: "us-119-hr-1" });
     expect(matchRoute("/bill/us-119-hr-1/")).toEqual({ name: "bill", billId: "us-119-hr-1" });

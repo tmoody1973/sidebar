@@ -1,4 +1,5 @@
 import type { AiMode } from "./aiMode";
+import { chromeStorageSettings, localStorageSettings, type SettingsStore } from "./settings/store";
 
 // The reader's choice about sending PUBLIC official summaries to the cloud (rule 3). Stored on this device only.
 export type CloudConsent = "ask" | "always" | "never";
@@ -9,22 +10,10 @@ export interface ConsentStore {
   set(c: CloudConsent): Promise<void>;
 }
 
-const KEY = "cloudConsent";
-const valid = (v: unknown): CloudConsent => (v === "always" || v === "never" ? v : "ask");
+const over = (s: SettingsStore): ConsentStore => ({ get: () => s.get("cloudConsent"), set: (c) => s.set("cloudConsent", c) });
 
-export function localStorageConsent(): ConsentStore {
-  return {
-    get: async () => valid(globalThis.localStorage.getItem(KEY)),
-    set: async (c) => globalThis.localStorage.setItem(KEY, c),
-  };
-}
-
-export function chromeStorageConsent(): ConsentStore {
-  return {
-    get: async () => valid((await chrome.storage.local.get(KEY))[KEY]),
-    set: async (c) => chrome.storage.local.set({ [KEY]: c }),
-  };
-}
+export const localStorageConsent = (): ConsentStore => over(localStorageSettings());
+export const chromeStorageConsent = (): ConsentStore => over(chromeStorageSettings());
 
 // device: the on-device path can do it. cloud: allowed without asking. ask: show the consent card. none: stay on the device.
 // device-only (the AI mode) beats consent: no cloud call and no consent card.

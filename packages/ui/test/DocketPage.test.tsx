@@ -77,6 +77,17 @@ describe("DocketPage states", () => {
     expect(screen.queryByRole("region", { name: "Changed since you last looked" })).toBeNull();
   });
 
+  it("the empty state links to the extension page only when given an href (website)", async () => {
+    const first = render(<DocketPage {...full} loadEntries={async () => []} extensionHref="/setup" />);
+    const link = await screen.findByRole("link", { name: "Get the extension" });
+    expect(link.getAttribute("href")).toBe("/setup");
+    expect(link.className).toContain("min-h-11");
+    first.unmount();
+    render(<DocketPage {...full} loadEntries={async () => []} />);
+    await screen.findByText("Your docket is empty");
+    expect(screen.queryByRole("link", { name: "Get the extension" })).toBeNull();
+  });
+
   it("shows the error state with Retry", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     let calls = 0;

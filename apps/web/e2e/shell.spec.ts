@@ -36,11 +36,9 @@ test("clicking Privacy ledger lands on /ledger", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Privacy ledger" })).toBeVisible();
 });
 
-test("the placeholder pages say plainly that they are not built yet", async ({ page }) => {
+test("the placeholder page says plainly that it is not built yet", async ({ page }) => {
   await page.goto("/watches");
   await expect(page.getByText("Topic watches are not built yet.")).toBeVisible();
-  await page.goto("/settings");
-  await expect(page.getByText("This page is not built yet.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Go to your docket" })).toHaveAttribute("href", "/docket");
 });
 
@@ -51,6 +49,10 @@ test("keyboard: Tab walks the four nav links, then the page's first control", as
     await page.keyboard.press("Tab");
     await expect(nav(page).getByRole("link", { name })).toBeFocused();
   }
+  await page.keyboard.press("Tab");
+  await expect(nav(page).getByRole("link", { name: "Get the extension" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(nav(page).getByRole("button", { name: "Sign out" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Go to your docket" })).toBeFocused();
 });

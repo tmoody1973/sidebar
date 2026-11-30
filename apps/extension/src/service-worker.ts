@@ -30,3 +30,10 @@ chrome.runtime.onConnect.addListener((port) => {
     })();
   });
 });
+
+// First install only: open the setup page once (plan 2A, D6a). tabs.create needs no permission for an extension page.
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === "install") {
+    chrome.tabs.create({ url: chrome.runtime.getURL("onboarding.html") }).catch((error: unknown) => console.error("Could not open the setup page", error));
+  }
+});
