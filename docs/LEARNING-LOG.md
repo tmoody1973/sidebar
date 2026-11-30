@@ -144,7 +144,7 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 ## 2026-11-30 — A promise about names took six rounds to keep
 
 - **Expected:** "No lawmaker's surname is sent as a search word" was one filter, already written.
-- **Happened:** Each review found a name form the filter missed: a hyphenated surname, "Jr.", a title before the name, a party tag after it, "of Illinois", surname first, a possessive, two people in one string, a comma list, a nickname in brackets, a two-word surname. One fix (dropping "Rep.") opened a hole of its own. The filter ended up blocking every word of a name except a first name it recognizes, and the README sentence had to be rewritten twice to say what the code really guarantees, including that it depends on the model noticing the lawmaker at all.
+- **Happened:** Each review found a name form the filter missed: a hyphenated surname, "Jr.", a title before the name, a party tag after it, "of Illinois", surname first, a possessive, two people in one string, a comma list, a nickname in brackets, a two-word surname. One fix (dropping "Rep.") opened a hole of its own. The filter ended up blocking every word of a name (of two letters or more) except a first name it recognizes, and the README sentence had to be rewritten twice to say what the code really guarantees, including that it depends on the model noticing the lawmaker at all.
 - **Now believe:** A privacy promise about free text cannot be kept by listing the forms you thought of. Choose the rule that fails in the safe direction (here, blocking too much) and state the promise in the narrow form the code can actually keep.
 
 **In my words:**
