@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Skeleton } from "@heroui/react";
-import { changedSince, longDate, stageFromRecord, stageLabel, whereLabel, type BillRecord } from "@sidebar/core";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertDialog, Button, Skeleton } from "@heroui/react";
+import { lastSeenOf, type BillRecord } from "@sidebar/core";
+import { downloadText } from "../download";
 import type { DocketEntry } from "./data";
+import { AddBillDialog } from "./AddBillDialog";
+import { ChangedStrip, changedItems } from "./ChangedStrip";
+import { DocketControls } from "./DocketControls";
+import { DocketTable } from "./DocketTable";
+import { docketCsv, filterRows, groupRows, NO_FILTER, rowNumber, type DocketFilter, type DocketRow } from "./rows";
 
-type Row = { entry: DocketEntry; record: BillRecord | null };
-type View = { kind: "loading" } | { kind: "error" } | { kind: "ready"; rows: Row[] };
-
+type View = { kind: "loading" } | { kind: "error" } | { kind: "ready"; rows: DocketRow[] };
 
 export interface DocketPageProps {
   loadEntries(): Promise<DocketEntry[]>;
@@ -17,8 +21,17 @@ export interface DocketPageProps {
   now?: () => Date;
 }
 
-export function DocketPage({ loadEntries, lookupBill, billHref }: DocketPageProps) {
+const BUTTON = "h-11 min-h-11 rounded-lg px-3.5 text-sm font-semibold";
+const SECONDARY = `${BUTTON} border border-[#D0D5DD] bg-white text-[#101828]`;
+const CARD = "flex flex-col gap-2 rounded-xl border border-[#E4E7EC] bg-white p-5";
+const csvName = (now: Date) => `sidebar-docket-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}.csv`;
+
+export function DocketPage({ loadEntries, lookupBill, addBill, removeBill, billHref, now: clock = () => new Date() }: DocketPageProps) {
   const [view, setView] = useState<View>({ kind: "loading" });
+  const [filter, setFilter] = useState<DocketFilter>(NO_FILTER);
+  const [status, setStatus] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<DocketRow | null>(null);
 
   // Only the newest load may update the page; a slower, superseded one (or one after unmount) is dropped.
   const latest = useRef(0);
@@ -44,92 +57,127 @@ export function DocketPage({ loadEntries, lookupBill, billHref }: DocketPageProp
     };
   }, [load]);
 
+  const rows = view.kind === "ready" ? view.rows : [];
+  const mutateRows = (change: (current: DocketRow[]) => DocketRow[]) => setView((v) => (v.kind === "ready" ? { kind: "ready", rows: change(v.rows) } : v));
+  const now = clock();
+  const savedIds = useMemo(() => new Set(rows.map((r) => r.entry.billId)), [rows]);
+
+  const onSaved = (record: BillRecord, message: string) => {
+    const entry: DocketEntry = { billId: record.billId, ...lastSeenOf(record) };
+    mutateRows((current) => [...current, { entry, record }]);
+    setStatus(message);
+  };
+
+  // The row leaves at once; the delete is not awaited (it does not settle offline). A rejection puts the row back.
+  const confirmRemove = () => {
+    const target = removing;
+    setRemoving(null);
+    if (!target) return;
+    const number = rowNumber(target);
+    mutateRows((current) => current.filter((r) => r.entry.billId !== target.entry.billId));
+    setStatus(`Removed ${number} from your docket.`);
+    removeBill(target.entry.billId).catch((error: unknown) => {
+      console.error("Remove failed", error);
+      mutateRows((current) => (current.some((r) => r.entry.billId === target.entry.billId) ? current : [...current, target]));
+      setStatus(`Could not remove ${number}. Try again.`);
+    });
+  };
+
+  const ready = view.kind === "ready";
+  const filtered = filterRows(rows, filter);
+  const groups = groupRows(filtered);
+  const strip = changedItems(rows, now);
+  const unchecked = rows.filter((r) => r.record === null).length;
+
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="text-3xl font-semibold">Your docket</h1>
-        <p className="mt-1 text-sm text-[#475467]">Bills you saved. Only their bill numbers are stored in your account.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-3xl font-semibold">Your docket</h1>
+          {ready && <p className="mt-1 text-sm text-[#475467]">{`${rows.length} bill${rows.length === 1 ? "" : "s"} saved.`}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" isDisabled={!ready || rows.length === 0} onPress={() => downloadText(csvName(now), docketCsv(rows), "text/csv;charset=utf-8")} className={SECONDARY}>
+            Download CSV
+          </Button>
+          <Button variant="primary" isDisabled={!ready} onPress={() => setAdding(true)} className={BUTTON}>
+            Add bill by number
+          </Button>
+        </div>
       </div>
+
+      <p role="status" className={status ? "text-sm text-[#344054]" : "sr-only"}>
+        {status}
+      </p>
 
       {view.kind === "loading" && (
         <div className="flex flex-col gap-3" aria-busy="true">
           <p className="text-sm text-[#344054]">Checking each saved bill against the official record…</p>
-          {[0, 1, 2].map((i) => (
+          <Skeleton className="h-[88px] w-full rounded-xl" />
+          <Skeleton className="h-11 w-full rounded-lg" />
+          {[0, 1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-12 w-full rounded-lg" />
           ))}
         </div>
       )}
 
       {view.kind === "error" && (
-        <section className="flex flex-col gap-2 rounded-xl border border-[#E4E7EC] bg-white p-5">
+        <section className={CARD}>
           <h2 className="font-semibold">Could not load your docket</h2>
           <p className="text-sm text-[#344054]">Your saved bills are safe. Check your connection and try again.</p>
-          <button type="button" onClick={() => void load()} className="min-h-11 self-start rounded-lg border border-[#D0D5DD] px-4 text-sm font-semibold">Retry</button>
+          <Button variant="secondary" onPress={() => void load()} className={`${SECONDARY} self-start`}>
+            Retry
+          </Button>
         </section>
       )}
 
-      {view.kind === "ready" && view.rows.length === 0 && (
-        <section className="flex flex-col gap-2 rounded-xl border border-[#E4E7EC] bg-white p-5">
+      {ready && rows.length === 0 && (
+        <section className={CARD}>
           <h2 className="font-semibold">Your docket is empty</h2>
           <p className="text-sm text-[#344054]">Open a news story, click Sidebar in the toolbar, read the article, then click Save to docket on a bill.</p>
         </section>
       )}
 
-      {view.kind === "ready" && view.rows.length > 0 && <Docket rows={view.rows} billHref={billHref} />}
-    </div>
-  );
-}
-
-function Docket({ rows, billHref }: { rows: Row[]; billHref: (id: string) => string }) {
-  const changed = rows.flatMap(({ entry, record }) => {
-    if (!record) return [];
-    const c = changedSince(entry, record);
-    return c.changed ? [{ record, ...c }] : [];
-  });
-  return (
-    <>
-      {changed.length > 0 && (
-        <section aria-label="Changed since you last looked" className="flex flex-col gap-2.5 rounded-xl border border-[#C9D8FF] bg-white px-5 py-4">
-          <h2 className="text-[13px] font-semibold text-[#163BA6]">Changed since you last looked</h2>
-          <ul className="flex flex-wrap gap-3">
-            {changed.map(({ record, from, to }) => (
-              <li key={record.billId} className="min-w-64 flex-1">
-                <a href={billHref(record.billId)} className="flex flex-col gap-1 rounded-lg border border-[#E4E7EC] px-3.5 py-3 text-[#101828] no-underline">
-                  <span className="text-sm font-semibold">{record.displayNumber} · {record.shortTitle ?? record.title}</span>
-                  <span className="text-[13px] text-[#475467]">Moved: {from ?? "Saved"} → {to}{record.latestAction ? `, ${longDate(record.latestAction.date)}` : ""}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {ready && rows.length > 0 && (
+        <>
+          <ChangedStrip items={strip} unchecked={unchecked} billHref={billHref} onRetry={() => void load()} />
+          <DocketControls filter={filter} onChange={setFilter} />
+          {groups.length === 0 && (
+            <section className={CARD}>
+              <p className="text-sm text-[#344054]">No saved bill matches this search.</p>
+              <Button variant="secondary" onPress={() => setFilter(NO_FILTER)} className={`${SECONDARY} self-start`}>
+                Clear search and filters
+              </Button>
+            </section>
+          )}
+          {groups.map((g) => (
+            <DocketTable key={g.topic} topic={g.topic} rows={g.rows} now={now} billHref={billHref} onRemove={setRemoving} />
+          ))}
+        </>
       )}
-      <div className="overflow-x-auto rounded-xl border border-[#E4E7EC] bg-white">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <caption className="sr-only">Saved bills</caption>
-          <thead className="border-b border-[#E4E7EC] text-xs uppercase tracking-wide text-[#475467]">
-            <tr>
-              <th scope="col" className="px-5 py-3">Bill</th>
-              <th scope="col" className="px-5 py-3">Title</th>
-              <th scope="col" className="px-5 py-3">Where</th>
-              <th scope="col" className="px-5 py-3">Stage</th>
-              <th scope="col" className="px-5 py-3 text-right">Last action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ entry, record }) => (
-              <tr key={entry.billId} className="border-b border-[#F0F2F5] last:border-0">
-                <td className="px-5 py-3.5 font-semibold">
-                  <a href={billHref(entry.billId)} className="inline-flex min-h-11 items-center text-[#1F4FD8] underline">{record?.displayNumber ?? entry.billId}</a>
-                </td>
-                <td className="px-5 py-3.5">{record ? (record.shortTitle ?? record.title) : "Could not reach the official record"}</td>
-                <td className="px-5 py-3.5 text-[#475467]">{record ? whereLabel(record) : ""}</td>
-                <td className="px-5 py-3.5">{record ? stageLabel(record, stageFromRecord(record)) : ""}</td>
-                <td className="px-5 py-3.5 text-right text-[#475467]">{record?.latestAction ? longDate(record.latestAction.date) : ""}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
+
+      <AddBillDialog isOpen={adding} onOpenChange={setAdding} now={now} savedIds={savedIds} lookupBill={lookupBill} addBill={addBill} onSaved={onSaved} />
+
+      <AlertDialog.Backdrop isOpen={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
+        <AlertDialog.Container>
+          <AlertDialog.Dialog className="sm:max-w-[420px]">
+            <AlertDialog.Header>
+              <AlertDialog.Heading>{removing ? `Remove ${rowNumber(removing)} from your docket?` : ""}</AlertDialog.Heading>
+            </AlertDialog.Header>
+            <AlertDialog.Body>
+              <p>Its bill number is deleted from your account. You can add it again by number.</p>
+            </AlertDialog.Body>
+            <AlertDialog.Footer>
+              <Button slot="close" variant="tertiary" className="h-11 min-h-11">
+                Cancel
+              </Button>
+              <Button variant="danger" onPress={confirmRemove} className="h-11 min-h-11 !bg-[#B42318] text-white">
+                Remove
+              </Button>
+            </AlertDialog.Footer>
+          </AlertDialog.Dialog>
+        </AlertDialog.Container>
+      </AlertDialog.Backdrop>
+    </div>
   );
 }
