@@ -16,7 +16,7 @@ describe("ArticleCloudConsent", () => {
   it("read step: exact copy, no checkbox, nothing approved on render", () => {
     render(<ArticleCloudConsent step="read" article={STORY} onSend={vi.fn()} onStay={vi.fn()} />);
     expect(screen.getByText("Use the cloud for this article?")).toBeTruthy();
-    expect(screen.getByText("The on-device model is not ready on this computer. To find the bills in this story, Sidebar would send the sentences around each bill number (the one before, the one that names it and the one after), plus the headline and dateline, to Google's Gemini model in the cloud. If a number matches an official record, those sentences are sent again with that record's title and the start of its summary, so the model can check it is the same bill. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
+    expect(screen.getByText("The on-device model is not ready on this computer. To find the bills in this story, Sidebar would send the sentences around each bill number (the one before, the one that names it and the one after), plus the headline and dateline, to Google's Gemini model in the cloud. If a number matches an official record, those sentences are sent again with that record's official titles and the start of its summary, so the model can check it is the same bill. Your profile and notes stay here. Sidebar asks every time.")).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(approve).not.toHaveBeenCalled();
   });

@@ -13,7 +13,7 @@ let allowed = true;
 let beforeAllowed: (() => void) | null = null;
 const DESCRIBES = "The article's text (4,210 characters) and its headline, to Google's cloud model.";
 // A later request of a step says what THAT request carried (the first row carries the approval's own description).
-const FITS_LATER = "Part of the same approved cloud step: the sentences around each bill number that matched an official record, sent again with that record's title and the start of its summary.";
+const FITS_LATER = "Part of the same approved cloud step: the sentences around each bill number that matched an official record, sent again with that record's official titles and the start of its summary.";
 const JUDGE_LATER = "Part of the same approved cloud step: the headline and the first 2,500 characters of the article, sent again with the official titles of the bills the search found.";
 const config = { ...ai.DEFAULT_AI_CONFIG, cloudReadModelName: "read-model-under-test" };
 
@@ -156,6 +156,17 @@ describe("consented cloud reader", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ where: "cloud", door: "private", group: approval.id, task: "Check bill numbers in context", sent: `${DESCRIBES} The cloud model returned an error.` });
     expect((await ledger.totals()).articleTextSent).toBe(1);
+  });
+
+  it("a later request that fails still says what it carried, then that the model returned an error", async () => {
+    const reader = ai.cloudReader(ai.approveCloudStep("read", DESCRIBES));
+    respond(JSON.stringify({ kinds: ["US bill", "US bill"] }), "in_cloud");
+    generateContent.mockRejectedValueOnce(new Error("503 from the cloud"));
+    await reader.checkCandidates(candidates);
+    await expect(reader.checkTitleFits(fits)).rejects.toThrow("503 from the cloud");
+    const rows = [...(await ledger.list())].reverse(); // oldest first
+    expect(rows.map((r) => r.sent)).toEqual([DESCRIBES, FITS_LATER.replace(/\.$/, ". The cloud model returned an error.")]);
+    for (const r of rows) expect(r).toMatchObject({ where: "cloud", door: "private" });
   });
 
   it("two approvals are two groups, counted twice", async () => {
