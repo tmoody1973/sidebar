@@ -86,7 +86,8 @@ export async function findRelated(
   const perPlace = MAX_JUDGED / searched.length; // places that answered share eight slots: one that answers alone gets all eight (two lists, inside the cloud allowance)
   // A reason cites only words the story itself uses: the shared words for ranking also come from the legislature's terms.
   const said = new Set(words(`${page.title} ${page.text}`));
-  const inStory = (w: string) => said.has(w) || said.has(`${w}s`); // sharedKeywords counts "risks" as "risk"
+  // sharedKeywords clips a final "s" ("risks" → "risk", "business" → "busines"): quote the word as the story has it.
+  const asSaid = (shared: string[]) => shared.flatMap((w) => (said.has(w) ? [w] : said.has(`${w}s`) ? [`${w}s`] : []));
   const lists = settled.flatMap((r, i) => {
     if (r.status !== "fulfilled") return [];
     const ranked = r.value
@@ -121,7 +122,7 @@ export async function findRelated(
     for (const [i, { c, shared, score }] of list.entries()) {
       const { judgment, votes } = verdicts[i]!;
       if (judgment === "different") continue;
-      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, shared.filter(inStory), deps.members), votes, score });
+      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, asSaid(shared), deps.members), votes, score });
     }
   }
   // Same policy first; then stronger agreement (2 of 2 before 2 of 3); then the code score.

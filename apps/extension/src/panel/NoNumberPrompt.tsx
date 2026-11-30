@@ -40,7 +40,7 @@ export function NoNumberPrompt({ onSearch, lookedUp, nothingSent, cloudSearch = 
       <CheckboxGroup name="places" value={places} onChange={(v) => setPlaces(PLACES.filter((p) => v.includes(p)))} className="flex flex-col">
         <Label className="text-sm font-semibold text-[#101828]">Search in</Label>
         {/* One row when both fit, wrapping when they do not; each target stays at least 44 px tall. */}
-        <div className="flex flex-wrap gap-x-6">
+        <div className="flex flex-wrap gap-x-4">
           {PLACES.map((p) => (
             <Checkbox key={p} value={p}>
               <Checkbox.Content className="min-h-11 items-center gap-2.5">

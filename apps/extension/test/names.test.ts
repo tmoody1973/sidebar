@@ -32,6 +32,19 @@ describe("blockedWords", () => {
     ["Martin Luther King III", ["luther", "king"]],
     ["", []],
     ["Rep.", ["rep"]],
+    // Two people in one string: each is treated on its own.
+    ["Rep. Bill Foster, D-Ill., and Sen. Tammy Baldwin", ["foster", "baldwin"]],
+    ["Reps. Foster and Moore", ["foster", "moore"]],
+    ["Bill Foster & Gwen Moore", ["foster", "moore"]],
+    ["Bill Foster; Gwen Moore", ["foster", "moore"]],
+    // A possessive is a tag, not part of the name.
+    ["Rep. Foster's office", ["foster"]],
+    ["Rep. Foster’s office", ["foster"]],
+    ["Tom O'Sullivan", ["sullivan"]], // not a possessive: the apostrophe is inside the surname ("o" is under two letters)
+    // A particle that opens a surname is blocked with it.
+    ["Sen. Van Hollen", ["van", "hollen"]],
+    ["de la Cruz", ["de", "la", "cruz"]],
+    ["Rep. Monica De La Cruz", ["de", "la", "cruz"]],
   ])("%j blocks %j", (name, expected) => {
     expect([...blockedWords(name)].sort()).toEqual([...expected].sort());
   });

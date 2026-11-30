@@ -319,6 +319,23 @@ describe("searchRelatedHandler: lists stored by the previous function", () => {
     expect(r.find((b) => b.billId === "us-119-hr-10230")).toMatchObject({ sponsorId: "F000454", matched: ["financial"] });
   });
 
+  it("a damaged stored list is ignored and fetched again, not left to block the source for a day", async () => {
+    for (const bills of [null, "oops", { 0: OLD_SHAPE[0] }]) {
+      const set = vi.fn(async () => {});
+      const d = deps({ memberCache: { get: vi.fn(async () => ({ bills, fetchedAt: NOW.getTime() - HOUR }) as never), set } });
+      const r = await call(d, US);
+      expect(r.some((b) => b.sponsorId === "F000454")).toBe(true); // fetched from Congress.gov instead
+      expect(set).toHaveBeenCalled();
+    }
+  });
+
+  it("a stored entry that is not a bill is dropped", async () => {
+    const d = deps({ memberCache: { get: vi.fn(async () => ({ bills: [null, { title: "no id" }, OLD_SHAPE[0]], fetchedAt: NOW.getTime() - HOUR }) as never), set: vi.fn(async () => {}) } });
+    const r = await call(d, US);
+    expect(r.every((b) => typeof b.billId === "string" && typeof b.title === "string")).toBe(true);
+    expect(r.some((b) => b.billId === "us-119-hr-9902")).toBe(true);
+  });
+
   it("a stored phrase result without `matched` is stamped with today's phrase", async () => {
     const entry = { bills: [{ billId: "wi-2025-ab-1", title: "Cached", sponsorId: null }] as unknown as typeof CACHED, fetchedAt: NOW.getTime() - HOUR };
     const d = deps({ searchCache: { get: vi.fn(async () => entry), set: vi.fn(async () => {}) } });

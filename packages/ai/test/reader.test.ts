@@ -101,7 +101,7 @@ describe("reader engine, fitsPerAsk 'one' (today's on-device behaviour)", () => 
   it("a Unicode dash or hyphen in a topic becomes a plain hyphen, so a hyphenated name stays split", async () => {
     queue({ topics: ["Ocasio\u2011Cortez resolution", "rent \u2014 costs", "tax\u2212credit"], billTerms: ["energy\u2010storage"], jurisdiction: "US", lawmakers: [] });
     const r = await reader.findIssues({ headline: "h", text: "t" });
-    expect(r.topics).toEqual(["Ocasio-Cortez resolution", "rent - costs", "tax-credit"]);
+    expect(r.topics).toEqual(["Ocasio-Cortez resolution", "rent costs", "tax-credit"]); // a free-standing dash is not a hyphen: it becomes a space
     expect(r.billTerms).toEqual(["energy-storage"]);
   });
 

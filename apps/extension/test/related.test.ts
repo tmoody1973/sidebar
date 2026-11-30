@@ -66,7 +66,7 @@ describe("findRelated", () => {
   it("keeps the existing fact-based reasons", async () => {
     const r = await findRelated(page, deps({ searchRelated: vi.fn(async () => FOUND) }), ["us"]);
     expect(r).toEqual({ state: "related", judged: 4, keywords: KW, searched: ["us"], failed: [], picks: [
-      { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", match: "same policy", reason: "Title and story both mention: financial, risk.", votes: { agree: 2, asked: 2 } },
+      { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", match: "same policy", reason: "Title and story both mention: financial, risks.", votes: { agree: 2, asked: 2 } },
       { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", match: "same area", reason: "Sponsored by Rep. Bill Foster, who is named in this story. Title and story both mention: financial.", votes: { agree: 2, asked: 2 } },
     ] });
   });
@@ -212,7 +212,7 @@ describe("findRelated: a reason cites only words the story uses", () => {
 
   it("a shared word that the story text uses keeps the shared-words sentence", async () => {
     const r = await findRelated({ ...grid, text: "Ratepayers will pay more." }, d(), ["us"]);
-    expect(r.state === "related" && r.picks[0]!.reason).toBe("Title and story both mention: ratepayer.");
+    expect(r.state === "related" && r.picks[0]!.reason).toBe("Title and story both mention: ratepayers."); // quoted as the story has it
   });
 });
 
@@ -257,6 +257,21 @@ describe("findRelated: a judging list that fails", () => {
   it("a failed first list is thrown as before", async () => {
     const d = deps({ searchRelated: vi.fn(async () => eight), judgeRelatedMany: vi.fn(async () => { throw new Error("first gone"); }) });
     await expect(findRelated(page, d, ["us"])).rejects.toThrow("first gone");
+  });
+});
+
+describe("findRelated: reasons quote the story's own words", () => {
+  it("cites a word as the story has it, never a clipped stem", async () => {
+    const story = { title: "Small business owners want easier access to state loans", text: "Small business owners told lawmakers that access to credit is the problem. ".repeat(20) };
+    const d = deps({
+      findIssues: vi.fn(async () => issues({ topics: ["small business loans"], lawmakers: [] })),
+      searchRelated: vi.fn(async () => [bill(1, "Small Business Access Act", { matched: ["small business loans"] })]),
+      judgeRelatedMany: same,
+    });
+    const result = await findRelated(story, d, ["us"]);
+    expect(result.state).toBe("related");
+    if (result.state !== "related") return;
+    expect(result.picks[0]!.reason).toBe("Title and story both mention: small, business, access.");
   });
 });
 

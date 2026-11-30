@@ -139,8 +139,16 @@ const TOPIC = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{1,39}$/u;
 function cleanTopics(raw: unknown, max = 3): string[] {
   const out = new Set<string>();
   for (const t of Array.isArray(raw) ? raw : []) {
-    // Every Unicode dash or hyphen becomes "-" first: deleting one would join "Ocasio‑Cortez" into one word that no name check sees.
-    const clean = String(t).replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[^\p{L}\p{N} '’-]/gu, "").replace(/\s+/g, " ").trim();
+    // A Unicode dash or hyphen between letters becomes "-": deleting it would join "Ocasio‑Cortez" into one word that no
+    // name check sees. A free-standing dash ("rent — costs") is punctuation, not a hyphen: it becomes a space, so no
+    // lone "-" reaches a search query.
+    const clean = String(t)
+      .replace(/(?<=[\p{L}\p{N}])[\u2010-\u2015\u2212](?=[\p{L}\p{N}])/gu, "-")
+      .replace(/[\u2010-\u2015\u2212]/g, " ")
+      .replace(/(^|\s)-+(?=\s|$)/g, " ")
+      .replace(/[^\p{L}\p{N} '’-]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim();
     if (TOPIC.test(clean)) out.add(clean);
   }
   return [...out].slice(0, max);

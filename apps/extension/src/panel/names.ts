@@ -9,12 +9,21 @@ export const words = (s: string): string[] =>
 const HONORIFICS = new Set(["rep", "sen", "representative", "senator", "mr", "mrs", "ms", "dr", "hon"]);
 const SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
 const PARTY_TAG = /^\(?[DRI]-/i; // "D-Ill.", "(R-Wis.)"
-// Everything from the first comma, parenthesis or " of " on is a tag ("Rep. Foster (D-Ill.)", "Sen. Baldwin, D-Wis.",
-// "Rep. Foster of Illinois"). In a surname-first name ("FOSTER, Bill") the part kept is the surname alone, blocked whole below.
-const TAG_START = /,|\(|\sof\s/i;
+// Everything from the first comma, parenthesis, " of " or possessive on is a tag ("Rep. Foster (D-Ill.)",
+// "Sen. Baldwin, D-Wis.", "Rep. Foster of Illinois", "Rep. Foster's office"). In a surname-first name ("FOSTER, Bill") the
+// part kept is the surname alone, blocked whole below. "O'Sullivan" is not a possessive: no word ends at its "s".
+const TAG_START = /,|\(|\sof\s|['’]s(?![\p{L}\p{N}])/iu;
+// Two people in one string ("Rep. Foster and Sen. Baldwin") are treated one at a time.
+const BETWEEN_PEOPLE = /\s+(?:and|&)\s+|;/i;
+// A particle that opens a surname ("Van Hollen", "de la Cruz") is part of it, not a first name.
+const PARTICLES = new Set(["van", "von", "de", "del", "della", "di", "da", "la", "le", "der", "den", "st"]);
 
 /** The words of a lawmaker's name that no search phrase may contain. Never throws; an empty name blocks nothing. */
-export function blockedWords(name: string): string[] {
+export function blockedWords(names: string): string[] {
+  return [...new Set(names.split(BETWEEN_PEOPLE).flatMap(blockedInOne))];
+}
+
+function blockedInOne(name: string): string[] {
   const cut = TAG_START.exec(name);
   const kept = cut ? name.slice(0, cut.index) : name;
   // A cut that leaves no word ("(D-Ill.) Foster") would block nothing: keep the whole name instead.
@@ -25,6 +34,8 @@ export function blockedWords(name: string): string[] {
   // ponytail: suffixes and party tags are dropped in one loop, so "Smith Jr. D-Ill." still reduces to the surname.
   while (end - first > 1 && (PARTY_TAG.test(tokens[end - 1]!) || words(tokens[end - 1]!).every((w) => SUFFIXES.has(w)))) end--;
   const t = tokens.slice(first, end);
-  // One token left: it is the surname, every part blocked. Otherwise every token after the first (a first name stays usable).
-  return (t.length === 1 ? t : t.slice(1)).flatMap(words).filter((x) => x.length >= 2);
+  // One token left: it is the surname, every part blocked. Otherwise every token after the first (a first name stays
+  // usable), unless that first token is a surname particle, which is blocked with the rest.
+  const firstIsName = t.length > 1 && !words(t[0]!).every((w) => PARTICLES.has(w));
+  return (firstIsName ? t.slice(1) : t).flatMap(words).filter((x) => x.length >= 2);
 }

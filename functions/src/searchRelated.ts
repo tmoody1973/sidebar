@@ -55,8 +55,12 @@ function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; 
 async function cached(cache: BillCache, d: RelatedDeps, key: string, fetch: () => Promise<RelatedBill[]>): Promise<RelatedBill[]> {
   // A cache that fails must never block the search: fall back to the official source.
   const hit = await cache.get(key).catch(() => null);
-  // A list stored by an earlier deployment may lack `matched`: read it as "no phrase known".
-  if (hit && d.now().getTime() - hit.fetchedAt < CACHE_MS) return hit.bills.map((b) => ({ ...b, matched: Array.isArray(b.matched) ? b.matched : [] }));
+  // A list stored by an earlier deployment may lack `matched`: read it as "no phrase known". A damaged entry (not a list,
+  // or an item that is not a bill) is never trusted: the list is fetched again, the item is dropped.
+  if (hit && Array.isArray(hit.bills) && d.now().getTime() - hit.fetchedAt < CACHE_MS)
+    return hit.bills
+      .filter((b) => b && typeof b.billId === "string" && typeof b.title === "string")
+      .map((b) => ({ ...b, matched: Array.isArray(b.matched) ? b.matched : [] }));
   const bills = await fetch();
   await cache.set(key, { bills, fetchedAt: d.now().getTime() }).catch((error: unknown) => warn("Cache write failed", { key, error: String(error) }));
   return bills;
