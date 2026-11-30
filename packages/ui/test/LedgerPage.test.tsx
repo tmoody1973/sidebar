@@ -136,4 +136,34 @@ describe("LedgerPage", () => {
     expect(screen.getByText("Which articles led you to which bills.")).toBeTruthy();
     expect(screen.getByText("Sidebar does not keep a reading trail yet. When it does, the list will stay on this device.")).toBeTruthy();
   });
+
+  it("keeps every row and says so when clearing fails", async () => {
+    const base = await seeded();
+    const ledger = { ...base, clear: () => Promise.reject(new Error("storage refused")) };
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(<LedgerPage ledger={ledger} now={NOW} />);
+    await screen.findByText("Save to docket");
+    fireEvent.click(button("Clear log"));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Clear log" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not clear the privacy ledger. Nothing was deleted. Try again.");
+    expect(screen.getByText("Save to docket")).toBeTruthy();
+    expect(screen.getByText("Fetch official record")).toBeTruthy();
+    expect(await base.list()).toHaveLength(3);
+  });
+
+  it("exports every row with its current, amended text", async () => {
+    const ledger = await seeded();
+    const [account] = await ledger.list();
+    await ledger.amend(account!.id, { sent: "Bill ID: us-118-hr-2 (amended)" });
+    const spy = vi.spyOn(download, "downloadText").mockImplementation(() => undefined);
+    render(<LedgerPage ledger={ledger} now={NOW} />);
+    await screen.findByText("Bill ID: us-118-hr-2 (amended)");
+    fireEvent.click(button("Export log"));
+    const text = spy.mock.calls[0]![1];
+    expect(text.split("\r\n").filter(Boolean)).toHaveLength(4);
+    for (const task of ["Check H.R. 2 in context", "Fetch official record", "Save to docket"]) expect(text).toContain(task);
+    expect(text).toContain("Bill number: H.R. 2, 118th Congress.");
+    expect(text).toContain("Bill ID: us-118-hr-2 (amended)");
+    expect(text).not.toContain("Bill ID: us-118-hr-2\r\n");
+  });
 });
