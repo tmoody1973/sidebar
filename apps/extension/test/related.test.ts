@@ -665,4 +665,36 @@ describe("findRelated: judging slots and no place", () => {
       expect(r.state === "related" && r.picks[0]!.reason).not.toContain("files this bill under");
     });
   });
+
+  describe("one search phrase is one tie", () => {
+    const area = judgeEach(() => ({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } }));
+    const run = (topics: string[], story: { title: string; text: string }, title: string) =>
+      findRelated(story, deps({ findIssues: vi.fn(async () => issues({ topics, lawmakers: [] })), searchRelated: vi.fn(async () => [bill(1, title, { matched: [topics[0]!] })]), judgeRelatedMany: area }), ["us"]);
+    const utility = { title: "Utility seeks rate increase", text: "The utility asked regulators for a rate increase." };
+    it("two shared words that are both words of one phrase are one tie: no card (S4, veterans' compensation)", async () => {
+      expect(await run(["rate increase"], utility, "To provide for an annual increase in the rates of veterans' compensation")).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("a hyphenated compound split in two is one phrase, one tie: no card (S9, insulin cost sharing)", async () => {
+      const story = { title: "Food stamp cost-sharing shifts to the state", text: "The cost-sharing change." };
+      expect(await run(["Food stamp cost-sharing"], story, "Insulin cost sharing cap set")).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("three shared words all from one phrase are still one tie: no card", async () => {
+      const story = { title: "Water rate increase approved", text: "A water rate increase." };
+      expect(await run(["water rate increase"], story, "Water Rate Increase Review Act")).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("two shared words from two different phrases are two ties: card", async () => {
+      const r = await run(["rate increase", "utility bills"], utility, "Utility Rate Relief Act");
+      expect(r).toMatchObject({ state: "related", picks: [{ match: "same area", reason: "Title and story both mention: utility, rate." }] });
+    });
+    it("one word from a phrase plus one word in no phrase are two ties: card", async () => {
+      const r = await run(["rate increase"], utility, "Utility Rate Relief Act");
+      expect(r).toMatchObject({ state: "related", picks: [{ match: "same area", reason: "Title and story both mention: utility, rate." }] });
+    });
+  });
+
+  it("description boilerplate is not a tie: a bill sharing only \u201Ccreated\u201D and \u201Creport\u201D shows no card", async () => {
+    const area = judgeEach(() => ({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } }));
+    const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["office spending"], lawmakers: [] })), searchRelated: vi.fn(async () => [bill(1, "Audit report created")]), judgeRelatedMany: area });
+    expect(await findRelated({ title: "New report created by auditors", text: "A report was created." }, d, ["us"])).toMatchObject({ state: "none", reason: "none-matched" });
+  });
 });

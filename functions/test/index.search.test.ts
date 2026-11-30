@@ -191,6 +191,23 @@ describe("searchIndex: matched, subjects, line", () => {
     expect(searchIndex([taxes], ["state taxes"], none)[0]!.subjects).toEqual([]);
   });
 
+  it("a policy area is never a matched heading, whatever the phrase; a subject term holding the phrase still is", () => {
+    const b = bill({ subjects: ["Environmental Protection", "Environmental protection funding"], title: "Environmental Health Restoration Act" });
+    const r = searchIndex([b], ["environmental protection"], { policyAreas: ["Environmental Protection"], memberIds: [] });
+    expect(r[0]!.subjects).toEqual(["Environmental protection funding"]);
+    const area = bill({ subjects: ["Environmental Protection"], title: "Plain" });
+    expect(searchIndex([area], ["environmental protection"], none)[0]!.subjects).toEqual([]);
+  });
+
+  it("the policy area still ranks: its heading words score and the requested-area boost applies", () => {
+    const a = bill({ billId: "a", subjects: ["Environmental Protection"] });
+    const b = bill({ billId: "b", subjects: ["Energy"], lines: ["Environmental protection"], updated: "2026-05-05" });
+    expect(ids(searchIndex([a, b, ...filler(5)], ["environmental protection"], none))).toEqual(["a", "b"]); // heading 3 beats line 2
+    const c = bill({ billId: "c", subjects: ["Energy"], title: "Drone rules", updated: "2026-05-05" });
+    const e = bill({ billId: "e", subjects: ["Environmental Protection"], title: "Drone rules" });
+    expect(ids(searchIndex([c, e], ["drone"], { policyAreas: ["Environmental Protection"], memberIds: [] }))).toEqual(["e", "c"]);
+  });
+
   it("the policy area is listed only if it passes the same test, even when requested", () => {
     const b = bill({ subjects: ["Energy", "Solar power"], title: "Solar power rules" });
     const r = searchIndex([b], ["solar power"], { policyAreas: ["Energy"], memberIds: [] });

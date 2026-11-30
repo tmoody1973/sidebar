@@ -2,7 +2,7 @@
 // Ranking is rarity-weighted word overlap (BM25): a word few bills contain counts for more than a common one,
 // and a long record does not win just by being long.
 
-import { STOP_WORDS } from "@sidebar/core";
+import { KNOWN_POLICY_AREAS, STOP_WORDS } from "@sidebar/core";
 import { warn } from "firebase-functions/logger";
 import type { RelatedBill } from "../searchRelated";
 import type { IndexedBill } from "./types";
@@ -108,7 +108,9 @@ export function searchIndex(
     });
     // A heading counts only if it holds every word of one keyword of at least two content words: a lone word ("housing",
     // "public health" → "health") is usually in the title too, so the panel would count one fact twice (decision 023).
+    // A policy area (one of 33 broad categories) is far too wide to be evidence: never listed, whatever the phrase.
     const subjects = b.subjects.filter((s) => {
+      if (KNOWN_POLICY_AREAS.includes(s)) return false;
       const have = new Set(words(s));
       return kwWords.some((ws) => ws.length >= 2 && ws.every((w) => have.has(w)));
     }).slice(0, MAX_SUBJECTS);

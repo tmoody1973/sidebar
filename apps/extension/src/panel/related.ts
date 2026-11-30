@@ -58,6 +58,9 @@ const MIN_SHARED_FOR_AREA = 2;
 const TITLE_BOILERPLATE = new Set([
   "united", "code", "amend", "title", "section", "chapter", "member", "certain", "various", "requirement", "provision",
   "granting", "rule", "making", "authority", "appropriation", "creating", "requiring", "providing", "penalty", "purpose",
+  // Common in official description lines (Wisconsin candidates are compared by their description): "report" is also
+  // "reports", "grant" also "grants", as sharedKeywords stems them.
+  "report", "created", "grant", "modified", "established", "increased", "revised",
 ]);
 
 // m: the bill's sponsor, only when code found that lawmaker's surname in the story (never on the model's word alone).
@@ -122,6 +125,10 @@ export async function findRelated(
   const said = new Set(words(`${page.title} ${page.text}`));
   // sharedKeywords clips a final "s" ("risks" → "risk", "business" → "busines"): quote the word as the story has it.
   const asSaid = (shared: string[]) => shared.flatMap((w) => (said.has(w) ? [w] : said.has(`${w}s`) ? [`${w}s`] : []));
+  // Which search phrase each word belongs to (the first that holds it), normalised as the shared words are: the words of
+  // one phrase, or of one hyphenated compound, are one fact and count as one tie ("rate increase" → rate, increase).
+  const phraseOf = new Map<string, number>();
+  keywords.forEach((k, i) => { for (const w of sharedKeywords(k, k)) if (!phraseOf.has(w)) phraseOf.set(w, i); });
   const lists = settled.flatMap((r, i) => {
     if (r.status !== "fulfilled") return [];
     // The Wisconsin index has no bill titles: its "title" is one subject-index line, arbitrary for a many-line bill. The
@@ -175,7 +182,9 @@ export async function findRelated(
       // and in "Interest, dividends, interest rates" is one fact counted twice. Same normalisation as the shared words.
       const headingWords = heading ? new Set(sharedKeywords(heading, heading)) : new Set<string>();
       const headingTie = heading !== undefined && counted.some((w) => !headingWords.has(w));
-      const ties = counted.length + (headingTie ? 1 : 0);
+      // A word in no phrase is a tie of its own; the words of one phrase together are one.
+      const wordTies = new Set(counted.map((w) => (phraseOf.has(w) ? `phrase ${phraseOf.get(w)}` : `word ${w}`))).size;
+      const ties = wordTies + (headingTie ? 1 : 0);
       if (judgment !== "same policy" && !named && ties < MIN_SHARED_FOR_AREA) continue;
       picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, quoted, named, place, headingTie ? heading : undefined), votes, score });
     }
