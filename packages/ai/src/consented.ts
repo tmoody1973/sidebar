@@ -28,7 +28,17 @@ const ALLOWANCE = {
   related: { checkCandidates: 0, checkTitleFits: 0, findIssues: 1, judgeRelatedMany: 1 },
 } as const satisfies Record<CloudApproval["step"], Record<keyof Reader, number>>;
 
-const LATER_ROWS = "Part of the same approved cloud step.";
+// A later request of a step says what THAT request carried, by the engine's task name (reader.ts): the ledger records what
+// each request sent (rule 5), so a step that stops early does not claim text it never sent.
+const LATER_ROWS = "Part of the same approved cloud step";
+const LATER_BY_TASK = [
+  ["Check the official titles fit", "the sentences around each bill number that matched an official record, sent again with that record's title and the start of its summary."],
+  ["Judge related bills", "the headline and the first 2,500 characters of the article, sent again with the official titles of the bills the search found."],
+] as const;
+function laterText(task: string): string {
+  const carried = LATER_BY_TASK.find(([name]) => task.startsWith(name))?.[1];
+  return carried ? `${LATER_ROWS}: ${carried}` : `${LATER_ROWS}.`;
+}
 const ERROR_SENTENCE = " The cloud model returned an error.";
 
 // Live approvals, keyed by the object this file minted: a copy or a hand-made literal is not in here.
@@ -53,8 +63,8 @@ export function finishCloudStep(approval: CloudApproval): void {
 }
 
 // Claimed synchronously before the append, so exactly one row of a group carries `describes`.
-function rowText(approval: CloudApproval, describes: string): string {
-  if (firstRowWritten.has(approval)) return LATER_ROWS;
+function rowText(approval: CloudApproval, describes: string, task: string): string {
+  if (firstRowWritten.has(approval)) return laterText(task);
   firstRowWritten.add(approval);
   return describes;
 }
@@ -80,13 +90,13 @@ function cloudAsk(approval: CloudApproval): Ask {
     } catch (error) {
       // A failed ledger write must not hide the model's error; it is logged and the model's error is thrown.
       await ledger
-        .append({ ...base, where: "cloud", sent: `${rowText(approval, describes)}${ERROR_SENTENCE}` })
+        .append({ ...base, where: "cloud", sent: `${rowText(approval, describes, task)}${ERROR_SENTENCE}` })
         .catch((writeError: unknown) => console.error("Could not write the ledger row for a failed cloud call", writeError));
       throw error;
     }
     // ponytail: anything but an explicit on-device report counts as cloud; over-reporting the cloud is the safe direction.
     const where = result.response.inferenceSource === "on_device" ? "on-device" : "cloud";
-    await ledger.append({ ...base, where, sent: rowText(approval, describes) });
+    await ledger.append({ ...base, where, sent: rowText(approval, describes, task) });
     return result.response.text();
   };
 }

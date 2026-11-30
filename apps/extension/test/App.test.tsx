@@ -689,7 +689,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
 
   it("I4: the card takes focus; 'Stay on-device' gives it back to the control that opened the card", async () => {
     await openCloud();
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: READ_CONSENT }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: READ_CONSENT }))); // focus moves in an effect
     fireEvent.click(screen.getByRole("button", { name: "Stay on-device" }));
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Continue with cloud" })));
   });

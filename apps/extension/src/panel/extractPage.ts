@@ -1,7 +1,7 @@
 // Runs INSIDE the news page via chrome.scripting.executeScript, so it must be self-contained:
 // no imports and no outside variables (Chrome serialises the function body).
 
-export function extractPage(): { title: string; text: string; published?: string; dateline?: string; lang?: string } {
+export function extractPage(): { title: string; text: string; published?: string; dateline?: string; lang?: string; url: string } {
   const lang = document.documentElement.lang || undefined;
   const MIN_SELECTION = 200;
   const meta = (selector: string) => document.querySelector<HTMLMetaElement>(selector)?.content || undefined;
@@ -15,7 +15,7 @@ export function extractPage(): { title: string; text: string; published?: string
 
   // "Select the text and try again": a long enough selection wins.
   const selected = getSelection()?.toString().trim() ?? "";
-  if (selected.length >= MIN_SELECTION) return { title: document.title, text: selected, published, dateline, lang };
+  if (selected.length >= MIN_SELECTION) return { title: document.title, text: selected, published, dateline, lang, url: location.href };
 
   // The longest <article>: some sites put a player or promo in the first one (NPR's first is its radio player).
   // If every <article> is a short card (La Nacion), use <main>, then the whole page.
@@ -33,5 +33,5 @@ export function extractPage(): { title: string; text: string; published?: string
   // no full stop do not run into the text around a bill number (findBillCandidates splits at blank lines).
   root.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote, div, br, td, tr, section, figcaption").forEach((el) => el.append("\n\n"));
   const text = (root.textContent ?? "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
-  return { title: document.title, text, published, dateline, lang };
+  return { title: document.title, text, published, dateline, lang, url: location.href };
 }

@@ -18,6 +18,11 @@ describe("readActivePage", () => {
     await expect(readActivePage()).resolves.toEqual({ ...PAGE, url: "https://news.example.com/house-budget#top" });
   });
 
+  it("uses the URL of the document that supplied the text, when the tab moved on between the two steps", async () => {
+    stubChrome({ id: 7, url: "https://news.example.com/story-a" }, { ...PAGE, url: "https://news.example.com/story-b" });
+    await expect(readActivePage()).resolves.toEqual({ ...PAGE, url: "https://news.example.com/story-b" });
+  });
+
   it("does not read a tab that has no URL: the article could not be told apart from another", async () => {
     for (const url of [undefined, ""]) {
       const executeScript = stubChrome({ id: 7, url });

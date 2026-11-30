@@ -21,5 +21,7 @@ export async function readActivePage(): Promise<Page & { url: string }> {
   const [injection] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: extractPage, injectImmediately: true });
   const page = injection?.result as Page | undefined;
   if (!page) throw new Error("The page returned nothing to read");
-  return { ...page, url };
+  // The address of the document the text came from (extractPage), so a tab that navigated between the query above and
+  // the injection is never recorded under the page it left. The tab's own URL is the fallback.
+  return { ...page, url: page.url || url };
 }

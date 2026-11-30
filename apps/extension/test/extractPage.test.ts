@@ -16,6 +16,11 @@ describe("extractPage", () => {
     expect(extractPage().lang).toBe("es");
   });
 
+  it("hands over the address of the document it read, so text and address always come from the same page", () => {
+    document.body.innerHTML = "<article><p>The Senate passed the bill.</p></article>";
+    expect(extractPage().url).toBe(location.href);
+  });
+
   it("leaves the language out when the page does not say", () => {
     document.body.innerHTML = "<article><p>The Senate passed the bill.</p></article>";
     expect(extractPage().lang).toBeUndefined();

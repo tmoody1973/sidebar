@@ -12,7 +12,9 @@ let ledger = createLedger(memoryStore());
 let allowed = true;
 let beforeAllowed: (() => void) | null = null;
 const DESCRIBES = "The article's text (4,210 characters) and its headline, to Google's cloud model.";
-const LATER = "Part of the same approved cloud step.";
+// A later request of a step says what THAT request carried (the first row carries the approval's own description).
+const FITS_LATER = "Part of the same approved cloud step: the sentences around each bill number that matched an official record, sent again with that record's title and the start of its summary.";
+const JUDGE_LATER = "Part of the same approved cloud step: the headline and the first 2,500 characters of the article, sent again with the official titles of the bills the search found.";
 const config = { ...ai.DEFAULT_AI_CONFIG, cloudReadModelName: "read-model-under-test" };
 
 type Opts = { mode: string; inCloudParams?: { model: string; generationConfig?: { responseMimeType?: string; responseSchema?: unknown } } };
@@ -129,7 +131,19 @@ describe("consented cloud reader", () => {
       "Check the official titles fit (ask 2 of up to 3, answers rotated)",
     ]);
     for (const r of rows) expect(r).toMatchObject({ where: "cloud", door: "private", group: approval.id });
-    expect(rows.map((r) => r.sent)).toEqual([DESCRIBES, LATER, LATER]);
+    expect(rows.map((r) => r.sent)).toEqual([DESCRIBES, FITS_LATER, FITS_LATER]);
+    expect((await ledger.totals()).articleTextSent).toBe(1);
+  });
+
+  it("an approved related search: the judging rows say the article text went again, with the bills' titles", async () => {
+    const reader = ai.cloudReader(ai.approveCloudStep("related", DESCRIBES));
+    respond(JSON.stringify({ topics: ["border security"], jurisdiction: "US", lawmakers: [] }), "in_cloud");
+    respond(JSON.stringify({ bill1: "same policy" }), "in_cloud");
+    respond(JSON.stringify({ bill1: "same policy" }), "in_cloud");
+    await reader.findIssues({ headline: "Border bills", text: "Story text." });
+    await reader.judgeRelatedMany({ headline: "Border bills", text: "Story text.", titles: ["A bill"] });
+    const rows = [...(await ledger.list())].reverse(); // oldest first
+    expect(rows.map((r) => r.sent)).toEqual([DESCRIBES, JUDGE_LATER, JUDGE_LATER]);
     expect((await ledger.totals()).articleTextSent).toBe(1);
   });
 
