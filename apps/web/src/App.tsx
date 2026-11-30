@@ -11,6 +11,11 @@ const billHref = (id: string) => `/bill/${id}`;
 const DELETED_MESSAGE = "Everything was deleted.";
 // The Chrome Web Store listing, once there is one (decision D7a). Until then Onboarding points to the README's judge setup.
 const EXTENSION_INSTALL_URL: string | null = null;
+// The install page's steps: the packaged extension served by this site, and the README's setup steps for building it.
+const INSTALL = {
+  downloadUrl: "https://sidebar-law.web.app/download/sidebar-extension-0.1.0.zip",
+  sourceUrl: "https://github.com/tmoody1973/sidebar#setup-for-judges",
+} as const;
 
 function Account({ user, onGoogle, onSignOut }: { user: WebUser | null; onGoogle: () => void; onSignOut: () => void }) {
   if (user?.hasGoogle) {
@@ -36,7 +41,7 @@ export function App({ services, pathname }: { services: Services; pathname: stri
   useEffect(() => void applyLedgerRetention(services.settings, services.ledger), [services]);
   const model = useMemo(() => ({ getStatus: services.modelStatus, prepare: services.prepareModel }), [services]);
   if (route.name === "landing") return <LandingPage appHref="/docket" installHref="/setup" repoHref={REPO_HREF} ledgerHref="/ledger" />;
-  if (route.name === "setup") return <OnboardingPage settings={services.settings} scope="website" model={model} docketHref="/docket" installUrl={EXTENSION_INSTALL_URL} />;
+  if (route.name === "setup") return <OnboardingPage settings={services.settings} scope="website" model={model} docketHref="/docket" installUrl={EXTENSION_INSTALL_URL} install={INSTALL} />;
   return <Signed services={services} route={route} model={model} />;
 }
 

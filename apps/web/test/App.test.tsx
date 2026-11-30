@@ -80,6 +80,26 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "The law behind the news, read privately." })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
   });
+  it("the setup page is the install page: the exact download URL, the four steps, and the README link", async () => {
+    render(<App services={fake()} pathname="/setup" />);
+    const download = await screen.findByRole("link", { name: "Download Sidebar for Chrome" });
+    expect(download.getAttribute("href")).toBe("https://sidebar-law.web.app/download/sidebar-extension-0.1.0.zip");
+    expect(screen.getByText("Unzip it.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Build it from the code" }).getAttribute("href")).toBe("https://github.com/tmoody1973/sidebar#setup-for-judges");
+  });
+  it("the landing page's install button goes to /setup", () => {
+    render(<App services={fake()} pathname="/" />);
+    const installs = screen.getAllByRole("link").filter((l) => /install/i.test(l.textContent ?? ""));
+    expect(installs.length).toBeGreaterThan(0);
+    for (const l of installs) expect(l.getAttribute("href")).toBe("/setup");
+  });
+  it("the website shell links to the install page and the empty docket does too", async () => {
+    render(<App services={fake()} pathname="/docket" />);
+    await screen.findByText("Your docket is empty");
+    const links = screen.getAllByRole("link", { name: "Get the extension" });
+    expect(links.length).toBe(2); // the navigation, and the empty docket's card
+    for (const l of links) expect(l.getAttribute("href")).toBe("/setup");
+  });
   it("prunes the ledger once at start with the stored retention", async () => {
     const ledger = createLedger(memoryStore());
     const prune = vi.spyOn(ledger, "prune");

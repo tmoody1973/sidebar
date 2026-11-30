@@ -17,7 +17,7 @@ const LEVELS = [
 const CHANGE = [{ value: "change", text: "Change" }] as const;
 
 // NEW WORDING for the owner to review (plan 2A, D2a): why an option cannot be chosen yet, and what will use it.
-const VIEW_NOTE = "Not built yet. Panels will use this to choose what shows first.";
+export const VIEW_NOTE = "Not built yet. Panels will use this to choose what shows first.";
 const LEVEL_NOTE = "Not built yet. The bill page will use this for its summaries.";
 const LOCATION_NOTE = "Not used yet. Take action will use it to show your legislators.";
 

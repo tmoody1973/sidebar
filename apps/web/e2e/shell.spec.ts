@@ -50,6 +50,10 @@ test("keyboard: Tab walks the four nav links, then the page's first control", as
     await expect(nav(page).getByRole("link", { name })).toBeFocused();
   }
   await page.keyboard.press("Tab");
+  await expect(nav(page).getByRole("link", { name: "Get the extension" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(nav(page).getByRole("button", { name: "Sign out" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Go to your docket" })).toBeFocused();
 });
 

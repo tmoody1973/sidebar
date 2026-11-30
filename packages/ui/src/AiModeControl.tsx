@@ -3,7 +3,7 @@ import type { AiMode } from "./aiMode";
 import type { CloudConsent } from "./consent";
 
 // Option look from mockups/Settings.dc.html (lines 40-49): 44 px, 13px; pressed blue, not pressed white.
-const OPTION =
+export const OPTION_CLASS =
   "min-h-11 rounded-lg border border-[#D0D5DD] bg-white px-[14px] text-[13px] font-medium text-[#344054] data-[selected=true]:border-[#1F4FD8] data-[selected=true]:bg-[#E3ECFF] data-[selected=true]:font-semibold data-[selected=true]:text-[#163BA6] data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60";
 
 // One row of mockups/Settings.dc.html: label, help line, and a HeroUI ToggleButtonGroup (single choice, detached buttons).
@@ -47,7 +47,7 @@ export function SettingRow<T extends string>({ label, help, options, value, note
             className="flex-wrap gap-1.5"
           >
             {options.map((o) => (
-              <ToggleButton key={o.value} id={o.value} isDisabled={disabledValues.includes(o.value)} className={OPTION}>
+              <ToggleButton key={o.value} id={o.value} isDisabled={disabledValues.includes(o.value)} className={OPTION_CLASS}>
                 {o.text}
               </ToggleButton>
             ))}

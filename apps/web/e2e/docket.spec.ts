@@ -141,7 +141,8 @@ test("clicking a row opens the bill page", async ({ page }) => {
 
 test("keyboard order after the navigation: Download CSV, Add, strip links, search, jurisdiction, stage, first row of each group", async ({ page }) => {
   await waitForDocket(page);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).focus();
+  // The navigation ends with the extension link and Sign out; the page's own controls follow it.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Sign out" }).focus();
   const seen: string[] = [];
   for (let i = 0; i < 8; i += 1) {
     await page.keyboard.press("Tab");

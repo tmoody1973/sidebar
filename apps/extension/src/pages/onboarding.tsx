@@ -9,6 +9,6 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Onboarding root element missing");
 createRoot(root).render(
   <StrictMode>
-    <OnboardingPage settings={chromeStorageSettings()} scope="extension" model={MODEL_DEPS} docketHref={DOCKET_HREF} installUrl={null} />
+    <OnboardingPage settings={chromeStorageSettings()} scope="extension" model={MODEL_DEPS} docketHref={DOCKET_HREF} installUrl={null} install={null} />
   </StrictMode>,
 );
