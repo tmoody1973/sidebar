@@ -7,8 +7,9 @@ import { AddBillDialog } from "./AddBillDialog";
 import { ChangedStrip, changedItems } from "./ChangedStrip";
 import { DocketControls } from "./DocketControls";
 import { DocketTable } from "./DocketTable";
-import { docketCsv, filterRows, groupRows, NO_FILTER, rowNumber, type DocketFilter, type DocketRow } from "./rows";
+import { docketCsv, filterRows, focusAfterRemove, groupRows, NO_FILTER, rowNumber, type DocketFilter, type DocketRow, type FocusTarget } from "./rows";
 
+type FocusRequest = FocusTarget | { kind: "remove"; billId: string };
 type View = { kind: "loading" } | { kind: "error" } | { kind: "ready"; rows: DocketRow[] };
 
 export interface DocketPageProps {
@@ -32,6 +33,7 @@ export function DocketPage({ loadEntries, lookupBill, addBill, removeBill, billH
   const [status, setStatus] = useState("");
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<DocketRow | null>(null);
+  const [focusReq, setFocusReq] = useState<FocusRequest | null>(null);
 
   // Only the newest load may update the page; a slower, superseded one (or one after unmount) is dropped.
   const latest = useRef(0);
@@ -57,6 +59,22 @@ export function DocketPage({ loadEntries, lookupBill, addBill, removeBill, billH
     };
   }, [load]);
 
+  // The dialog hands focus back to the Remove button it was opened from, which may be gone by then; move focus once it has done so.
+  useEffect(() => {
+    if (!focusReq) return;
+    const css = (v: string) => v.replace(/["\\]/g, "\\$&");
+    const find = (): HTMLElement | null =>
+      focusReq.kind === "row" ? document.querySelector(`[data-bill-link="${css(focusReq.billId)}"]`)
+      : focusReq.kind === "remove" ? document.querySelector(`[data-remove-for="${css(focusReq.billId)}"]`)
+      : focusReq.kind === "topic" ? document.querySelector(`[data-topic-heading="${css(focusReq.topic)}"]`)
+      : document.getElementById("docket-heading");
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => {
+      (find() ?? document.getElementById("docket-heading"))?.focus();
+      setFocusReq(null);
+    }));
+    return () => cancelAnimationFrame(frame);
+  }, [focusReq]);
+
   const rows = view.kind === "ready" ? view.rows : [];
   const mutateRows = (change: (current: DocketRow[]) => DocketRow[]) => setView((v) => (v.kind === "ready" ? { kind: "ready", rows: change(v.rows) } : v));
   const now = clock();
@@ -68,18 +86,26 @@ export function DocketPage({ loadEntries, lookupBill, addBill, removeBill, billH
     setStatus(message);
   };
 
+  // Cancel or Escape: focus goes back to the Remove button the dialog was opened from.
+  const cancelRemove = () => {
+    if (removing) setFocusReq({ kind: "remove", billId: removing.entry.billId });
+    setRemoving(null);
+  };
+
   // The row leaves at once; the delete is not awaited (it does not settle offline). A rejection puts the row back.
   const confirmRemove = () => {
     const target = removing;
     setRemoving(null);
     if (!target) return;
     const number = rowNumber(target);
+    setFocusReq(focusAfterRemove(groups, target.entry.billId));
     mutateRows((current) => current.filter((r) => r.entry.billId !== target.entry.billId));
     setStatus(`Removed ${number} from your docket.`);
     removeBill(target.entry.billId).catch((error: unknown) => {
       console.error("Remove failed", error);
       mutateRows((current) => (current.some((r) => r.entry.billId === target.entry.billId) ? current : [...current, target]));
       setStatus(`Could not remove ${number}. Try again.`);
+      setFocusReq({ kind: "remove", billId: target.entry.billId });
     });
   };
 
@@ -93,8 +119,10 @@ export function DocketPage({ loadEntries, lookupBill, addBill, removeBill, billH
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl font-semibold">Your docket</h1>
-          {ready && <p className="mt-1 text-sm text-[#475467]">{`${rows.length} bill${rows.length === 1 ? "" : "s"} saved.`}</p>}
+          <h1 id="docket-heading" tabIndex={-1} className="font-display text-3xl font-semibold outline-none">Your docket</h1>
+          <p className="mt-1 min-h-5 text-sm text-[#475467]" aria-hidden={!ready}>
+            {ready ? `${rows.length} bill${rows.length === 1 ? "" : "s"} saved.` : "\u00A0"}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" isDisabled={!ready || rows.length === 0} onPress={() => downloadText(csvName(now), docketCsv(rows), "text/csv;charset=utf-8")} className={SECONDARY}>
@@ -158,7 +186,7 @@ export function DocketPage({ loadEntries, lookupBill, addBill, removeBill, billH
 
       <AddBillDialog isOpen={adding} onOpenChange={setAdding} now={now} savedIds={savedIds} lookupBill={lookupBill} addBill={addBill} onSaved={onSaved} />
 
-      <AlertDialog.Backdrop isOpen={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
+      <AlertDialog.Backdrop isKeyboardDismissDisabled={false} isOpen={removing !== null} onOpenChange={(open) => !open && cancelRemove()}>
         <AlertDialog.Container>
           <AlertDialog.Dialog className="sm:max-w-[420px]">
             <AlertDialog.Header>

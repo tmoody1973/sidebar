@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BillAction, BillRecord } from "@sidebar/core";
-import { chamberLabel, changeLine, docketCsv, filterRows, groupRows, shortDate, stageAsOf, stageKey, type DocketRow } from "../src/docket/rows";
+import { chamberLabel, changeLine, docketCsv, filterRows, focusAfterRemove, groupRows, shortDate, stageAsOf, stageKey, type DocketRow } from "../src/docket/rows";
 
 const NOW = new Date(2026, 10, 30);
 const act = (date: string, text: string, classification: string[] = []): BillAction => ({ date, text, code: null, classification, chamber: null });
@@ -84,6 +84,31 @@ describe("filterRows", () => {
   });
 });
 
+describe("filterRows by number and title only", () => {
+  const all = { query: "", place: "all", stage: "any" } as const;
+  it("does not match the raw bill id", () => {
+    expect(filterRows(rows, { ...all, query: "us" })).toHaveLength(0);
+    expect(filterRows(rows, { ...all, query: "119" })).toHaveLength(0);
+    expect(filterRows(rows, { ...all, query: "2025" })).toHaveLength(0);
+  });
+});
+
+describe("focusAfterRemove", () => {
+  const groups = groupRows(rows); // Education [hr2210], Health [hr1234, s456], No official topic [ab50, sb212]
+  it("goes to the next row in the same table", () => {
+    expect(focusAfterRemove(groups, "us-119-hr-1234")).toEqual({ kind: "row", billId: "us-119-s-456" });
+  });
+  it("goes to the previous row when it was the last", () => {
+    expect(focusAfterRemove(groups, "us-119-s-456")).toEqual({ kind: "row", billId: "us-119-hr-1234" });
+  });
+  it("goes to the group heading when it was the only row", () => {
+    expect(focusAfterRemove(groups, "us-119-hr-2210")).toEqual({ kind: "topic", topic: "Education" });
+  });
+  it("goes to the page heading when the bill is not shown", () => {
+    expect(focusAfterRemove(groups, "us-119-hr-9")).toEqual({ kind: "page" });
+  });
+});
+
 describe("stageKey", () => {
   it("maps stage results to keys", () => {
     expect(stageKey({ reached: 0, outcome: null })).toBe("introduced");
@@ -112,6 +137,11 @@ describe("changeLine", () => {
   it("says what is new when the stage is the same", () => {
     const e = entry("wi-2025-ab-50", "2026-02-20", "Referred to committee on Housing and Real Estate");
     expect(changeLine(e, ab50, NOW)).toBe("New: Public hearing held, Nov 24");
+  });
+  it("uses the official action text, never the word Saved, when no last-seen date was stored", () => {
+    const line = changeLine(entry("us-119-hr-1234"), hr1234, NOW)!;
+    expect(line).toBe("New: Reported by the Committee on Energy and Commerce, Nov 19");
+    expect(line).not.toMatch(/Saved/);
   });
   it("is null when nothing changed", () => {
     expect(changeLine(entry("us-119-s-456", "2025-10-02", "Introduced in Senate"), s456, NOW)).toBeNull();

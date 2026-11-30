@@ -77,7 +77,8 @@ export function filterRows(rows: readonly DocketRow[], f: DocketFilter): DocketR
     if (q === "") return true;
     const number = rowNumber({ entry, record });
     const titles = record ? [record.shortTitle, record.title] : [];
-    return squash(number).includes(qSquashed) || squash(entry.billId).includes(qSquashed) || titles.some((t) => t?.toLowerCase().includes(q));
+    // Number forms and titles only: the raw bill ID ("us-119-...") would make "us" or "119" match every federal bill.
+    return squash(number).includes(qSquashed) || titles.some((t) => t?.toLowerCase().includes(q));
   });
 }
 
@@ -104,9 +105,11 @@ export function changeLine(entry: DocketEntry, r: BillRecord, now: Date): string
   if (!changedSince(entry, r).changed || !r.latestAction) return null;
   const when = shortDate(r.latestAction.date, now);
   const after = stageLabel(r, stageFromRecord(r));
-  // ponytail: a saved bill with no last-seen date has no "before"; it reads "Saved" rather than guessing a stage.
-  const before = entry.lastSeenActionDate ? stageLabel(r, stageAsOf(r, entry.lastSeenActionDate)) : "Saved";
-  if (!entry.lastSeenActionDate || before !== after) return `Moved: ${before} → ${after}, ${when}`;
+  // With no stored last-seen date there is no "before" stage, so say only what the official record says is new.
+  if (entry.lastSeenActionDate) {
+    const before = stageLabel(r, stageAsOf(r, entry.lastSeenActionDate));
+    if (before !== after) return `Moved: ${before} → ${after}, ${when}`;
+  }
   const text = r.latestAction.text;
   return `New: ${text.length > ACTION_TEXT_LIMIT ? `${text.slice(0, ACTION_TEXT_LIMIT)}…` : text}, ${when}`;
 }
@@ -128,4 +131,17 @@ export function docketCsv(rows: readonly DocketRow[]): string {
     ];
   });
   return toCsv([CSV_HEADER, ...lines]);
+}
+
+export type FocusTarget = { kind: "row"; billId: string } | { kind: "topic"; topic: string } | { kind: "page" };
+
+/** Where keyboard focus goes after a row is removed: the next row in its table, else the previous, else its group heading, else the page heading. */
+export function focusAfterRemove(groups: readonly { topic: string; rows: readonly DocketRow[] }[], billId: string): FocusTarget {
+  for (const g of groups) {
+    const i = g.rows.findIndex((r) => r.entry.billId === billId);
+    if (i < 0) continue;
+    const neighbour = g.rows[i + 1] ?? g.rows[i - 1];
+    return neighbour ? { kind: "row", billId: neighbour.entry.billId } : { kind: "topic", topic: g.topic };
+  }
+  return { kind: "page" };
 }

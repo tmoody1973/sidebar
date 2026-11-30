@@ -19,7 +19,9 @@ interface DocketTableProps {
 export function DocketTable({ topic, rows, now, billHref, onRemove }: DocketTableProps) {
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#475467]">{topic}</h2>
+      <h2 tabIndex={-1} data-topic-heading={topic} className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#475467] outline-none">
+        {topic}
+      </h2>
       <Table className="overflow-hidden rounded-xl border border-[#E4E7EC] !bg-white !p-0 shadow-none">
         <Table.ScrollContainer>
           <Table.Content aria-label={topic} className="block w-full min-w-[900px] bg-transparent">
@@ -39,7 +41,7 @@ export function DocketTable({ topic, rows, now, billHref, onRemove }: DocketTabl
                 return (
                   <Table.Row key={entry.billId} id={entry.billId} href={href} className={ROW}>
                     <Table.Cell className={CELL}>
-                      <Link href={href} className="font-display text-[15px] font-semibold text-[#101828] no-underline">
+                      <Link href={href} data-bill-link={entry.billId} className="font-display text-[15px] font-semibold text-[#101828] no-underline">
                         {number}
                       </Link>
                     </Table.Cell>
@@ -51,6 +53,7 @@ export function DocketTable({ topic, rows, now, billHref, onRemove }: DocketTabl
                       <Button
                         variant="tertiary"
                         aria-label={`Remove ${number} from your docket`}
+                        data-remove-for={entry.billId}
                         onPress={() => onRemove(row)}
                         className="-my-3.5 h-11 min-h-11 bg-transparent px-3 text-[13px] font-medium text-[#344054] hover:bg-[#F0F2F5]"
                       >

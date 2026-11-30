@@ -100,6 +100,39 @@ test("a remove that works takes the row away", async ({ page }) => {
   await expect(page.getByText("6 bills saved.")).toBeVisible();
 });
 
+test("after a confirmed remove, focus lands on the next row's number link", async ({ page }) => {
+  await waitForDocket(page);
+  await page.getByRole("button", { name: "Remove AB 50 from your docket" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("button", { name: "Remove AB 50 from your docket" })).toHaveCount(0);
+  await expect(page.getByRole("grid", { name: "No official topic" }).getByRole("link", { name: "AB 118", exact: true })).toBeFocused();
+});
+
+test("after a failed remove, focus returns to that row's Remove button", async ({ page }) => {
+  await waitForDocket(page);
+  await page.getByRole("button", { name: "Remove SB 212 from your docket" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("Could not remove SB 212. Try again.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove SB 212 from your docket" })).toBeFocused();
+});
+
+test("keyboard: Tab into a table, arrow to the Remove cell, Tab into it, Enter opens the dialog, Escape returns focus", async ({ page }) => {
+  await waitForDocket(page);
+  await page.getByRole("button", { name: /Stage: any/ }).focus();
+  await page.keyboard.press("Tab"); // the first row of the first table (Education: H.R. 2210)
+  const remove = page.getByRole("button", { name: "Remove H.R. 2210 from your docket" });
+  const cell = page.getByRole("gridcell", { name: "Remove" }).first();
+  for (let i = 0; i < 8 && !(await cell.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("ArrowRight");
+  await expect(cell).toBeFocused();
+  await page.keyboard.press("Tab"); // React Aria moves from a grid cell into its one control
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alertdialog", { name: "Remove H.R. 2210 from your docket?" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(remove).toBeFocused();
+});
+
 test("clicking a row opens the bill page", async ({ page }) => {
   await waitForDocket(page);
   await rowFor(page, "H.R. 1234").getByText("Insulin Price Cap Act").click();
