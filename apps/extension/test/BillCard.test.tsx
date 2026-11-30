@@ -224,3 +224,31 @@ describe("LookupErrorCard", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 });
+
+describe("BillCard summary and AI mode", () => {
+  const run = async (stored: Record<string, unknown>) => {
+    const ai = await import("@sidebar/ai");
+    vi.mocked(ai.getModelStatus).mockResolvedValue("available" as never);
+    vi.mocked(ai.cloudReason).mockReturnValue("too-long" as never);
+    vi.mocked(ai.summarizeOfficialHybrid).mockClear().mockResolvedValue({ text: "Cloud words.", where: "cloud" } as never);
+    const get = vi.fn(async () => stored);
+    (globalThis as Record<string, unknown>).chrome = { ...(globalThis as { chrome: object }).chrome, storage: { local: { get } } };
+    const settled = vi.fn();
+    render(<BillCard result={card({ ...hr1(), summaryText: "Official summary text." })} saved={false} onSave={async () => {}} onSummarySettled={settled} />);
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1)); // the summary decision has run
+    return { ai, get };
+  };
+
+  it("On-device only: no cloud summary, even with consent always", async () => {
+    const { ai, get } = await run({ aiMode: "device-only", cloudConsent: "always" });
+    expect(get).toHaveBeenCalledWith("aiMode");
+    expect(ai.summarizeOfficialHybrid).not.toHaveBeenCalled();
+    expect(screen.queryByText("Cloud")).toBeNull();
+    expect(screen.getByText("Lookup")).toBeTruthy();
+  });
+
+  it("On-device first with consent always does use the cloud summary", async () => {
+    const { ai } = await run({ aiMode: "device-first", cloudConsent: "always" });
+    expect(ai.summarizeOfficialHybrid).toHaveBeenCalledTimes(1);
+  });
+});

@@ -48,6 +48,7 @@ describe("SummaryBlock", () => {
       reason: vi.fn(async () => "too-long" as const),
       hybrid: vi.fn(async () => ({ text: "Cuts taxes and changes Medicaid.", where: "cloud" as const })),
       consent: memoryConsent("ask"),
+      aiMode: { get: vi.fn(async () => "device-first" as const), set: vi.fn() },
       ...over,
     });
 
@@ -108,6 +109,16 @@ describe("SummaryBlock", () => {
       render(<SummaryBlock text="x" officialUrl={URL} summarize={vi.fn()} label="AB 840" cloud={c} />);
       expect(await screen.findByText("Cuts taxes and changes Medicaid.")).toBeTruthy();
       expect(screen.queryByText("Summarize in the cloud?")).toBeNull();
+    });
+
+    it("On-device only: no consent card and no cloud call, even with consent always", async () => {
+      const c = cloud({ consent: memoryConsent("always"), aiMode: { get: vi.fn(async () => "device-only" as const), set: vi.fn() } });
+      render(<SummaryBlock text="x" officialUrl={URL} summarize={vi.fn()} label="H.R. 1" cloud={c} />);
+      // The settled device-only state first (the link renders even while loading), then the negatives.
+      expect(await screen.findByText("This bill's official summary is too long to summarize on your device.")).toBeTruthy();
+      expect(c.aiMode.get).toHaveBeenCalled();
+      expect(screen.queryByText("Summarize in the cloud?")).toBeNull();
+      expect(c.hybrid).not.toHaveBeenCalled();
     });
 
     it("uses the device path when it can, without asking", async () => {

@@ -92,3 +92,35 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 - **Now believe:** Every sentence on a screen is a claim to test, not decoration. For each one that describes behaviour or what was sent, perform it and compare. Where the words and the product disagree, change the product to match, or change the words to stay true.
 
 **In my words:**
+
+## 2026-11-29 — "Sign in with Google" was never signing anyone in
+
+- **Expected:** The Google button on the website signed a reader in to their account. It had worked when tested, so sign-in was treated as done.
+- **Happened:** It worked once and then failed for good. The button attached the Google account to the temporary account each browser session starts with, and a Google account can be attached only once. The first test passed because it was the first time. My first guess at the cause was wrong: I suspected a key restriction I had tested earlier that day, and the settings showed it had never been applied. The browser console showed security warnings that looked like the cause and were noise. What settled it was the list of accounts: one Google account attached the day before, and a brand-new temporary account created the minute the sign-in failed.
+- **Now believe:** "It worked when I tried it" proves the first time only. Anything about accounts gets tried a second time, from a clean browser, before it counts as working. And when something breaks, check the suspect against the facts before fixing it: the first two explanations here were both wrong, and both were cheap to rule out.
+
+**In my words:**
+
+## 2026-11-29 — The consent card asked about one article and could have sent another
+
+- **Expected:** A consent card that says exactly what will be sent, plus code that refuses to send without the reader's click, would make cloud reading safe.
+- **Happened:** Both parts worked, and the result was still wrong. The page was read when the reader pressed Send, not when the card appeared. The side panel stays open while you switch tabs, so a reader could open the card on a news story, switch to another tab, press Send, and have the other tab's text sent under a consent that said "this article". Neither the builder nor I saw it. An independent reviewer found it by asking one plain question: which page is read, and when?
+- **Now believe:** Consent has to be tied to the exact thing it describes at the moment it is shown. The card now reads the page when it opens, shows that page's headline, and can only ever send that page. Checked in a real browser by changing the tab between opening the card and pressing Send.
+
+**In my words:**
+
+## 2026-11-29 — Four rounds of fixes on one sentence
+
+- **Expected:** Keeping the "what was sent" line truthful was a matter of fixing each case a reviewer found.
+- **Happened:** Three rounds in a row, every fix closed its cases and the next review found another button or failure where a card or the footer could say less than had actually been sent. One fix even made a nearby case worse. The cause was the design, not the care taken: each path through the panel recorded what it sent by hand at the end, so every new path was a new chance to forget.
+- **Now believe:** When the same kind of bug comes back a third time, stop fixing instances and change the mechanism. The panel now has one doorway that every piece of work for an article must pass through, and it records what was sent on the way out, whether the work succeeded, failed or stopped halfway. Where it cannot be sure, the screen makes no claim. The fourth review, on the new mechanism, found no way through.
+
+**In my words:**
+
+## 2026-11-29 — The answer key had gaps
+
+- **Expected:** The cloud model would be safe to ship if, on 25 test stories, it showed no bill card that the on-device model did not show.
+- **Happened:** It showed three extra cards. By the rule as written, that was a failure. Checking each against the story's own sentence and the official record, all three were right: the story named the bill by number and the record matched its sponsor, title or date. The on-device model had been missing them. Two of the three were bills I had called correct that morning and then withdrawn, because I had no evidence at the time.
+- **Now believe:** A baseline is a record of what one system did, not of what is true. A test that compares against it measures sameness, which is only useful if you then look at every difference. Extra results get checked against the source, one by one, before being called wrong or right.
+
+**In my words:**

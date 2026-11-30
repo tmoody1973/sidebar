@@ -2,6 +2,7 @@
 
 import { initAi } from "@sidebar/ai";
 import { createLedger, localStorageStore, type BillRecord, displayNumber, lookupSent, ordinal, parseBillId } from "@sidebar/core";
+import { localStorageAiMode } from "@sidebar/ui";
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { getAuth, signInAnonymously, signInWithCustomToken } from "firebase/auth";
@@ -31,7 +32,8 @@ export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const ledger = createLedger(localStorageStore());
 const functions = getFunctions(app);
-initAi({ app, ledger });
+const aiMode = localStorageAiMode();
+initAi({ app, ledger, cloudAllowed: async () => (await aiMode.get()) === "device-first" });
 
 export async function ensureSignedIn(): Promise<string> {
   await auth.authStateReady();

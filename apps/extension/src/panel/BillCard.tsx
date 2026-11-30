@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Card } from "@heroui/react";
 import { cloudReason, getModelStatus, OnDeviceUnavailableError, summarizeOfficial, summarizeOfficialHybrid, TooLongError } from "@sidebar/ai";
 import { contextParagraph, longDate, officialSite, referralCommittee, stageBar, stageLabel, whereLabel, type SummaryLanguage } from "@sidebar/core";
-import { Badge, chromeStorageConsent, decideSummary, useOptimisticSave } from "@sidebar/ui";
+import { Badge, chromeStorageAiMode, chromeStorageConsent, decideSummary, useOptimisticSave } from "@sidebar/ui";
 import type { CardResult } from "./pipeline";
+import { LEDGER_SHOWS } from "./articleRows";
 import { StateCard } from "./StateCard";
 
 
@@ -20,7 +21,7 @@ function useCardSummary(text: string | null, label: string, language: SummaryLan
     void (async () => {
       try {
         const reason = cloudReason({ textLength: text.length, modelStatus: await getModelStatus() });
-        const decision = decideSummary({ reason, consent: await chromeStorageConsent().get() });
+        const decision = decideSummary({ reason, consent: await chromeStorageConsent().get(), mode: await chromeStorageAiMode().get() });
         if (!live) return; // the card is gone: send nothing (and StrictMode's first mount sends nothing)
         if (decision === "device") {
           const r = await summarizeOfficial({ text, length: "card", language });
@@ -133,12 +134,13 @@ export function BillCard({ result, saved, onSave, onSummarySettled }: {
   );
 }
 
-export function LookupErrorCard({ billId, label, onRetry }: { billId: string; label: string; onRetry: () => void }) {
+// articleSent: the article was read in the cloud with the reader's approval, so "not sent anywhere" would be false.
+export function LookupErrorCard({ billId, label, articleSent = false, onRetry }: { billId: string; label: string; articleSent?: boolean; onRetry: () => void }) {
   const site = officialSite(billId);
   return (
     <StateCard
       title="Could not reach the official record"
-      body={`Sidebar found ${label} in this story, but ${site?.source ?? "the official record"} did not respond. Your article was not sent anywhere.`}
+      body={`Sidebar found ${label} in this story, but ${site?.source ?? "the official record"} did not respond. ${articleSent ? LEDGER_SHOWS : "Your article was not sent anywhere."}`}
       primary={{ label: "Retry", onPress: onRetry }}
       secondary={site ? { label: `Open ${site.siteName}`, href: site.url } : undefined}
     />

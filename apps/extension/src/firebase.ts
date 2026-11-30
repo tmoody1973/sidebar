@@ -9,6 +9,7 @@ import { getAuth, signInAnonymously } from "firebase/auth/web-extension";
 import { getFirestore } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { fetchAndActivate, getRemoteConfig, getValue } from "firebase/remote-config";
+import { chromeStorageAiMode } from "@sidebar/ui";
 import { fetchAppCheckToken, refreshIdToken } from "./appCheckToken";
 
 const firebaseConfig = {
@@ -47,6 +48,7 @@ initializeAppCheck(app, {
 });
 export const auth = getAuth(app);
 export const ledger = createLedger(chromeStorageStore());
+const aiMode = chromeStorageAiMode();
 export const db = getFirestore(app);
 const functions = getFunctions(app);
 const remoteConfig = getRemoteConfig(app);
@@ -61,6 +63,7 @@ const RC_KEYS = {
   promptJudgeRelated: "prompt_judge_related",
   summaryCharCutoff: "summary_char_cutoff",
   cloudModelName: "cloud_model_name",
+  cloudReadModelName: "cloud_read_model_name",
 } as const satisfies Record<keyof AiConfig, string>;
 
 async function loadConfig(): Promise<AiConfig> {
@@ -85,6 +88,7 @@ async function loadConfig(): Promise<AiConfig> {
     promptJudgeRelated: s("promptJudgeRelated"),
     summaryCharCutoff: cutoff > 0 ? cutoff : DEFAULT_AI_CONFIG.summaryCharCutoff,
     cloudModelName: s("cloudModelName"),
+    cloudReadModelName: s("cloudReadModelName"),
   };
 }
 
@@ -101,7 +105,7 @@ export async function ensureSignedIn(): Promise<string> {
 let ready: Promise<void> | null = null;
 export function startFirebase(): Promise<void> {
   ready ??= (async () => {
-    initAi({ app, ledger, config: await loadConfig() });
+    initAi({ app, ledger, config: await loadConfig(), cloudAllowed: async () => (await aiMode.get()) === "device-first" });
   })().catch((error: unknown) => {
     ready = null;
     throw error;
@@ -135,10 +139,11 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
 }
 
 // Stories with no bill number: only search words chosen on the device and member IDs are sent (rule 5 row).
-export async function searchRelated(input: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }): Promise<RelatedCandidate[]> {
+// chosenBy: who picked the words, for the ledger row only; it is not sent to the server.
+export async function searchRelated({ chosenBy, ...input }: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[]; chosenBy?: "device" | "cloud" }): Promise<RelatedCandidate[]> {
   await ensureSignedIn();
   const sources = input.jurisdiction === "us" ? "Congress.gov and GovInfo" : "Open States";
-  await ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, sources) });
+  await ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, sources, chosenBy) });
   return (await timed(`server: search related (${input.jurisdiction})`, () => searchRelatedCallable(input))).data;
 }
 

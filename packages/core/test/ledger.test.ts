@@ -98,3 +98,19 @@ describe("fromInferenceSource", () => {
     expect(() => fromInferenceSource(value)).toThrow();
   });
 });
+
+describe("approval groups", () => {
+  it("counts one approval once, however many calls it made, plus each ungrouped private cloud row", async () => {
+    const ledger = createLedger(memoryStore());
+    for (let i = 0; i < 3; i++) await ledger.append(row({ where: "cloud", door: "private", group: "g1", sent: `call ${i}` }));
+    await ledger.append(row({ where: "cloud", door: "private", sent: "unexpected" }));
+    expect((await ledger.totals()).articleTextSent).toBe(2);
+  });
+  it("counts two groups as two and keeps the group on the stored row", async () => {
+    const ledger = createLedger(memoryStore());
+    await ledger.append(row({ where: "cloud", door: "private", group: "a" }));
+    await ledger.append(row({ where: "cloud", door: "private", group: "b" }));
+    expect((await ledger.totals()).articleTextSent).toBe(2);
+    expect((await ledger.list())[0]!.group).toBe("b");
+  });
+});

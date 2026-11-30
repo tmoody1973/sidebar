@@ -15,6 +15,7 @@ vi.mock("../src/firebase", () => ({
 }));
 
 const { Reading, Results, PanelFooter, resultsHavePrimary } = await import("../src/panel/App");
+const { articleTextSent } = await import("../src/panel/Results");
 
 const createTab = vi.fn();
 beforeEach(() => {
@@ -27,7 +28,7 @@ afterEach(cleanup);
 const none = (over: Partial<Extract<RelatedResult, { state: "none" }>> = {}): RelatedResult =>
   ({ state: "none", reason: "none-matched", judged: 3, keywords: ["landlord tax credits", "rent"], jurisdiction: "wi", ...over });
 const show = (props: Partial<Parameters<typeof Results>[0]>) =>
-  render(<Results result={{ state: "empty" }} related={null} saved={new Set()} onRetry={() => {}} onLookForRelated={() => {}} {...props} />);
+  render(<Results result={{ state: "empty" }} related={null} saved={new Set()} nothingSent onRetry={() => {}} onLookForRelated={() => {}} {...props} />);
 
 describe("loading", () => {
   it("shows the reading line and a skeleton card of seven bars", () => {
@@ -67,6 +68,12 @@ describe("no number found, or none matched", () => {
     expect(screen.getByText(/Nothing has left your device\./)).toBeTruthy();
   });
 
+  it("a story with no number, when something was sent for this article before: the prompt does not say nothing left the device", () => {
+    show({ result: { state: "empty" }, nothingSent: false });
+    expect(screen.getByText("Sidebar read this story on your device and found no bill cited by number. The privacy ledger shows what was sent.")).toBeTruthy();
+    expect(screen.queryByText(/Nothing has left your device/)).toBeNull();
+  });
+
   it("numbers looked up but none matched: the prompt does not say nothing left the device", () => {
     show({ result: { state: "results", cards: [], dropped: 0 } });
     expect(screen.getByText("Sidebar found possible bill numbers but could not match any to an official record, so none is shown.")).toBeTruthy();
@@ -100,6 +107,43 @@ describe("related search failed", () => {
     show({ related: { state: "error" }, onLookForRelated });
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onLookForRelated).toHaveBeenCalledOnce();
+  });
+});
+
+describe("articleTextSent: the ledger's own rule for private text that left the device", () => {
+  const r = (over: Record<string, unknown>) => ({ id: "x", at: 1, task: "t", sent: "s", ...over }) as never;
+  it.each([
+    ["no rows", [], false],
+    ["a lookup row", [r({ where: "lookup", door: "none" })], false],
+    ["a public summary in the cloud", [r({ where: "cloud", door: "public" })], false],
+    ["a private on-device call", [r({ where: "on-device", door: "private" })], false],
+    ["an approved (grouped) cloud call", [r({ where: "cloud", door: "private", group: "g" })], true],
+    ["an unexpected ungrouped cloud call (fail closed)", [r({ where: "cloud", door: "private" })], true],
+  ])("%s", (_n, rows, expected) => expect(articleTextSent(rows as never)).toBe(expected));
+  it("rows that could not be read (null) count as sent", () => expect(articleTextSent(null)).toBe(true));
+});
+
+describe("related bills: where they were checked", () => {
+  const related = (): RelatedResult => ({
+    state: "related", judged: 2, keywords: ["rent increase notice"], jurisdiction: "wi",
+    picks: [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", match: "same policy", reason: "Title and story both mention: rent.", votes: { agree: 2, asked: 2 } }],
+  });
+
+  it("a device search: 'on your device' and the On-device badge (unchanged)", () => {
+    show({ related: related() });
+    expect(screen.getByText(/This story does not cite a bill number\. Sidebar checked 2 official bills on your device\. Showing 1 that shares this story's subject\. Check the official text before relying on them\./)).toBeTruthy();
+    expect(screen.getByText("Checked on your device: 2 of 2 checks agreed (answer order rotated).")).toBeTruthy();
+    expect(screen.getByText("On-device")).toBeTruthy();
+    expect(screen.queryByText("Cloud")).toBeNull();
+  });
+
+  it("a cloud search: 'with the cloud model' (the rest exactly the same) and the Cloud badge only", () => {
+    show({ related: related(), searchVia: "cloud" });
+    expect(screen.getByText(/This story does not cite a bill number\. Sidebar checked 2 official bills with the cloud model\. Showing 1 that shares this story's subject\. Check the official text before relying on them\./)).toBeTruthy();
+    expect(screen.getByText("Checked with the cloud model: 2 of 2 checks agreed (answer order rotated).")).toBeTruthy();
+    expect(screen.queryByText(/on your device/)).toBeNull(); // neither the sentence nor the card's agreement line
+    expect(screen.getByText("Cloud")).toBeTruthy();
+    expect(screen.queryByText("On-device")).toBeNull();
   });
 });
 

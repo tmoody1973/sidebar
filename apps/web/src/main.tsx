@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, signInWithCredential, type User } from "firebase/auth";
 import { cloudReason, getModelStatus, summarizeOfficial, summarizeOfficialHybrid } from "@sidebar/ai";
 import type { BillRecord } from "@sidebar/core";
-import { BillPage, copyEntry, DocketPage, LedgerPage, listDocket, localStorageConsent, markSeen, type CloudOption } from "@sidebar/ui";
+import { BillPage, copyEntry, DocketPage, LedgerPage, listDocket, localStorageAiMode, localStorageConsent, markSeen, type CloudOption } from "@sidebar/ui";
 import { consumePass, hasGoogle, linkGoogleMessage, moveIntoGoogleAccount } from "./auth";
 import { auth, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
 
@@ -17,6 +17,7 @@ const cloud: CloudOption = {
   reason: async (textLength) => cloudReason({ textLength, modelStatus: await getModelStatus() }),
   hybrid: summarizeOfficialHybrid,
   consent: localStorageConsent(),
+  aiMode: localStorageAiMode(),
 };
 
 function Nav({ user, message, onGoogle }: { user: User | null; message: string | null; onGoogle: () => void }) {

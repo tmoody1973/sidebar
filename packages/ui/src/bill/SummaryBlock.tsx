@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { TooLongError } from "@sidebar/ai";
 import { Badge } from "../Badge";
+import type { AiModeStore } from "../aiMode";
 import { decideSummary, type CloudReason, type ConsentStore } from "../consent";
 import { CloudConsent } from "./CloudConsent";
 
@@ -9,6 +10,7 @@ export interface CloudOption {
   reason: (textLength: number) => Promise<CloudReason>;
   hybrid: (input: { text: string; length: "page"; label: string }) => Promise<{ text: string; where: "on-device" | "cloud" }>;
   consent: ConsentStore;
+  aiMode: AiModeStore;
 }
 type State =
   | { kind: "loading" }
@@ -55,7 +57,7 @@ export function SummaryBlock({ text, officialUrl, summarize, label = "this bill"
       void (async () => {
         try {
           const reason = await cloud.reason(text.length);
-          const decision = decideSummary({ reason, consent: await cloud.consent.get() });
+          const decision = decideSummary({ reason, consent: await cloud.consent.get(), mode: await cloud.aiMode.get() });
           if (!live) return;
           if (decision === "device") void device();
           else if (decision === "cloud") runCloud(text, isLive);

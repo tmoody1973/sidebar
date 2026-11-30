@@ -6,6 +6,8 @@ export interface AiState {
   ai: AI;
   ledger: Ledger;
   config: AiConfig;
+  /** Whether the reader's AI mode allows the cloud now. Absent means no (fail closed). */
+  cloudAllowed?: () => Promise<boolean>;
 }
 
 // ponytail: one module-level instance; the extension and web app each initialise once at startup.

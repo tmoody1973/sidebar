@@ -1,34 +1,39 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, ProgressBar, Skeleton } from "@heroui/react";
-import { checkCandidates, checkTitleFits, findIssues, getModelStatus, judgeRelatedMany, OnDeviceUnavailableError, prepareModel, warmUp, type ModelStatus } from "@sidebar/ai";
-import { MEMBERS_US, sentSummary, timed, type LedgerRow } from "@sidebar/core";
-import { listDocket, ModelStatusChip, saveBill } from "@sidebar/ui";
-import { db, ensureSignedIn, ledger, lookupBill, openOnTheWeb, searchRelated, startFirebase } from "../firebase";
-import { BillCard, LookupErrorCard } from "./BillCard";
+import { Button } from "@heroui/react";
+import { finishCloudStep, getModelStatus, OnDeviceUnavailableError, prepareModel, warmUp, type CloudApproval, type ModelStatus } from "@sidebar/ai";
+import { findBillCandidates, MEMBERS_US, sentSummary, timed, type LedgerRow } from "@sidebar/core";
+import { listDocket, ModelStatusChip } from "@sidebar/ui";
+import { db, ensureSignedIn, ledger, openOnTheWeb, startFirebase } from "../firebase";
+import { ArticleCloudConsent } from "./ArticleCloudConsent";
+import { FootLine, isNoModel, noModelScreen, type CloudOffer } from "./NoModelStates";
 import { SECONDARY_COLOURS, StateCard } from "./StateCard";
-import { runPipeline, type Page, type PipelineResult } from "./pipeline";
+import { MIN_TEXT, runPipeline, type Page, type PipelineResult } from "./pipeline";
 import { findRelated, type RelatedResult } from "./related";
-import { RelatedBills } from "./RelatedBills";
-import { NoNumberPrompt } from "./NoNumberPrompt";
-import { readActivePage } from "./readPage";
+import { articleTextSent, Reading, Results, resultsHavePrimary, type Via } from "./Results";
+import { activeTabUrl, readActivePage } from "./readPage";
+import { articleKey, LEDGER_SHOWS, NOTHING_SENT, sentNothing, type ArticleKey } from "./articleRows";
+import { useArticleWork } from "./articleWork";
 import { useOnReconnect } from "./useOnReconnect";
+import { SettingsCard, useCloudSettings } from "./Settings";
 
+export { Reading, Results, resultsHavePrimary } from "./Results";
+
+// article: the key of the article a view is about. What was sent for it lives in the panel's per-article rows
+// (articleRows.ts), never in the view, so every card and the footer read one source. A view that follows work for an
+// article is set only after runForArticle (articleWork.ts) has returned or thrown, which is after it recorded the rows.
 type View =
   | { kind: "idle" }
-  | { kind: "reading" }
-  // since: when the first read of this page started; rows: what this page has written to the ledger since then.
-  | { kind: "done"; page: Page; result: PipelineResult; related: RelatedResult | "searching" | null; since: number; rows: LedgerRow[]; saved: Set<string> }
-  | { kind: "failed"; message: string };
+  | { kind: "reading"; via: Via }
+  | { kind: "done"; page: Page; article: ArticleKey; result: PipelineResult; related: RelatedResult | "searching" | null; relatedVia: Via; saved: Set<string>; via: Via }
+  | { kind: "failed"; message: string; article?: ArticleKey }
+  // An approved cloud read that could not start (offline at Send) or did not finish.
+  | { kind: "cloud-failed"; offline: boolean; article: ArticleKey };
 
-// No bill card at all (no number, or none matched): look for related bills instead.
-const needsRelated = (r: PipelineResult) => r.state === "empty" || (r.state === "results" && r.cards.length === 0);
+// The consent card on screen. key: a new card per consent, so a latched card is never reused.
+// page: the article this consent is for, read when the card opened; Send reads this page, never the active tab again.
+type Consent = { step: CloudApproval["step"]; key: number; page: Page };
 
-// ponytail: an operation of this panel still running when the reader reads another article can land in the new article's rows; upgrade: tag each ledger row with the read that started it.
-// The rows already shown, then any ledger row written since `since` that is not among them (order kept, nothing dropped).
-const withNewRows = (rows: readonly LedgerRow[], all: readonly LedgerRow[], since: number): LedgerRow[] => {
-  const known = new Set(rows.map((r) => r.id));
-  return [...rows, ...all.filter((r) => r.at >= since && !known.has(r.id))];
-};
+const UNREADABLE = "Sidebar could not read this page. Select the text and try again.";
 
 function Message({ title, body, children }: { title: string; body: string; children?: React.ReactNode }) {
   return (
@@ -43,7 +48,21 @@ function Message({ title, body, children }: { title: string; body: string; child
 export function App() {
   const [status, setStatus] = useState<ModelStatus | "preparing" | "checking">("checking");
   const [progress, setProgress] = useState(0);
+  const [waiting, setWaiting] = useState(false);
+  // "Wait for download": the article (articleKey) that was in front when it was pressed; null if it could not be told.
+  const waitingFor = useRef<ArticleKey | null>(null);
   const [view, setView] = useState<View>({ kind: "idle" });
+  const [consent, setConsent] = useState<Consent | null>(null);
+  // What this panel has sent for each article since it opened, and the one way to do work for an article (articleWork.ts).
+  const { rowsOf, sentNothing: panelSentNothing, runForArticle, summarySettled } = useArticleWork();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { mode, modeNote, setMode, consent: storedConsent, consentNote, setConsent: setStoredConsent } = useCloudSettings();
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const consentKey = useRef(0);
+  // The control that opened the consent card, and whether "Stay on-device" should give focus back (I4).
+  const opener = useRef<HTMLElement | null>(null);
+  const restoreFocus = useRef(false);
+  const mainRef = useRef<HTMLElement>(null);
   // The page the panel currently shows. A related search for any other page is refused: a click that lands
   // just as a new Read starts must not send the previous story's search words.
   const currentPage = useRef<Page | null>(null);
@@ -87,83 +106,212 @@ export function App() {
   };
 
   // Reads the open tab; Retry passes the same page back so a different tab is never read by mistake.
-  // Reading the same page again (Retry, reconnect) keeps what the earlier read sent: the footer must never claim less.
-  const read = async (samePage?: Page) => {
-    const earlier = samePage && view.kind === "done" && view.page === samePage ? view : null;
+  // With an approval it reads in the cloud: that approval covers this one read and is finished in every path.
+  // Everything that can send runs inside runForArticle, which records what was sent before this function sees the result or the error.
+  const read = async (samePage?: Page, approval?: CloudApproval) => {
+    const via: Via = approval ? "cloud" : "device";
+    let article: ArticleKey | undefined;
     currentPage.current = null;
-    setView({ kind: "reading" });
-    const since = earlier?.since ?? Date.now();
+    setView({ kind: "reading", via });
     try {
-      await timed("start Firebase", startFirebase);
-      const page = samePage ?? (await timed("read page", readActivePage));
-      const result = await timed("pipeline", () => runPipeline(page, { checkCandidates, checkTitleFits, lookupBill, online: navigator.onLine, now: new Date() }));
-      // Stories with no bill number: the related search waits for the reader's click (NoNumberPrompt).
-      const related = null;
-      const rows = withNewRows(earlier?.rows ?? [], await ledger.mine(), since);
-      const hasCards = navigator.onLine && result.state === "results" && result.cards.some((c) => c.kind === "card");
-      let saved = new Set<string>();
-      if (hasCards) {
-        try {
-          saved = new Set((await listDocket(db, await ensureSignedIn(), ledger)).map((e) => e.billId));
-        } catch (error) {
-          console.error("Could not check saved bills", error); // the cards still show; Save may say "Could not save"
+      const page = samePage ?? (await timed("read page", readActivePage)); // inside the browser; nothing is sent
+      const key = (article = articleKey(page));
+      const { result, saved } = await runForArticle(key, approval, async (tools) => {
+        await timed("start Firebase", startFirebase);
+        const result = await timed("pipeline", () => runPipeline(page, { ...tools, online: navigator.onLine, now: new Date() }));
+        // The offline card promises lookups on reconnect, which would be a second cloud read without a click: report it as unfinished.
+        if (approval && result.state === "offline") throw new Error("The network went away during the cloud read");
+        const hasCards = navigator.onLine && result.state === "results" && result.cards.some((c) => c.kind === "card");
+        let saved = new Set<string>();
+        if (hasCards) {
+          try {
+            saved = new Set((await listDocket(db, await ensureSignedIn(), ledger)).map((e) => e.billId));
+          } catch (error) {
+            console.error("Could not check saved bills", error); // the cards still show; Save may say "Could not save"
+          }
         }
-      }
+        return { result, saved };
+      });
       currentPage.current = page;
-      setView({ kind: "done", page, result, related, since, rows, saved });
+      // Stories with no bill number: the related search waits for the reader's click (NoNumberPrompt).
+      setView({ kind: "done", page, article: key, result, related: null, relatedVia: "device", saved, via });
     } catch (error) {
-      if (error instanceof OnDeviceUnavailableError) {
+      // Either the tab could not be read (no article, nothing sent) or the work failed, and then its rows are already recorded.
+      if (approval && article !== undefined) {
+        console.error("The cloud read did not finish", error);
+        setView({ kind: "cloud-failed", offline: false, article });
+      } else if (error instanceof OnDeviceUnavailableError) {
         setStatus(error.status);
         setView({ kind: "idle" });
       } else {
         console.error("Reading the article failed", error);
-        setView({ kind: "failed", message: "Sidebar could not read this page. Select the text and try again." });
+        setView({ kind: "failed", message: UNREADABLE, ...(article !== undefined && { article }) });
       }
+    } finally {
+      if (approval) finishCloudStep(approval);
     }
   };
 
   // Runs only when the reader presses "Look for related bills": this is the first time anything about the story leaves the device.
-  const lookForRelated = async () => {
-    if (view.kind !== "done" || currentPage.current !== view.page) return;
-    const { page } = view;
-    const since = Date.now();
-    setView({ ...view, related: "searching" });
-    let related: RelatedResult;
+  // With an approval, the topic and the judging go to the cloud for this one search; the approval is finished in every path.
+  const lookForRelated = async (approval?: CloudApproval) => {
     try {
-      related = await findRelated(page, { members: MEMBERS_US, findIssues, searchRelated, judgeRelatedMany });
-    } catch (error) {
-      if (error instanceof OnDeviceUnavailableError) {
-        setStatus(error.status);
-        setView({ kind: "idle" });
+      if (view.kind !== "done" || currentPage.current !== view.page) return;
+      const { page, article } = view;
+      if (approval && !navigator.onLine) {
+        setView({ ...view, related: { state: "error" }, relatedVia: "device" }); // nothing was sent; Retry asks again
         return;
       }
-      console.error("Finding related bills failed", error);
-      related = { state: "error" };
+      setView({ ...view, related: "searching", relatedVia: approval ? "cloud" : "device" });
+      let related: RelatedResult;
+      try {
+        related = await runForArticle(article, approval, (tools) => findRelated(page, { members: MEMBERS_US, ...tools }));
+      } catch (error) {
+        // What the search sent before it failed is already recorded (runForArticle).
+        if (!approval && error instanceof OnDeviceUnavailableError) {
+          setStatus(error.status);
+          setView({ kind: "idle" });
+          return;
+        }
+        console.error("Finding related bills failed", error);
+        related = { state: "error" };
+      }
+      setView((v) => (v.kind === "done" && v.page === page ? { ...v, related } : v));
+    } finally {
+      if (approval) finishCloudStep(approval);
     }
-    // A failed read must not strand the view on "searching": keep the rows already shown (an empty addition claims no more than was sent).
-    const mine = await ledger.mine().catch((error: unknown) => {
-      console.error("Could not read the ledger rows", error);
-      return [];
-    });
-    setView((v) => (v.kind === "done" && v.page === page ? { ...v, related, rows: withNewRows(v.rows, mine, since) } : v));
-  };
-
-  // A card's summary finished: a cloud summary writes its ledger row after the read, so pick up new rows for this view.
-  // Only for the page whose card settled: a late summary must not change another page's footer.
-  const refreshRows = async (page: Page) => {
-    const mine = await ledger.mine();
-    setView((v) => (v.kind === "done" && v.page === page ? { ...v, rows: withNewRows(v.rows, mine, v.since) } : v));
   };
 
   // The offline card promises "Status lookups will run when you reconnect": read the same page again when the network returns.
   // A running read or a different page means the view is no longer the offline result for the current page, so the hook is inactive.
-  useOnReconnect(view.kind === "done" && view.result.state === "offline" && currentPage.current === view.page, () => {
+  // Device reads only: a cloud read is never repeated without a new click (a cloud read never ends "offline", see read()).
+  useOnReconnect(view.kind === "done" && view.via === "device" && view.result.state === "offline" && currentPage.current === view.page, () => {
     if (view.kind === "done") void read(view.page);
   });
 
   const modelReady = status === "available";
-  // Read is filled unless the results area shows its own filled button (each screen has one).
-  const readIsSecondary = view.kind === "done" && resultsHavePrimary(view.result, view.related, navigator.onLine);
+  const noModel = isNoModel(status);
+  // Decision 1: offered only with no model, AI mode On-device first and saved consent not "never", both read from the store
+  // (a setting not read yet, or unreadable, offers nothing). On-device only wins when both settings say no.
+  const cloudOffer: CloudOffer =
+    mode === "device-only" ? "device-only" : storedConsent === "never" ? "never" : mode === null || storedConsent === null ? "off" : "offered";
+  const cloudOffered = noModel && cloudOffer === "offered";
+  const openConsent = (step: Consent["step"], page: Consent["page"]) => {
+    if (!cloudOffered) return;
+    const active = document.activeElement;
+    opener.current = active instanceof HTMLElement && active.matches("button, a[href]") ? active : null;
+    setConsent({ step, key: ++consentKey.current, page });
+  };
+  // After "Stay on-device": back to the control that opened the card if it is still there, else the one with its name
+  // (the card replaced it, so it was drawn again), else the first control in main.
+  useEffect(() => {
+    if (consent || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    const was = opener.current;
+    const controls = [...(mainRef.current?.querySelectorAll<HTMLElement>("button, a[href]") ?? [])];
+    const target = (was?.isConnected ? was : undefined) ?? (was ? controls.find((c) => c.textContent === was.textContent) : undefined) ?? controls[0];
+    target?.focus();
+  }, [consent]);
+  // The read card names the article it is for, so the open tab is read now (inside the browser; nothing is sent).
+  // A tab that cannot be read gets no card: the unreadable-page state, exactly as on the device.
+  const openReadConsent = async (samePage?: Page) => {
+    if (!cloudOffered) return;
+    let page = samePage;
+    if (!page) {
+      try {
+        page = await timed("read page", readActivePage);
+      } catch (error) {
+        console.error("Could not read the page for the cloud consent", error);
+        currentPage.current = null;
+        setView({ kind: "failed", message: UNREADABLE });
+        return;
+      }
+      // A page the pipeline would call unreadable gets no card either: there is nothing to approve.
+      if (page.text.trim().length < MIN_TEXT) {
+        currentPage.current = null;
+        setView({ kind: "failed", message: UNREADABLE, article: articleKey(page) });
+        return;
+      }
+    }
+    // No bill number in the text: the pipeline stops before any model call, so there is nothing to approve. It runs as
+    // a read with no approval (no cloud reader) and shows the no-number result; the related step asks with its own card.
+    if (findBillCandidates(page.text).length === 0) return read(page);
+    openConsent("read", page);
+  };
+  // Decision 7: the model arrived, or the cloud was turned off, while a card was open: close it; nothing was minted.
+  // With no model either, an error view (a cloud read that did not finish, a page that could not be read) has no way
+  // forward: back to the no-model card.
+  useEffect(() => {
+    if (cloudOffered) return;
+    if (consent) setConsent(null);
+    if (noModel && (view.kind === "cloud-failed" || view.kind === "failed")) setView({ kind: "idle" });
+  }, [cloudOffered, consent, noModel, view.kind]);
+
+  // "Wait for download": the card promises to read this article when the download finishes, so do it then, on the device,
+  // and only if it is still the article in front (checked by URL first, then on the page read). Otherwise nothing is
+  // read: the idle state's "Read this article" is there for whatever tab is open now.
+  const wait = () => {
+    setWaiting(true);
+    waitingFor.current = null;
+    activeTabUrl()
+      .then((url) => (waitingFor.current = url ? articleKey({ title: "", url }) : null))
+      .catch((error: unknown) => console.error("Could not tell which tab is open", error));
+  };
+  const readIfStillInFront = async (key: ArticleKey | null) => {
+    try {
+      const url = await activeTabUrl();
+      if (key === null || !url || articleKey({ title: "", url }) !== key) return;
+      let page: Awaited<ReturnType<typeof readActivePage>>;
+      try {
+        page = await readActivePage(); // inside the browser; nothing is sent
+      } catch (error) {
+        // The card promised to read this article, and it is still in front: say that it could not be read.
+        console.error("Could not read the article the download was waited for", error);
+        setView({ kind: "failed", message: UNREADABLE });
+        return;
+      }
+      if (articleKey(page) === key) await read(page);
+    } catch (error) {
+      console.error("Could not tell which tab is open", error);
+    }
+  };
+  useEffect(() => {
+    if (!waiting) return;
+    if (status === "available") {
+      setWaiting(false);
+      if (view.kind === "idle") void readIfStillInFront(waitingFor.current);
+    } else if (status !== "downloading" && status !== "preparing") setWaiting(false);
+  }, [status, waiting]); // reacts to the status only; read and view are this render's
+
+  // Offline at the moment of Send: finish the approval at once and send nothing (decision 10).
+  const sendRead = (approval: CloudApproval, page: Page) => {
+    setConsent(null);
+    setWaiting(false);
+    if (!navigator.onLine) {
+      finishCloudStep(approval);
+      // Nothing is sent now; the card and the footer still say what this article sent before (its rows, read again).
+      const article = articleKey(page);
+      void runForArticle(article, undefined, async () => {}).then(() => setView({ kind: "cloud-failed", offline: true, article }));
+      return;
+    }
+    void read(page, approval);
+  };
+
+  const busy = view.kind === "reading" || (view.kind === "done" && view.related === "searching");
+  const card = cloudOffered ? consent : null;
+  // The top button is filled unless the results area shows its own filled button (each screen has one).
+  // Neither the on-device model nor the cloud: a related search cannot run, so it is not offered.
+  const canSearch = modelReady || cloudOffered;
+  const topIsSecondary = view.kind === "done" && resultsHavePrimary(view.result, view.related, navigator.onLine, canSearch);
+  const retryCloud = (label: string) => (cloudOffered ? { label, onPress: () => void openReadConsent() } : undefined);
+  // The article the screen is about: the open consent card's, else the view's. Its rows feed the cards and the footer.
+  const shownArticle = card ? articleKey(card.page) : view.kind === "done" || view.kind === "cloud-failed" || view.kind === "failed" ? view.article : undefined;
+  const shownRows = rowsOf(shownArticle);
+  // The no-model screen (no consent card, nothing else shown): its card goes at the top, its foot line above the footer.
+  const noModelShown =
+    !card && isNoModel(status) && view.kind === "idle"
+      ? noModelScreen({ status, progress, cloud: cloudOffer, waiting, nothingSent: panelSentNothing, onGetModel: () => void getModel(), onWait: wait, onUseCloud: () => void openReadConsent() })
+      : null;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-[#101828]">
@@ -172,66 +320,85 @@ export function App() {
         <ModelStatusChip status={status} />
       </header>
 
-      <main className="flex flex-1 flex-col gap-3.5 px-5 py-4">
-        {status === "no-interface" && (
-          <Message title="Sidebar needs Google Chrome" body="The on-device model is only available in Google Chrome on a desktop or laptop. Open this page in Google Chrome to use Sidebar. Nothing has been sent." />
-        )}
-        {status === "unavailable" && (
-          <Message title="This computer cannot run the on-device model" body="Sidebar reads articles only on your device, so it cannot read them on this computer. Nothing has been sent." />
-        )}
-        {status === "downloadable" && (
-          <Message title="Get the on-device model" body="Sidebar reads articles with a model that runs on this computer. It downloads once (about 4 GB) and takes a few minutes.">
-            <Button className="min-h-11" onPress={getModel}>Get the on-device model</Button>
-          </Message>
-        )}
-        {(status === "downloading" || status === "preparing") && (
-          <Message
-            title={status === "preparing" ? "Getting the model ready" : `The on-device model is downloading${progress > 0 ? ` (${Math.round(progress * 100)}%)` : ""}`}
-            body={status === "preparing" ? "This takes a minute or two after the download." : "This happens once. You can keep reading while it downloads."}
-          >
-            <ProgressBar aria-label="Model download" value={Math.round(progress * 100)}>
-              <ProgressBar.Track>
-                <ProgressBar.Fill />
-              </ProgressBar.Track>
-            </ProgressBar>
-          </Message>
+      <main ref={mainRef} className="flex flex-1 flex-col gap-3.5 px-5 py-4">
+        {card ? (
+          // One screen at a time: the consent card replaces the state card, the results or the error while it is open.
+          <ArticleCloudConsent
+            key={card.key} step={card.step} article={card.page}
+            onStay={() => {
+              restoreFocus.current = true;
+              setConsent(null);
+            }}
+            onSend={(approval) => {
+              if (card.step === "read") return sendRead(approval, card.page);
+              setConsent(null);
+              void lookForRelated(approval);
+            }}
+          />
+        ) : (
+          <>
+            {noModelShown && <StateCard {...noModelShown.card} />}
+
+            {modelReady && !busy && <TopButton label="Read this article" secondary={topIsSecondary} onPress={() => void read()} />}
+            {/* After a result (no model now, so a cloud read or one that needed no model), or a page the cloud consent could not
+                read: try the cloud on the tab open now. */}
+            {cloudOffered && !busy && (view.kind === "done" || view.kind === "failed") && (
+              <TopButton label="Use cloud for this article" secondary={topIsSecondary} onPress={() => void openReadConsent()} />
+            )}
+
+            {view.kind === "reading" && <Reading label={view.via === "cloud" ? "Reading this article with the cloud model…" : "Reading this article on your device…"} />}
+
+            {view.kind === "failed" && <Message title="Sidebar could not read this page" body={view.message} />}
+
+            {view.kind === "cloud-failed" &&
+              (view.offline ? (
+                <StateCard title="You are offline" body={`The cloud model needs a connection, and the on-device model is not ready on this computer. ${sentNothing(shownRows) ? NOTHING_SENT : "Nothing more has been sent."}`} primary={retryCloud("Retry")} />
+              ) : (
+                <StateCard title="The cloud read did not finish" body={`Sidebar could not finish reading this article with the cloud model. ${LEDGER_SHOWS}`} primary={retryCloud("Try again")} />
+              ))}
+
+            {view.kind === "done" && (
+              <Results
+                result={view.result} related={view.related} saved={view.saved} canSearch={canSearch}
+                articleSent={articleTextSent(shownRows)} nothingSent={sentNothing(shownRows)}
+                searchVia={view.related === null || view.related === "searching" ? (cloudOffered ? "cloud" : "device") : view.relatedVia}
+                // Decision 4b: re-reading a cloud read asks again; with the model or without the cloud, it is a device read.
+                onRetry={() => (view.via === "cloud" && cloudOffered ? void openReadConsent(view.page) : void read(view.page))}
+                onLookForRelated={() => (cloudOffered ? openConsent("related", view.page) : void lookForRelated())}
+                onSummarySettled={() => void summarySettled(view.article)}
+              />
+            )}
+          </>
         )}
 
-        {modelReady && view.kind !== "reading" && !(view.kind === "done" && view.related === "searching") && (
-          <Button variant={readIsSecondary ? "secondary" : "primary"} className={`min-h-11 rounded-lg text-sm font-semibold${readIsSecondary ? ` ${SECONDARY_COLOURS}` : ""}`} onPress={() => void read()}>Read this article</Button>
-        )}
-
-        {view.kind === "reading" && <Reading label="Reading this article on your device…" />}
-
-        {view.kind === "failed" && <Message title="Sidebar could not read this page" body={view.message} />}
-
-        {view.kind === "done" && (
-          <Results
-            result={view.result} related={view.related} saved={view.saved} onRetry={() => void read(view.page)} onLookForRelated={() => void lookForRelated()}
-            onSummarySettled={() => void refreshRows(view.page).catch((error: unknown) => console.error("Could not refresh the ledger rows", error))}
+        {settingsOpen && (
+          <SettingsCard
+            mode={mode} modeNote={modeNote} consent={storedConsent} consentNote={consentNote} onMode={setMode} onConsent={setStoredConsent}
+            onDone={() => {
+              setSettingsOpen(false);
+              settingsButton.current?.focus();
+            }}
           />
         )}
 
-        <PanelFooter rows={view.kind === "done" ? view.rows : null} searching={view.kind === "done" && view.related === "searching"} />
+        {/* The one element that takes the free space: the foot line (mockups/States.dc.html) sits directly on the footer. */}
+        <div className="mt-auto flex flex-col gap-3.5">
+          {noModelShown?.footLine && <FootLine text={noModelShown.footLine} />}
+          <PanelFooter
+            rows={shownRows} searching={view.kind === "done" && view.related === "searching"}
+            settingsOpen={settingsOpen} onSettings={() => setSettingsOpen((open) => !open)} settingsButton={settingsButton}
+          />
+        </div>
       </main>
     </div>
   );
 }
 
-// The skeleton card of States.dc.html: seven bars, hidden from assistive tech; the line above it is the announcement.
-const BARS = [
-  "h-5 w-2/5 rounded-md bg-[#E4E7EC]", "h-3.5 w-3/4 rounded-md bg-[#E4E7EC]", "h-1.5 w-full rounded-[3px] bg-[#E4E7EC]",
-  "h-3 w-full rounded-md bg-[#EEF0F3]", "h-3 w-[90%] rounded-md bg-[#EEF0F3]", "h-3 w-3/5 rounded-md bg-[#EEF0F3]", "h-11 w-full rounded-lg bg-[#E4E7EC]",
-];
-
-export function Reading({ label }: { label: string }) {
+function TopButton({ label, secondary, onPress }: { label: string; secondary: boolean; onPress: () => void }) {
   return (
-    <div className="flex flex-col gap-3" aria-busy="true">
-      <p role="status" className="text-[13px] text-[#344054]">{label}</p>
-      <div aria-hidden="true" className="flex flex-col gap-3 rounded-xl border border-[#E4E7EC] bg-white p-4">
-        {BARS.map((c) => <Skeleton key={c} data-skeleton-bar="" className={c} />)}
-      </div>
-    </div>
+    <Button variant={secondary ? "secondary" : "primary"} className={`min-h-11 rounded-lg text-sm font-semibold${secondary ? ` ${SECONDARY_COLOURS}` : ""}`} onPress={onPress}>
+      {label}
+    </Button>
   );
 }
 
@@ -239,7 +406,13 @@ const FOOTER_LINK = "inline-flex min-h-11 items-center text-xs text-[#1F4FD8] un
 
 // What left the device from this page (code builds the sentence from the ledger), then the ledger link.
 // While a related search runs its ledger row is still being written, so the sentence waits.
-export function PanelFooter({ rows = null, searching = false }: { rows?: readonly LedgerRow[] | null; searching?: boolean }) {
+export function PanelFooter({ rows = null, searching = false, settingsOpen = false, onSettings, settingsButton }: {
+  rows?: readonly LedgerRow[] | null;
+  searching?: boolean;
+  settingsOpen?: boolean;
+  onSettings?: () => void;
+  settingsButton?: React.Ref<HTMLButtonElement>;
+}) {
   // Inline in the sentence (plain link); a 44 px control on the links line.
   const ledger = (className: string) => (
     <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("ledger.html") })} className={className}>
@@ -247,7 +420,7 @@ export function PanelFooter({ rows = null, searching = false }: { rows?: readonl
     </button>
   );
   return (
-    <footer role="contentinfo" className="mt-auto flex flex-col border-t border-[#E4E7EC] pt-3 text-xs leading-normal text-[#475467]">
+    <footer role="contentinfo" className="flex flex-col border-t border-[#E4E7EC] pt-3 text-xs leading-normal text-[#475467]">
       {rows && (
         <p>
           {searching ? null : <>{sentSummary(rows)}{" "}</>}
@@ -261,76 +434,13 @@ export function PanelFooter({ rows = null, searching = false }: { rows?: readonl
         <button type="button" onClick={() => void openOnTheWeb().catch((error: unknown) => console.error("Open on the web failed", error))} className={FOOTER_LINK}>
           Open on the web
         </button>
+        {onSettings && (
+          <button type="button" ref={settingsButton} aria-expanded={settingsOpen} onClick={onSettings} className={FOOTER_LINK}>
+            Settings
+          </button>
+        )}
         {!rows && ledger(FOOTER_LINK)}
       </div>
     </footer>
-  );
-}
-
-function OfflineCard({ found }: { found: string[] }) {
-  const [shown, setShown] = useState(false);
-  const n = found.length;
-  return (
-    <>
-      <StateCard
-        title="You are offline"
-        body={`Sidebar can still read this article on your device. It found ${n} bill${n === 1 ? "" : "s"}. Status lookups will run when you reconnect.`}
-        primary={{ label: "Show what was found", onPress: () => setShown(true), expanded: shown }}
-      />
-      {shown && (n === 0 ? <p className="text-sm text-[#344054]">No bill numbers were found.</p> : <ul className="flex flex-col gap-1 text-sm font-medium">{found.map((f) => <li key={f}>{f}</li>)}</ul>)}
-    </>
-  );
-}
-
-// Whether Results renders a filled button for these inputs. Keep in step with the branches of Results below.
-export function resultsHavePrimary(result: PipelineResult, related: RelatedResult | "searching" | null, online: boolean): boolean {
-  if (related === null && needsRelated(result) && online) return true; // Look for related bills
-  if (related === "searching") return false; // only the loading line (Read is hidden too)
-  if (related) return related.state === "error"; // Retry; related bills and "none" show no filled button
-  if (result.state === "offline") return true; // Show what was found
-  if (result.state === "results") return result.cards.length > 0; // Save to docket / Retry
-  return false;
-}
-
-export function Results({ result, related, saved, onRetry, onLookForRelated, onSummarySettled }: {
-  result: PipelineResult;
-  related: RelatedResult | "searching" | null;
-  saved: Set<string>;
-  onRetry: () => void;
-  onLookForRelated: () => void;
-  onSummarySettled?: () => void;
-}) {
-  if (related === null && needsRelated(result) && navigator.onLine) return <NoNumberPrompt onSearch={onLookForRelated} lookedUp={result.state === "results"} />;
-  if (related === "searching") return <Reading label="Looking for related bills…" />;
-  if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} />;
-  if (related?.state === "none") {
-    const topic = related.keywords[0];
-    const body =
-      related.reason === "not-searched" || !topic || !related.jurisdiction
-        ? "Sidebar could not tell which legislature this story is about, so it searched nothing."
-        : `Sidebar found the topic "${topic}" but no bill in ${related.jurisdiction === "wi" ? "Wisconsin" : "Congress"} matches it yet.`;
-    return <StateCard title="No pending legislation found for this story" body={body} />;
-  }
-  if (related?.state === "error")
-    return (
-      <StateCard
-        title="Could not search the official records"
-        body="This story does not cite a bill number, and the search for related bills did not finish. Your article was not sent anywhere."
-        primary={{ label: "Retry", onPress: onLookForRelated }}
-      />
-    );
-  if (result.state === "unreadable") return <StateCard title="Sidebar could not read this page" body="Select the text and try again." />;
-  if (result.state === "empty") return <StateCard title="No bill number found in this story" body="Sidebar read this article on your device and did not find a bill cited by number." />;
-  if (result.state === "offline") return <OfflineCard found={result.found} />;
-  if (result.cards.length === 0) return <StateCard title="No bill number found in this story" body="Sidebar found possible bill numbers but could not match any to an official record, so none is shown." />;
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-[13px] font-semibold">{result.cards.length === 1 ? "1 bill found in this article" : `${result.cards.length} bills found in this article`}</p>
-      {result.cards.map((card) =>
-        card.kind === "card" ? (
-          <BillCard key={card.record.billId} result={card} saved={saved.has(card.record.billId)} onSave={async () => saveBill(db, await ensureSignedIn(), card.record, ledger)} onSummarySettled={onSummarySettled} />
-        ) : <LookupErrorCard key={card.billId} billId={card.billId} label={card.label} onRetry={onRetry} />,
-      )}
-    </div>
   );
 }

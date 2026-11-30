@@ -1,6 +1,6 @@
 import { Card } from "@heroui/react";
 import type { RelatedPick } from "./related";
-import { agreementLabel, displayNumber, ordinal, parseBillId } from "@sidebar/core";
+import { agreementLabel, displayNumber, ordinal, parseBillId, type Votes } from "@sidebar/core";
 import { Badge } from "@sidebar/ui";
 
 function where(billId: string): string {
@@ -9,14 +9,19 @@ function where(billId: string): string {
   return p.jurisdiction === "us" ? `U.S. Congress · ${ordinal(p.congressOrSession)} Congress` : `Wisconsin · ${p.congressOrSession}–${p.congressOrSession + 1} session`;
 }
 
+// The cloud judges with the same rotated votes (packages/ai reader.ts, voteMany); only the place differs from agreementLabel.
+const agreement = (votes: Votes, via: "device" | "cloud") =>
+  via === "cloud" ? `Checked with the cloud model: ${votes.agree} of ${votes.asked} checks agreed (answer order rotated).` : agreementLabel(votes);
+
 // "Related bills", never "the bill": the story cites no number, so these are matches by topic.
-export function RelatedBills({ picks, judged }: { picks: RelatedPick[]; judged: number }) {
+// via: where the bills were judged; a cloud search says so and carries the Cloud badge (one source badge per card).
+export function RelatedBills({ picks, judged, via = "device" }: { picks: RelatedPick[]; judged: number; via?: "device" | "cloud" }) {
   return (
     <section className="flex flex-col gap-3" aria-labelledby="related-heading">
       <div className="flex flex-col gap-1">
         <h2 id="related-heading" className="text-[15px] font-semibold">Related bills</h2>
         <p className="text-xs leading-relaxed text-[#475467]">
-          This story does not cite a bill number. Sidebar checked {judged} official {judged === 1 ? "bill" : "bills"} on your device. Showing {picks.length} that{" "}
+          This story does not cite a bill number. Sidebar checked {judged} official {judged === 1 ? "bill" : "bills"} {via === "cloud" ? "with the cloud model" : "on your device"}. Showing {picks.length} that{" "}
           {picks.length === 1 ? "shares" : "share"} this story's subject. Check the official text before relying on them.
         </p>
       </div>
@@ -38,8 +43,8 @@ export function RelatedBills({ picks, judged }: { picks: RelatedPick[]; judged: 
                   <span className="font-medium">Related because:</span> {pick.reason}
                 </p>
               )}
-              <p className="text-xs text-[#475467]">{agreementLabel(pick.votes)}</p>
-              <Badge kind="on-device" />
+              <p className="text-xs text-[#475467]">{agreement(pick.votes, via)}</p>
+              <Badge kind={via === "cloud" ? "cloud" : "on-device"} />
             </Card.Content>
             <Card.Footer>
               <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL(`bill.html?id=${encodeURIComponent(pick.billId)}`) })} className="min-h-11 text-sm font-medium text-[#1F4FD8] underline">

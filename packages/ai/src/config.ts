@@ -11,6 +11,8 @@ export interface AiConfig {
   promptJudgeRelated: string;
   summaryCharCutoff: number;
   cloudModelName: string;
+  /** Cloud model for reading an article after the reader approves (consented.ts). */
+  cloudReadModelName: string;
 }
 
 export const DEFAULT_AI_CONFIG: AiConfig = {
@@ -47,4 +49,5 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
     "'same broad area only' if it shares a general field (like finance) but is a different measure. 'different' otherwise.",
   summaryCharCutoff: 24000,
   cloudModelName: "gemini-3.5-flash-lite",
+  cloudReadModelName: "gemini-3.5-flash-lite",
 };

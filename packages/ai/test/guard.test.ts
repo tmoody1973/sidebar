@@ -8,7 +8,7 @@ const { assertOnDeviceReady, getModelStatus, initAi, prepareModel, OnDeviceUnava
 
 beforeEach(() => {
   vi.clearAllMocks();
-  initAi({ app: {} as never, ledger: createLedger(memoryStore()) });
+  initAi({ app: {} as never, ledger: createLedger(memoryStore()), cloudAllowed: async () => false });
 });
 
 describe("guard", () => {

@@ -72,6 +72,20 @@ describe("ledger text builders", () => {
     expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: searchSent(["rent"], ["F000454", "D000563"], "Congress.gov and GovInfo") }])).toBe(
       "Sent from this page: topic keywords (rent) and 2 lawmaker IDs. Article text sent: none.",
     ));
+  it("searchSent with chosenBy 'device' is exactly today's text; 'cloud' says the cloud model chose the words", () => {
+    expect(searchSent(["rent"], [], "Open States", "device")).toBe(searchSent(["rent"], [], "Open States"));
+    expect(searchSent(["rent", "tenant law"], ["F000454"], "Open States", "cloud")).toBe(
+      "Search words chosen by the cloud model: rent, tenant law. Member IDs: F000454. Sidebar's server then searched Open States.",
+    );
+  });
+  it("round trip: a cloud-chosen search row without member IDs", () =>
+    expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: searchSent(["rent", "tenant law"], [], "Open States", "cloud") }])).toBe(
+      "Sent from this page: topic keywords only (rent, tenant law). Article text sent: none.",
+    ));
+  it("round trip: a cloud-chosen search row with member IDs", () =>
+    expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: searchSent(["rent"], ["F000454", "D000563"], "Congress.gov and GovInfo", "cloud") }])).toBe(
+      "Sent from this page: topic keywords (rent) and 2 lawmaker IDs. Article text sent: none.",
+    ));
   it("round trip: a keyword with a full stop in it", () =>
     expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: searchSent(["U.S. tariffs"], [], "Congress.gov and GovInfo") }])).toBe(
       "Sent from this page: topic keywords only (U.S. tariffs). Article text sent: none.",
@@ -84,6 +98,8 @@ describe("fails closed", () => {
     expect(sentSummary([{ task: "Fetch official record", where: "lookup", sent: "Looked up a bill." }])).toBe(sees));
   it("a search row it cannot read", () =>
     expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: "Searched for things." }])).toBe(sees));
+  it("a search row with any other opening", () =>
+    expect(sentSummary([{ task: "Search for related bills", where: "lookup", sent: "Search words chosen by someone: rent. Sidebar's server then searched Open States." }])).toBe(sees));
   it("one unreadable row among readable ones", () =>
     expect(sentSummary([lookup("S. 1"), { task: "Search for related bills", where: "lookup", sent: "Searched." }])).toBe(sees));
   it("an unreadable account or on-device lookup row is still ignored", () =>
@@ -108,4 +124,34 @@ describe("cloud summaries", () => {
   });
   it("an on-device row is unaffected by its door", () =>
     expect(sentSummary([{ ...cloud, where: "on-device", door: "private" }])).toBe("Nothing has been sent."));
+});
+
+describe("approved cloud reads", () => {
+  const step = { task: "Read article", where: "cloud", door: "private", group: "g1", sent: "Article text" };
+  const A = "Article text sent: yes, to the cloud with your approval.";
+  it("nothing else", () =>
+    expect(sentSummary([step, step])).toBe("Sent from this page: article text, to the cloud with your approval."));
+  it("one bill", () => expect(sentSummary([lookup("H.R. 1"), step])).toBe(`Sent from this page: the bill number. ${A}`));
+  it("three bills", () =>
+    expect(sentSummary([lookup("H.R. 1"), lookup("H.R. 2"), lookup("S. 3"), step])).toBe(`Sent from this page: 3 bill numbers. ${A}`));
+  it("keywords", () => expect(sentSummary([search("a, b"), step])).toBe(`Sent from this page: topic keywords (a, b). ${A}`));
+  it("bill and keywords", () =>
+    expect(sentSummary([lookup("H.R. 1"), search("a, b"), step])).toBe(`Sent from this page: the bill number and topic keywords (a, b). ${A}`));
+  it("keywords and lawmaker IDs", () =>
+    expect(sentSummary([search("a, b", "X1, Y2"), step])).toBe(`Sent from this page: topic keywords (a, b) and 2 lawmaker IDs. ${A}`));
+  it("bill, keywords and lawmaker IDs", () =>
+    expect(sentSummary([lookup("H.R. 1"), search("a, b", "X1"), step])).toBe(
+      `Sent from this page: the bill number, topic keywords (a, b) and 1 lawmaker ID. ${A}`,
+    ));
+  it("the public summary sentence still follows", () =>
+    expect(sentSummary([step, cloud])).toBe("Sent from this page: article text, to the cloud with your approval. The public summary was sent to the cloud."));
+  it("an ungrouped private cloud row still fails closed, even beside an approved step", () => {
+    const { group: _g, ...ungrouped } = step;
+    expect(sentSummary([ungrouped])).toBe("Sent from this page: see the privacy ledger.");
+    expect(sentSummary([step, ungrouped])).toBe("Sent from this page: see the privacy ledger.");
+  });
+  it("a grouped cloud row with another door fails closed", () =>
+    expect(sentSummary([step, { ...step, door: "none" }])).toBe("Sent from this page: see the privacy ledger."));
+  it("an unreadable search row beats an approved step", () =>
+    expect(sentSummary([step, { task: "Search for related bills", where: "lookup", sent: "x" }])).toBe("Sent from this page: see the privacy ledger."));
 });

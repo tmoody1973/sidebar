@@ -64,8 +64,12 @@ export function cloudReason(input: { textLength: number; modelStatus: ModelStatu
 
 // Call only after consent. Under the cutoff: PREFER_ON_DEVICE (device when available, else cloud).
 // Over it: ONLY_IN_CLOUD, because @firebase/ai 3.1.0 does not retry in the cloud when a device call fails.
+// The AI mode is read first, at the moment of the call (the state the consented door reads): "On-device only" chosen
+// while a consent card was open, or with "always" saved, gets the on-device path or that path's own error
+// (TooLongError, OnDeviceUnavailableError), which callers show as "no AI text". No cloud model, no cloud row.
 export async function summarizeOfficialHybrid(input: { text: string; length: "card" | "page"; label: string }): Promise<{ text: string; where: "on-device" | "cloud" }> {
-  const { config } = getState();
+  const { config, cloudAllowed } = getState();
+  if (!cloudAllowed || !(await cloudAllowed())) return summarizeOfficial({ text: input.text, length: input.length });
   const tooLong = input.text.length > config.summaryCharCutoff;
   const text = input.text.slice(0, CLOUD_MAX_CHARS);
   const model = getGenerativeModel(aiRef!, {
