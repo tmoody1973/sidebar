@@ -18,3 +18,4 @@ export * from "./session";
 export * from "./stageBar";
 export * from "./sentSummary";
 export * from "./officialSite";
+export * from "./policyAreas";

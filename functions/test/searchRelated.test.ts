@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { wiSessionForDate } from "@sidebar/core";
 import { searchRelatedHandler, type RelatedDeps } from "../src/searchRelated";
+import type { IndexedBill } from "../src/index/types";
 
 const NOW = new Date("2026-11-28T12:00:00Z");
 const sponsored = { sponsoredLegislation: [
@@ -19,6 +21,7 @@ function deps(over: Partial<RelatedDeps> = {}): RelatedDeps {
     allowFetch: () => true,
     memberCache: { get: vi.fn(async () => null), set: vi.fn(async () => {}) },
     searchCache: { get: vi.fn(async () => null), set: vi.fn(async () => {}) },
+    indexStore: { read: vi.fn(async () => null) },
     fetchJson: vi.fn(async (url: string) => {
       if (url.includes("/sponsored-legislation")) return { status: 200, body: sponsored };
       if (url.includes("api.govinfo.gov/search")) return { status: 200, body: govinfo };
@@ -28,6 +31,7 @@ function deps(over: Partial<RelatedDeps> = {}): RelatedDeps {
     ...over,
   };
 }
+const LIVE = { subjects: [], line: null, source: "live" } as const;
 const call = (d: RelatedDeps, data: unknown) => searchRelatedHandler(data, "user-1", d);
 
 const HOUR = 3_600_000;
@@ -76,15 +80,15 @@ describe("searchRelatedHandler", () => {
     const d = deps();
     const r = await call(d, { jurisdiction: "us", keywords: ["artificial intelligence", "financial"], memberIds: ["F000454"] });
     expect(r).toEqual([
-      { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", sponsorId: "F000454", matched: ["artificial intelligence", "financial"] },
-      { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act; FAIRR Act", sponsorId: null, matched: ["artificial intelligence", "financial"] },
+      { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", sponsorId: "F000454", matched: ["artificial intelligence", "financial"], ...LIVE },
+      { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act; FAIRR Act", sponsorId: null, matched: ["artificial intelligence", "financial"], ...LIVE },
     ]);
   });
 
   it("searches Open States for Wisconsin and keeps only bills and joint resolutions", async () => {
     const d = deps();
     const r = await call(d, { jurisdiction: "wi", keywords: ["data centers"], memberIds: [] });
-    expect(r).toEqual([{ billId: "wi-2025-sb-969", title: "Relating to: nondisclosure agreements and data centers.", sponsorId: null, matched: ["data centers"] }]);
+    expect(r).toEqual([{ billId: "wi-2025-sb-969", title: "Relating to: nondisclosure agreements and data centers.", sponsorId: null, matched: ["data centers"], ...LIVE }]);
     expect(vi.mocked(d.fetchJson).mock.calls[0]![0]).toContain("session=2025");
   });
 
@@ -157,10 +161,10 @@ describe("searchRelatedHandler: one search per phrase", () => {
   it("a member's bills come first with no matched phrases", async () => {
     const d = deps();
     const r = await call(d, { jurisdiction: "us", keywords: ["financial"], memberIds: ["F000454"] });
-    expect(r[0]).toEqual({ billId: "us-119-hr-10230", title: CACHED[0]!.title, sponsorId: "F000454", matched: ["financial"] });
+    expect(r[0]).toEqual({ billId: "us-119-hr-10230", title: CACHED[0]!.title, sponsorId: "F000454", matched: ["financial"], ...LIVE });
     expect(r.filter((b) => b.billId === "us-119-hr-10230")).toHaveLength(1);
     const only = await call(deps({ fetchJson: vi.fn(async (u: string) => (u.includes("/sponsored-legislation") ? { status: 200, body: sponsored } : { status: 200, body: { results: [] } })) }), US);
-    expect(only).toEqual(CACHED);
+    expect(only).toEqual(CACHED.map((b) => ({ ...b, ...LIVE })));
   });
 
   it("one phrase failing makes the search not complete (the phrases that answered are kept for the retry); every search failing is unavailable", async () => {
@@ -280,7 +284,7 @@ describe("searchRelatedHandler: phrase cache", () => {
     const r = await call(d, WI1);
     expect(d.searchCache.get).toHaveBeenCalledWith("wi-2025-community solar");
     expect(d.fetchJson).not.toHaveBeenCalled();
-    expect(r).toEqual([{ ...entry.bills[0], matched: ["Community Solar"] }]);
+    expect(r).toEqual([{ ...entry.bills[0], matched: ["Community Solar"], ...LIVE }]);
   });
 
   it("stores a fresh result with the fetch time, and refetches an old one", async () => {
@@ -315,7 +319,7 @@ describe("searchRelatedHandler: lists stored by the previous function", () => {
   it("a stored member list without `matched` still searches; the member's bill keeps its sponsor", async () => {
     const d = deps({ memberCache: { get: vi.fn(async () => ({ bills: OLD_SHAPE, fetchedAt: NOW.getTime() - HOUR })), set: vi.fn(async () => {}) } });
     const r = await call(d, US);
-    expect(r.find((b) => b.billId === "us-119-hr-9902")).toEqual({ ...OLD_SHAPE[0], matched: [] });
+    expect(r.find((b) => b.billId === "us-119-hr-9902")).toEqual({ ...OLD_SHAPE[0], matched: [], ...LIVE });
     expect(r.find((b) => b.billId === "us-119-hr-10230")).toMatchObject({ sponsorId: "F000454", matched: ["financial"] });
   });
 
@@ -339,7 +343,7 @@ describe("searchRelatedHandler: lists stored by the previous function", () => {
   it("a stored phrase result without `matched` is stamped with today's phrase", async () => {
     const entry = { bills: [{ billId: "wi-2025-ab-1", title: "Cached", sponsorId: null }] as unknown as typeof CACHED, fetchedAt: NOW.getTime() - HOUR };
     const d = deps({ searchCache: { get: vi.fn(async () => entry), set: vi.fn(async () => {}) } });
-    expect(await call(d, { jurisdiction: "wi", keywords: ["Community Solar"], memberIds: [] })).toEqual([{ billId: "wi-2025-ab-1", title: "Cached", sponsorId: null, matched: ["Community Solar"] }]);
+    expect(await call(d, { jurisdiction: "wi", keywords: ["Community Solar"], memberIds: [] })).toEqual([{ billId: "wi-2025-ab-1", title: "Cached", sponsorId: null, matched: ["Community Solar"], ...LIVE }]);
   });
 });
 
@@ -404,7 +408,7 @@ describe("searchRelatedHandler: an incomplete search that found nothing is not a
 
   it("us: every phrase answers with no bills: a normal answer (the member's bills, or none)", async () => {
     const empty = (u: string) => (u.includes("/sponsored-legislation") ? { status: 200, body: sponsored } : { status: 200, body: { results: [] } });
-    expect(await call(deps({ fetchJson: vi.fn(async (u: string) => empty(u)) }), US)).toEqual(CACHED);
+    expect(await call(deps({ fetchJson: vi.fn(async (u: string) => empty(u)) }), US)).toEqual(CACHED.map((b) => ({ ...b, ...LIVE })));
     expect(await call(deps({ fetchJson: vi.fn(async (u: string) => empty(u)) }), { ...US, memberIds: [] })).toEqual([]);
   });
 });
@@ -425,3 +429,98 @@ describe("searchRelatedHandler: member lists and phrases share the twenty places
     for (const source of [...ids, "data centers", "tax breaks"]) expect(r.some((b) => b.title.startsWith(source))).toBe(true);
   });
 });
+
+// ---- the nightly index ----
+const ibill = (billId: string, title: string, o: Partial<IndexedBill> = {}): IndexedBill => ({ billId, title, lines: [], subjects: [], sponsorId: null, updated: "2026-09-01", ...o });
+const BILLS = [ibill("us-119-s-1", "Drone rules", { sponsorId: "F000454", subjects: ["Transportation and Public Works", "Drone rules"] }), ibill("us-119-s-2", "Fishing")];
+const WI_BILLS = [ibill("wi-2025-ab-7", "Drone rules")];
+const indexDeps = (over: Partial<RelatedDeps> = {}, builtAt = NOW.getTime() - HOUR) =>
+  deps({ allowFetch: vi.fn(() => false), indexStore: { read: vi.fn(async (id: string) => ({ builtAt, bills: id.startsWith("us") ? BILLS : WI_BILLS })) }, ...over });
+const DRONE = { jurisdiction: "us", keywords: ["drone"], memberIds: ["F000454"] };
+
+describe("searchRelatedHandler: the index", () => {
+  it("uses the index when it is under 72 hours old and makes no upstream request", async () => {
+    const d = indexDeps({}, NOW.getTime() - 71 * HOUR);
+    const r = await call(d, DRONE);
+    expect(r).toEqual([{ billId: "us-119-s-1", title: "Drone rules", sponsorId: "F000454", matched: ["drone"], subjects: ["Drone rules"], line: null, source: "index" }]);
+    expect(d.indexStore.read).toHaveBeenCalledWith("us-119");
+    expect(d.fetchJson).not.toHaveBeenCalled();
+    expect(d.searchCache.get).not.toHaveBeenCalled();
+    expect(d.searchCache.set).not.toHaveBeenCalled();
+    expect(d.memberCache.get).not.toHaveBeenCalled();
+    expect(d.allowFetch).not.toHaveBeenCalled(); // the fresh-lookup limit is not counted
+  });
+
+  it.each([
+    ["missing", async () => null],
+    ["older than 72 hours", async () => ({ builtAt: NOW.getTime() - 73 * HOUR, bills: BILLS })],
+    ["unreadable", async () => { throw new Error("firestore down"); }],
+  ])("falls back to the live search when the index is %s", async (_name, read) => {
+    const d = deps({ indexStore: { read: vi.fn(read) } });
+    const r = await call(d, US);
+    expect(r[0]).toMatchObject({ billId: CACHED[0]!.billId, sponsorId: "F000454", subjects: [], line: null, source: "live" });
+    expect(d.fetchJson).toHaveBeenCalled();
+  });
+
+  it("still applies the account limit on the live path", async () => {
+    await expect(call(deps({ allowFetch: () => false }), US)).rejects.toMatchObject({ code: "resource-exhausted" });
+  });
+
+  it("answers Wisconsin from wi-{session}; no sponsor bonus applies there", async () => {
+    const d = indexDeps();
+    const r = await call(d, { jurisdiction: "wi", keywords: ["drone"], memberIds: ["F000454"] });
+    expect(d.indexStore.read).toHaveBeenCalledWith(`wi-${wiSessionForDate(NOW)}`);
+    expect(r).toMatchObject([{ billId: "wi-2025-ab-7", sponsorId: null, source: "index" }]);
+  });
+
+  it("sets sponsorId only for the request's members", async () => {
+    const r = await call(indexDeps(), { jurisdiction: "us", keywords: ["drone"], memberIds: [] });
+    expect(r[0]!.sponsorId).toBeNull();
+  });
+
+  it("an old panel's request (no policyAreas) still works; requested areas are accepted for both places", async () => {
+    expect(await call(indexDeps(), DRONE)).toHaveLength(1);
+    expect(await call(indexDeps(), { ...DRONE, policyAreas: ["Energy", "Taxation"] })).toHaveLength(1);
+    expect(await call(indexDeps(), { jurisdiction: "wi", keywords: ["drone"], memberIds: [], policyAreas: ["Energy"] })).toHaveLength(1);
+  });
+
+  it.each([
+    ["an unknown area", ["Fishing"]],
+    ["Private Legislation", ["Private Legislation"]],
+    ["more than two", ["Energy", "Taxation", "Health"]],
+    ["not an array", "Energy"],
+    ["a non-string", [4]],
+  ])("refuses %s as a policy area", async (_n, policyAreas) => {
+    await expect(call(indexDeps(), { ...DRONE, policyAreas })).rejects.toMatchObject({ code: "invalid-argument" });
+  });
+
+  it("keeps one copy: no re-read within an hour, a re-read after it, and a newer builtAt replaces the copy", async () => {
+    let t = NOW.getTime();
+    let version = { builtAt: NOW.getTime() - HOUR, bills: BILLS };
+    const read = vi.fn(async () => version);
+    const d = deps({ now: () => new Date(t), indexStore: { read } });
+    await call(d, DRONE);
+    t += 59 * 60_000;
+    await call(d, DRONE);
+    expect(read).toHaveBeenCalledTimes(1);
+    version = { builtAt: t, bills: [ibill("us-119-s-9", "Drone swarms")] };
+    t += 2 * 60_000;
+    const r = await call(d, DRONE);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(ids(r)).toEqual(["us-119-s-9"]);
+  });
+
+  it("asks again for a missing index after 5 minutes, not on every request", async () => {
+    let t = NOW.getTime();
+    const read = vi.fn(async () => null);
+    const d = deps({ now: () => new Date(t), indexStore: { read } });
+    await call(d, US);
+    t += 4 * 60_000;
+    await call(d, US);
+    expect(read).toHaveBeenCalledTimes(1);
+    t += 2 * 60_000;
+    await call(d, US);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+const ids = (r: { billId: string }[]) => r.map((b) => b.billId);
