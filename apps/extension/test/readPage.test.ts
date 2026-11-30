@@ -1,0 +1,35 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { readActivePage } from "../src/panel/readPage";
+
+// The article's key is its URL (articleRows.ts), so readActivePage hands over a page only together with its URL.
+const PAGE = { title: "House passes budget bill", text: "The House passed H.R. 1 on Thursday." };
+const stubChrome = (tab: { id?: number; url?: string } | undefined, result: unknown = PAGE) => {
+  const executeScript = vi.fn(async () => [{ result }]);
+  (globalThis as Record<string, unknown>).chrome = { tabs: { query: vi.fn(async () => (tab ? [tab] : [])) }, scripting: { executeScript } };
+  return executeScript;
+};
+afterEach(() => {
+  delete (globalThis as Record<string, unknown>).chrome;
+});
+
+describe("readActivePage", () => {
+  it("returns the page's text together with the tab's URL", async () => {
+    stubChrome({ id: 7, url: "https://news.example.com/house-budget#top" });
+    await expect(readActivePage()).resolves.toEqual({ ...PAGE, url: "https://news.example.com/house-budget#top" });
+  });
+
+  it("does not read a tab that has no URL: the article could not be told apart from another", async () => {
+    for (const url of [undefined, ""]) {
+      const executeScript = stubChrome({ id: 7, url });
+      await expect(readActivePage()).rejects.toThrow("The active tab has no URL");
+      expect(executeScript).not.toHaveBeenCalled();
+    }
+  });
+
+  it("still refuses when there is no active tab or the page returns nothing", async () => {
+    stubChrome(undefined);
+    await expect(readActivePage()).rejects.toThrow("No active tab");
+    stubChrome({ id: 7, url: "https://news.example.com/a" }, null);
+    await expect(readActivePage()).rejects.toThrow("The page returned nothing to read");
+  });
+});

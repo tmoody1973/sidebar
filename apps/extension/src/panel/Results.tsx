@@ -69,19 +69,21 @@ export function resultsHavePrimary(result: PipelineResult, related: RelatedResul
 // (No readVia: a story with no bill number never reaches a model, so "read on your device" stays true after a cloud read.)
 // articleSent: articleTextSent(the article's rows); when true no card may say the article went nowhere. The related error card
 // also counts its own step: a cloud call whose ledger write failed leaves no row (searchVia "cloud").
+// nothingSent: sentNothing(the article's rows); only then may the no-number prompt say nothing has left the device.
 // canSearch: false when neither the on-device model nor the cloud can run a related search; no button is offered then.
-export function Results({ result, related, saved, searchVia = "device", articleSent = false, canSearch = true, onRetry, onLookForRelated, onSummarySettled }: {
+export function Results({ result, related, saved, searchVia = "device", articleSent = false, nothingSent, canSearch = true, onRetry, onLookForRelated, onSummarySettled }: {
   result: PipelineResult;
   related: RelatedResult | "searching" | null;
   saved: Set<string>;
   searchVia?: Via;
   articleSent?: boolean;
+  nothingSent: boolean;
   canSearch?: boolean;
   onRetry: () => void;
   onLookForRelated: () => void;
   onSummarySettled?: () => void;
 }) {
-  if (related === null && needsRelated(result) && navigator.onLine && canSearch) return <NoNumberPrompt onSearch={onLookForRelated} lookedUp={result.state === "results"} cloudSearch={searchVia === "cloud"} />;
+  if (related === null && needsRelated(result) && navigator.onLine && canSearch) return <NoNumberPrompt onSearch={onLookForRelated} lookedUp={result.state === "results"} nothingSent={nothingSent} cloudSearch={searchVia === "cloud"} />;
   if (related === "searching") return <Reading label="Looking for related bills…" />;
   if (related?.state === "related") return <RelatedBills picks={related.picks} judged={related.judged} via={searchVia} />;
   if (related?.state === "none") {

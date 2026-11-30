@@ -1,4 +1,5 @@
 import type { AiMode } from "@sidebar/ui";
+import { NOTHING_SENT } from "./articleRows";
 import { StateCard, type StateAction } from "./StateCard";
 
 // Chrome's page on the built-in AI (Prompt API / Gemini Nano) hardware requirements.
@@ -8,18 +9,20 @@ export type NoModelStatus = "downloadable" | "downloading" | "preparing" | "unav
 
 const CLOUD_FOOT = "Using the cloud would send this article's text. Nothing is sent unless you choose it.";
 const UNSUPPORTED_FOOT = "On-device needs Chrome 139 or later on a desktop or laptop.";
-const NOTHING_SENT = "Nothing has been sent.";
 const ON_DEVICE_ONLY = "Sidebar is set to On-device only, so it will not use the cloud.";
 
 // The no-model screens of mockups/States.dc.html: one card, then the foot line outside it.
 // `cloudReady` stays false until the cloud reading flow is wired; with it false (or On-device only, or "never" consent) no cloud button shows.
-export function NoModelStates({ status, progress, mode, consentNever, waiting, cloudReady = false, onGetModel, onWait, onUseCloud }: {
+// `nothingSent`: nothing has left the device from this panel since it opened. Only then may the foot line say so; this
+// screen is about no particular article, so anything sent for any article (or not knowing) leaves the line out.
+export function NoModelStates({ status, progress, mode, consentNever, waiting, cloudReady = false, nothingSent, onGetModel, onWait, onUseCloud }: {
   status: NoModelStatus;
   progress: number;
   mode: AiMode;
   consentNever: boolean;
   waiting: boolean;
   cloudReady?: boolean;
+  nothingSent: boolean;
   onGetModel: () => void;
   onWait: () => void;
   onUseCloud: () => void;
@@ -29,7 +32,8 @@ export function NoModelStates({ status, progress, mode, consentNever, waiting, c
   const learn: StateAction = { label: "Learn what is needed", href: REQUIREMENTS_URL };
   const lockedNote = mode === "device-only" ? ` ${ON_DEVICE_ONLY}` : "";
   const waitingNote = waiting ? " Sidebar will read this article when the download finishes." : "";
-  const foot = cloud ? CLOUD_FOOT : NOTHING_SENT;
+  const quiet = nothingSent ? NOTHING_SENT : null;
+  const foot = cloud ? CLOUD_FOOT : quiet;
   const percent = Number.isFinite(progress) ? Math.min(100, Math.max(0, Math.round(progress * 100))) : 0;
 
   let card: Parameters<typeof StateCard>[0];
@@ -60,7 +64,7 @@ export function NoModelStates({ status, progress, mode, consentNever, waiting, c
       const lead = noInterface
         ? "The on-device model is only available in Google Chrome on a desktop or laptop."
         : "Sidebar reads articles on your device, so it cannot read them on this computer.";
-      footLine = cloud ? UNSUPPORTED_FOOT : NOTHING_SENT;
+      footLine = cloud ? UNSUPPORTED_FOOT : quiet;
       card = {
         title: noInterface ? "Sidebar needs Google Chrome" : "This computer cannot run the on-device model",
         body: cloud
@@ -78,7 +82,7 @@ export function NoModelStates({ status, progress, mode, consentNever, waiting, c
   return (
     <>
       <StateCard {...card} />
-      <p className="mt-auto text-xs leading-normal text-[#475467]">{footLine}</p>
+      {footLine && <p className="mt-auto text-xs leading-normal text-[#475467]">{footLine}</p>}
     </>
   );
 }

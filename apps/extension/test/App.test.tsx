@@ -48,8 +48,8 @@ const NO_NUMBER_STORY = { title: "Renters face new notice rules", text: pad("Lan
 // A second article at another URL, for the "different page" cases.
 const OTHER_STORY = { title: "Senate takes up farm bill", text: pad("The Senate took up S. 5 on Friday after a short debate."), url: "https://news.example.com/senate-farm" };
 // Like the real readActivePage: a NEW object on every call (same content, same url), so code that tells articles apart by
-// object identity goes red here.
-const tabShows = (story: { title: string; text: string; url?: string }) => vi.mocked(readActivePage).mockImplementation(async () => ({ ...story }));
+// object identity goes red here. Always with a URL: the real one hands over no page without it (readPage.test.ts).
+const tabShows = (story: { title: string; text: string; url: string }) => vi.mocked(readActivePage).mockImplementation(async () => ({ ...story }));
 
 const BILL_ONLY = "Sent from this page: the bill number only. Article text sent: none.";
 const LOADING = "Reading this article on your device…";
@@ -250,6 +250,36 @@ describe("App footer", () => {
       expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
       await vi.waitFor(() => expect(footer().textContent).toContain(`${BILL_ONLY} ${CLOUD}`));
     });
+
+    it("5: the summary's row is written while another article is being read, and that read records first: the summary's own article still gains the sentence", async () => {
+      let writeRow: () => Promise<unknown> = async () => {};
+      let settle: () => void = () => {};
+      vi.mocked(ai.summarizeOfficialHybrid).mockImplementation((() =>
+        new Promise((resolve) => {
+          writeRow = () => hoisted.ledger.append({ task: "Summarize official text", where: "cloud", door: "public", sent: "Public bill summary text" });
+          settle = () => resolve({ text: "A short cloud summary.", where: "cloud" });
+        })) as never);
+      lookupWrites(async () => ({ ...hr1(), summaryText: "Official summary text." }));
+      await readArticle();
+      await vi.waitFor(() => expect(ai.summarizeOfficialHybrid).toHaveBeenCalled(), { timeout: 5000 });
+      // Article B is being read when A's summary row is written. B's read records its rows first; only then does A's summary settle.
+      tabShows(NO_NUMBER_STORY);
+      let release: () => void = () => {};
+      vi.mocked(fb.startFirebase).mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)));
+      fireEvent.click(await screen.findByRole("button", { name: "Read this article" }));
+      await screen.findByText(LOADING);
+      await act(async () => {
+        await writeRow();
+        release();
+      });
+      await screen.findByRole("button", { name: "Look for related bills" });
+      await act(async () => settle());
+      await new Promise((r) => setTimeout(r, 50));
+      tabShows(BILL_STORY);
+      fireEvent.click(screen.getByRole("button", { name: "Read this article" }));
+      expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+      await vi.waitFor(() => expect(footer().textContent).toContain(`${BILL_ONLY} ${CLOUD}`));
+    });
   });
 
   it("a different URL starts its own rows, and reading the first article again does not count the second one's lookup", async () => {
@@ -277,6 +307,151 @@ describe("App footer", () => {
     const main = container.querySelector("main")!;
     expect(main.className).toContain("px-5 py-4");
     expect(main.className).not.toMatch(/(^|\s)p-5(\s|$)/);
+  });
+});
+
+// ---- Fix 4: the invariant. For the article on screen, nothing shown may claim less than this panel sent for it. ----
+describe("Fix 4: every piece of work for an article records what it sent; when the panel cannot be sure it makes no claim", () => {
+  const claims = () => screen.getByRole("contentinfo").textContent!;
+  const KEYWORDS = "Sent from this page: topic keywords only (rent increase notice). Article text sent: none.";
+  // The on-device model went away in the middle of the work (packages/ai guard.ts). The mocked class carries no status of its own.
+  const modelGone = () => Object.assign(new ai.OnDeviceUnavailableError("downloading"), { status: "downloading" });
+  // The panel is back on the no-model card; the status poll (every 3 s while downloading) then finds the model again.
+  const modelReturns = async () => {
+    await screen.findByRole("heading", { name: /The on-device model is downloading/ });
+    await act(async () => {
+      vi.advanceTimersByTime(3100);
+    });
+    return screen.findByRole("button", { name: "Read this article" });
+  };
+  const searchSendsWords = () =>
+    vi.mocked(fb.searchRelated).mockImplementation(async (input) => {
+      await hoisted.ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, "Open States") });
+      return [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", sponsorId: null }];
+    });
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(ai.findIssues).mockResolvedValue({ topics: ["rent increase notice"], jurisdiction: "Wisconsin", lawmakers: [] } as never);
+  });
+
+  it("1: a device read that fails after the bill number was sent: the failed view's footer names the bill number", async () => {
+    lookupWrites(async () => hr1());
+    vi.mocked(ai.checkTitleFits).mockRejectedValue(new Error("the model stopped answering") as never);
+    await readArticle();
+    expect(await screen.findByRole("heading", { name: "Sidebar could not read this page" })).toBeTruthy();
+    expect(fb.lookupBill).toHaveBeenCalledTimes(1);
+    expect(claims()).toContain(BILL_ONLY);
+    expect(claims()).not.toContain("Nothing has been sent.");
+  });
+
+  it("an outcome is never drawn ahead of its rows, even when the ledger takes real time to read (as chrome.storage does)", async () => {
+    const store = hoisted.store;
+    hoisted.ledger = createLedger({ read: () => new Promise((resolve) => setTimeout(() => void store.read().then(resolve), 10)), write: store.write });
+    lookupWrites(async () => hr1());
+    const seen: string[] = [];
+    await readArticle();
+    // Every state of the footer from the moment the result is on screen.
+    const watch = new MutationObserver(() => {
+      if (screen.queryByRole("heading", { name: "H.R. 1" })) seen.push(claims());
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+    expect(claims()).toContain(BILL_ONLY);
+    await new Promise((r) => setTimeout(r, 50));
+    watch.disconnect();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.filter((text) => !text.includes(BILL_ONLY))).toEqual([]);
+  });
+
+  it("1: a device read whose ledger cannot be read after the bill number was sent: no claim", async () => {
+    lookupWrites(async () => hr1());
+    vi.spyOn(hoisted.ledger, "mine").mockRejectedValue(new Error("storage unavailable"));
+    await readArticle();
+    await vi.waitFor(() => expect(fb.lookupBill).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(screen.queryByText(LOADING)).toBeNull());
+    expect(claims()).not.toContain("Nothing has been sent.");
+    expect(claims()).not.toContain("Sent from this page");
+    // What the read found is still shown; only the claim is withheld. The card does not say the article went nowhere either.
+    expect(screen.getByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+    expect(within(screen.getByRole("contentinfo")).getByRole("button", { name: "View privacy ledger" })).toBeTruthy();
+  });
+
+  it("1: a device read that loses the model after the bill number was sent: a later read of the same page still names it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      lookupWrites(async () => hr1());
+      vi.mocked(ai.checkTitleFits).mockRejectedValueOnce(modelGone() as never);
+      await readArticle();
+      const read = await modelReturns();
+      expect(fb.lookupBill).toHaveBeenCalledTimes(1);
+      setOnLine(false); // this read sends nothing, so the footer can only repeat what the first one sent
+      fireEvent.click(read);
+      expect(await screen.findByRole("heading", { name: "You are offline" })).toBeTruthy();
+      expect(fb.lookupBill).toHaveBeenCalledTimes(1);
+      expect(claims()).toContain(BILL_ONLY);
+      expect(claims()).not.toContain("Nothing has been sent.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("2: a device related search that loses the model after the search words were sent: a later read of the same page still names them", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      tabShows(NO_NUMBER_STORY);
+      searchSendsWords();
+      vi.mocked(ai.judgeRelatedMany).mockRejectedValueOnce(modelGone() as never);
+      await readArticle();
+      fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+      fireEvent.click(await modelReturns());
+      expect(fb.searchRelated).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole("button", { name: "Look for related bills" })).toBeTruthy();
+      expect(claims()).toContain(KEYWORDS);
+      expect(claims()).not.toContain("Nothing has been sent.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("3: a device related search whose ledger cannot be read after the search words were sent: no claim, and the next readable ledger brings them back", async () => {
+    tabShows(NO_NUMBER_STORY);
+    searchSendsWords();
+    vi.mocked(ai.judgeRelatedMany).mockImplementation((async ({ titles }: { titles: string[] }) => titles.map(() => ({ judgment: "different", votes: { agree: 2, asked: 2 } }))) as never);
+    await readArticle();
+    const look = await screen.findByRole("button", { name: "Look for related bills" });
+    expect(claims()).toContain("Nothing has been sent."); // true so far
+    vi.spyOn(hoisted.ledger, "mine").mockRejectedValueOnce(new Error("storage unavailable"));
+    fireEvent.click(look);
+    expect(await screen.findByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
+    expect(fb.searchRelated).toHaveBeenCalledTimes(1);
+    expect(claims()).not.toContain("Nothing has been sent.");
+    expect(claims()).not.toContain("Sent from this page");
+    // The ledger can be read again: a read of the same page that sends nothing shows the search words the unread ledger held.
+    fireEvent.click(screen.getByRole("button", { name: "Read this article" }));
+    expect(await screen.findByRole("button", { name: "Look for related bills" })).toBeTruthy();
+    expect(claims()).toContain(KEYWORDS);
+  });
+
+  it("the no-number prompt says 'Nothing has left your device.' only while that is true of this article", async () => {
+    const NOTHING_LEFT = "Sidebar read this story on your device and found no bill cited by number. Nothing has left your device.";
+    tabShows(NO_NUMBER_STORY);
+    searchSendsWords();
+    vi.mocked(ai.judgeRelatedMany).mockImplementation((async ({ titles }: { titles: string[] }) => titles.map(() => ({ judgment: "different", votes: { agree: 2, asked: 2 } }))) as never);
+    await readArticle();
+    const look = await screen.findByRole("button", { name: "Look for related bills" });
+    expect(screen.getByText(NOTHING_LEFT)).toBeTruthy();
+    fireEvent.click(look);
+    expect(await screen.findByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
+    // The same page read again: the search words left the device a moment ago, and the footer says so.
+    fireEvent.click(screen.getByRole("button", { name: "Read this article" }));
+    expect(await screen.findByRole("button", { name: "Look for related bills" })).toBeTruthy();
+    expect(claims()).toContain(KEYWORDS);
+    expect(screen.queryByText(/Nothing has left your device/)).toBeNull();
+    expect(screen.getByText("Sidebar read this story on your device and found no bill cited by number. The privacy ledger shows what was sent.")).toBeTruthy();
+    // Another article has sent nothing: its prompt keeps the sentence.
+    tabShows({ ...NO_NUMBER_STORY, url: "https://news.example.com/another-renters-story" });
+    fireEvent.click(screen.getByRole("button", { name: "Read this article" }));
+    expect(await screen.findByText(NOTHING_LEFT)).toBeTruthy();
   });
 });
 
@@ -1022,7 +1197,7 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
   });
 
   it("4: a page too short for the pipeline opens no card and mints nothing", async () => {
-    tabShows({ title: "Short page", text: "Too short to read as an article." });
+    tabShows({ title: "Short page", text: "Too short to read as an article.", url: "https://news.example.com/short" });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Continue with cloud" }));
     expect(await screen.findByRole("heading", { name: "Sidebar could not read this page" })).toBeTruthy();
@@ -1135,6 +1310,136 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
       expect(footer().textContent).toContain("Nothing has been sent.");
       expect(footer().textContent).not.toContain(APPROVED);
     });
+  });
+
+  describe("Fix 4: a cloud call that left no ledger row", () => {
+    const MORE = "The cloud model needs a connection, and the on-device model is not ready on this computer. Nothing more has been sent.";
+    const claims = () => screen.getByRole("contentinfo").textContent!;
+    beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
+
+    it("4: the cloud reader was called but the ledger holds no row of that approval: no claim, then and after later reads; offline at Send says 'Nothing more has been sent.'", async () => {
+      silentFailOn = "checkCandidates";
+      await openCloud();
+      send();
+      expect(await screen.findByRole("heading", { name: "The cloud read did not finish" })).toBeTruthy();
+      expect(calls).toEqual([{ method: "checkCandidates", approval: "approval-1" }]);
+      await expect(hoisted.ledger.mine()).resolves.toEqual([]); // the call was made; its row was never written
+      expect(claims()).not.toContain("Nothing has been sent.");
+      expect(claims()).not.toContain("Sent from this page");
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await screen.findByRole("region", { name: READ_CONSENT });
+      expect(claims()).not.toContain("Nothing has been sent."); // the card's footer is this article's too
+      setOnLine(false);
+      send();
+      expect(await screen.findByRole("heading", { name: "You are offline" })).toBeTruthy();
+      expect(screen.getByText(MORE)).toBeTruthy();
+      expect(claims()).not.toContain("Nothing has been sent.");
+      // A later cloud read that writes all its rows cannot bring the claim back: the ledger still lacks the first approval's send.
+      silentFailOn = null;
+      setOnLine(true);
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await screen.findByRole("region", { name: READ_CONSENT });
+      send();
+      expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+      expect(claims()).not.toContain("Sent from this page");
+      expect(claims()).not.toContain("Nothing has been sent.");
+    });
+
+    it("a call the door refused sent nothing, so the article keeps its claim", async () => {
+      await openCloud();
+      const release = holdRead();
+      send();
+      await screen.findByText(CLOUD_LOADING);
+      await setStored({ aiMode: "device-only" });
+      await act(async () => release());
+      expect(await screen.findByRole("heading", { name: CANNOT_RUN })).toBeTruthy();
+      expect(calls).toEqual([{ method: "checkCandidates", approval: "approval-1" }]); // asked, and refused at the door
+      await setStored({ aiMode: "device-first" });
+      fireEvent.click(await screen.findByRole("button", { name: "Continue with cloud" }));
+      await screen.findByRole("region", { name: READ_CONSENT });
+      send();
+      expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+      expect(footer().textContent).toContain(CLOUD_FOOTER);
+    });
+  });
+
+  describe("Fix 4: every sentence that says nothing was sent reads the article's rows", () => {
+    const MORE = "The cloud model needs a connection, and the on-device model is not ready on this computer. Nothing more has been sent.";
+    beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
+
+    it("the no-number prompt after a cloud related search sent the article's text: no 'Nothing has left your device.'", async () => {
+      tabShows(NO_NUMBER_STORY);
+      searchWrites();
+      await openCloud();
+      send();
+      fireEvent.click(await screen.findByRole("button", { name: "Look for related bills" }));
+      expect(screen.queryByText(/Nothing has left your device/)).toBeNull(); // the consent card is on screen
+      await screen.findByRole("region", { name: RELATED_CONSENT });
+      send();
+      expect(await screen.findByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Use cloud for this article" }));
+      await screen.findByRole("region", { name: READ_CONSENT });
+      send();
+      expect(await screen.findByRole("button", { name: "Look for related bills" })).toBeTruthy();
+      expect(footer().textContent).toContain(APPROVED);
+      expect(screen.queryByText(/Nothing has left your device/)).toBeNull();
+      expect(screen.getByText("Sidebar read this story on your device and found no bill cited by number. The privacy ledger shows what was sent.")).toBeTruthy();
+    });
+
+    it("the no-model card after a cloud read sent text and the cloud was then switched off: no 'Nothing has been sent.'", async () => {
+      failOn = "checkTitleFits"; // the candidate call went out and wrote its row
+      await openCloud();
+      send();
+      expect(await screen.findByRole("heading", { name: "The cloud read did not finish" })).toBeTruthy();
+      fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
+      fireEvent.click(screen.getByRole("button", { name: "On-device only" }));
+      expect(await screen.findByRole("heading", { name: CANNOT_RUN })).toBeTruthy();
+      expect(screen.getByText(/Sidebar is set to On-device only, so it will not use the cloud\./)).toBeTruthy();
+      expect(screen.queryByText(/Nothing has been sent/)).toBeNull();
+    });
+
+    it("the no-model card of a panel that has sent nothing still says 'Nothing has been sent.'", async () => {
+      store = { aiMode: "device-only" };
+      render(<App />);
+      expect(await screen.findByText(/Sidebar is set to On-device only/)).toBeTruthy();
+      expect(screen.getByText("Nothing has been sent.")).toBeTruthy();
+    });
+
+    it("offline at Send for an article whose bill number was looked up on the device earlier: 'Nothing more has been sent.'", async () => {
+      vi.mocked(ai.getModelStatus).mockResolvedValue("available" as never);
+      // The model goes away for good in the middle of the first read, after the lookup.
+      vi.mocked(ai.checkTitleFits).mockRejectedValueOnce(Object.assign(new ai.OnDeviceUnavailableError("unavailable"), { status: "unavailable" }) as never);
+      await readArticle();
+      fireEvent.click(await screen.findByRole("button", { name: "Continue with cloud" }));
+      await screen.findByRole("region", { name: READ_CONSENT });
+      expect(fb.lookupBill).toHaveBeenCalledTimes(1);
+      setOnLine(false);
+      send();
+      expect(await screen.findByRole("heading", { name: "You are offline" })).toBeTruthy();
+      expect(footer().textContent).toContain(BILL_ONLY);
+      expect(screen.getByText(MORE)).toBeTruthy();
+    });
+  });
+
+  // Structure: work for an article can send only with the tools the helper hands it, and only the helper writes the rows.
+  it("only the article-work helper holds what can send for an article, reads the panel's ledger rows, and writes an article's rows", () => {
+    const HELPER = "panel/articleWork.ts";
+    const src = join(__dirname, "..", "src");
+    const panel = (readdirSync(join(src, "panel")) as string[]).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => `panel/${f}`);
+    const matching = (pattern: RegExp) => panel.filter((f) => pattern.test(readFileSync(join(src, f), "utf8"))).sort();
+    expect(panel.length).toBeGreaterThan(10);
+    // The store's writers are called in one file (articleRows.ts is where they are defined).
+    expect(matching(/\b(?:startArticle|mergeArticle|refreshArticle)\(/)).toEqual(["panel/articleRows.ts", HELPER]);
+    // The model calls and the two requests that carry a bill number or search words are imported by the helper alone,
+    // so App.tsx can only reach them inside runForArticle.
+    expect(matching(/import\s*\{[^}]*\b(?:cloudReader|checkCandidates|checkTitleFits|findIssues|judgeRelatedMany|lookupBill|searchRelated)\b[^}]*\}\s*from/)).toEqual([HELPER]);
+    expect(matching(/ledger\s*\.\s*mine\(/)).toEqual([HELPER]);
+    // And App.tsx runs the two pipelines nowhere else: each call sits in a runForArticle callback and takes its tools.
+    const app = readFileSync(join(src, "panel/App.tsx"), "utf8");
+    expect(app.match(/runForArticle\(/g)).toHaveLength(3); // the read, the related search, offline at Send
+    expect(app.match(/\b(?:runPipeline|findRelated)\([^)]*\.\.\.tools\b/g)).toHaveLength(2);
+    expect(app.match(/\b(?:runPipeline|findRelated)\(/g)).toHaveLength(2);
+    expect(app).not.toMatch(/setArticles|useState<ArticleRows>/);
   });
 
   it("only the consent card mints approvals: approveCloudStep appears in no other file under apps/extension/src", () => {

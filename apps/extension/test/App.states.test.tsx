@@ -28,7 +28,7 @@ afterEach(cleanup);
 const none = (over: Partial<Extract<RelatedResult, { state: "none" }>> = {}): RelatedResult =>
   ({ state: "none", reason: "none-matched", judged: 3, keywords: ["landlord tax credits", "rent"], jurisdiction: "wi", ...over });
 const show = (props: Partial<Parameters<typeof Results>[0]>) =>
-  render(<Results result={{ state: "empty" }} related={null} saved={new Set()} onRetry={() => {}} onLookForRelated={() => {}} {...props} />);
+  render(<Results result={{ state: "empty" }} related={null} saved={new Set()} nothingSent onRetry={() => {}} onLookForRelated={() => {}} {...props} />);
 
 describe("loading", () => {
   it("shows the reading line and a skeleton card of seven bars", () => {
@@ -66,6 +66,12 @@ describe("no number found, or none matched", () => {
   it("a story with no number keeps today's copy", () => {
     show({ result: { state: "empty" } });
     expect(screen.getByText(/Nothing has left your device\./)).toBeTruthy();
+  });
+
+  it("a story with no number, when something was sent for this article before: the prompt does not say nothing left the device", () => {
+    show({ result: { state: "empty" }, nothingSent: false });
+    expect(screen.getByText("Sidebar read this story on your device and found no bill cited by number. The privacy ledger shows what was sent.")).toBeTruthy();
+    expect(screen.queryByText(/Nothing has left your device/)).toBeNull();
   });
 
   it("numbers looked up but none matched: the prompt does not say nothing left the device", () => {

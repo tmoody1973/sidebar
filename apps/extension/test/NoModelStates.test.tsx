@@ -7,7 +7,7 @@ afterEach(cleanup);
 
 const FOOT_CLOUD = "Using the cloud would send this article's text. Nothing is sent unless you choose it.";
 const FOOT_UNSUPPORTED = "On-device needs Chrome 139 or later on a desktop or laptop.";
-const props = { progress: 0, mode: "device-first" as const, consentNever: false, waiting: false, cloudReady: true, onGetModel: vi.fn(), onWait: vi.fn(), onUseCloud: vi.fn() };
+const props = { progress: 0, mode: "device-first" as const, consentNever: false, waiting: false, cloudReady: true, nothingSent: true, onGetModel: vi.fn(), onWait: vi.fn(), onUseCloud: vi.fn() };
 const buttons = () => screen.queryAllByRole("button").map((b) => b.textContent);
 
 describe("NoModelStates: one row per state", () => {
@@ -87,6 +87,25 @@ describe("NoModelStates: no cloud button", () => {
       expect(screen.getByText("Nothing has been sent.")).toBeTruthy();
       cleanup();
     }
+  });
+
+  // This panel sent something earlier (a bill number, search words, article text with an approval), or cannot tell.
+  it.each([
+    ["device-only mode", { mode: "device-only" as const }],
+    ["consentNever", { consentNever: true }],
+    ["cloudReady false", { cloudReady: false }],
+  ])("%s, after the panel sent something: the card makes no claim", (_n, over) => {
+    for (const status of ["downloading", "preparing", "downloadable", "unavailable", "no-interface"] as const) {
+      render(<NoModelStates {...props} {...over} nothingSent={false} status={status} />);
+      expect(screen.queryByText(/Nothing has been sent/)).toBeNull();
+      expect(screen.getByRole("heading")).toBeTruthy(); // the card itself is unchanged
+      cleanup();
+    }
+  });
+
+  it("with the cloud offered the foot line is about the cloud either way", () => {
+    render(<NoModelStates {...props} nothingSent={false} status="downloadable" />);
+    expect(screen.getByText(FOOT_CLOUD)).toBeTruthy();
   });
 
   it("unavailable keeps Learn what is needed as the only action, in the primary position", () => {
