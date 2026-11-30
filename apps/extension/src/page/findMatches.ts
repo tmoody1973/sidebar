@@ -13,8 +13,8 @@ const MIN_ROOT = 500;
 // import this file. The invariant test in findMatches.test.ts pins the two together.
 const EXCLUDED = new Set(["SCRIPT", "STYLE", "NAV", "HEADER", "FOOTER", "ASIDE", "FORM", "IFRAME", "NOSCRIPT"]);
 const BLOCKS = new Set(["P", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "DIV", "BR", "TD", "TR", "SECTION", "FIGCAPTION"]);
-// A private-use character that no phrase contains: no match can span two blocks.
 const WORDLIKE = /[\p{L}\p{N}]/u;
+// A private-use character that no phrase contains: no match can span two blocks.
 const SEPARATOR = "";
 
 export interface Match {

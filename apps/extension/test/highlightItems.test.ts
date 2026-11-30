@@ -37,6 +37,10 @@ describe("sponsorMentions: a lawmaker only as the story writes them, with a titl
     expect(sponsorMentions("Rep. Bobby Scott, Rep. Scott", "Rep. David Scott")).toEqual([]);
     expect(sponsorMentions("Rep. David Scott said. Rep. Scott agreed.", "Rep. David Scott")).toEqual(["Rep. David Scott", "Rep. Scott"]);
   });
+  it("an accented first name or an initial also marks 'Rep. Scott' as ambiguous", () => {
+    expect(sponsorMentions("Rep. Ángel Scott said. Rep. Scott agreed.", "Rep. David Scott")).toEqual([]);
+    expect(sponsorMentions("Rep. B. Scott said. Rep. Scott agreed.", "Rep. David Scott")).toEqual([]);
+  });
   it("lists each distinct form once, in text order", () => {
     expect(sponsorMentions("Rep. Dana Whitfield said. Later Dana Whitfield and Rep. Dana Whitfield again.", "Rep. Dana Whitfield")).toEqual(["Rep. Dana Whitfield", "Dana Whitfield"]);
   });

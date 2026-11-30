@@ -28,7 +28,7 @@ export function sponsorMentions(text: string, sponsorName: string): string[] {
   const pattern = new RegExp(`(?:(${TITLE})\\s+)?(?:(${escape(first)})\\s+(?:[A-Z]\\.?\\s+)?)?(?<![\\p{L}\\p{N}-])${surname}(?![\\p{L}\\p{N}-])`, "gu");
   const sponsorChamber = chamberOf(sponsorName);
   // Another person with the same surname ("Rep. Bobby Scott" for sponsor David Scott): then a title and surname alone is ambiguous.
-  const others = new RegExp(`(?<![\\p{L}])([A-Z][\\p{L}'’-]+)\\s+(?:[A-Z]\\.?\\s+)?${surname}(?![\\p{L}\\p{N}-])`, "gu");
+  const others = new RegExp(`(?<![\\p{L}])(\\p{Lu}(?:[\\p{L}'’-]+|\\.))\\s+(?:\\p{Lu}\\.?\\s+)?${surname}(?![\\p{L}\\p{N}-])`, "gu");
   const otherFirst = [...text.matchAll(others)].some((m) => m[1] !== first && !new RegExp(`^${TITLE}$`).test(m[1]!));
   const hits = [...text.matchAll(pattern)]
     .filter((m) => m[1] || m[2])
