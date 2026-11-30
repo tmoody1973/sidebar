@@ -11,7 +11,7 @@ vi.mock("@sidebar/ai", () => ({
 }));
 vi.mock("../src/firebase", () => ({
   db: {}, ensureSignedIn: vi.fn(), ledger: { list: vi.fn(), append: vi.fn() }, lookupBill: vi.fn(),
-  openOnTheWeb: vi.fn(), searchRelated: vi.fn(), startFirebase: vi.fn(),
+  openOnTheWeb: vi.fn(), searchRelated: vi.fn(), startFirebase: vi.fn(), createWatch: vi.fn(),
 }));
 
 const { Reading, Results, PanelFooter, resultsHavePrimary } = await import("../src/panel/App");
@@ -102,7 +102,8 @@ describe("no bills found", () => {
     show({ related: none() });
     expect(screen.getByRole("heading", { name: "No pending legislation found for this story" })).toBeTruthy();
     expect(screen.getByText('Sidebar found the topic "landlord tax credits" but no bill in Wisconsin or Congress matches it yet.')).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+    // The only control is the outlined "Watch this topic"; there is still no filled (primary) action here.
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Watch this topic"]);
   });
 
   it("names Wisconsin when only Wisconsin was searched", () => {
@@ -290,5 +291,30 @@ describe("resultsHavePrimary mirrors which Results branches render a filled butt
   ];
   it.each(table)("%s", (_n, result, related, online, expected) => {
     expect(resultsHavePrimary(result as never, related as never, online)).toBe(expected);
+  });
+});
+
+describe("Watch this topic in the results", () => {
+  const WATCH = "Watch this topic";
+  const related = (over: Partial<Extract<RelatedResult, { state: "related" }>> = {}): RelatedResult =>
+    ({ state: "related", picks: [], judged: 3, keywords: ["rent"], searched: ["wi", "us"], failed: [], ...over });
+
+  it("is offered with the related bills and with the none-found card", () => {
+    show({ related: related() });
+    expect(screen.getByRole("button", { name: WATCH })).toBeTruthy();
+    cleanup();
+    show({ related: none() });
+    expect(screen.getByRole("button", { name: WATCH })).toBeTruthy();
+  });
+
+  it("is not offered when nothing was searched, when the search failed, or when the cloud chose the words", () => {
+    show({ related: none({ reason: "not-searched", judged: 0, searched: [] }) });
+    expect(screen.queryByRole("button", { name: WATCH })).toBeNull();
+    cleanup();
+    show({ related: { state: "error", searched: [], failed: ["wi"] } });
+    expect(screen.queryByRole("button", { name: WATCH })).toBeNull();
+    cleanup();
+    show({ related: related(), searchVia: "cloud" });
+    expect(screen.queryByRole("button", { name: WATCH })).toBeNull();
   });
 });
