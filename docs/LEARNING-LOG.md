@@ -171,3 +171,11 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 - **Now believe:** Pass words, not positions, across any boundary where the text may have been cleaned on the way. Check each word against what was read, skip what is not found (a missed mark is fine, a wrong mark is not), and test the claim "the page is unchanged" by comparing the page's HTML before and after, not by looking.
 
 **In my words:**
+
+## 2026-11-30 — One settings page per computer turned out to mean two
+
+- **Expected:** A single Settings page would hold every choice, and a reader who set "On-device only" would have it everywhere.
+- **Happened:** Sidebar runs as two separate things, the website and the Chrome extension, and each keeps its own storage; a web page cannot read an extension's. Syncing them through the account would also have meant sending the reader's private "personal context" text to the cloud, which the hard rules forbid. So each copy has its own settings and each Settings page says which copy it changes. Building the page also showed how many designed settings control features that do not exist yet; those are shown with the unusable options switched off and a line saying what will use them. Two owner requests arrived mid-build (sign out, and install steps for a file-based install); both changed what the setup page and the navigation say.
+- **Now believe:** Every settings screen has to say which copy it changes, and any text that must stay private is a reason not to sync. A control that does nothing should say so on the screen rather than pretend.
+
+**In my words:**
