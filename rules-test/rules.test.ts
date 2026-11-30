@@ -92,6 +92,77 @@ describe("bills/{billId}", () => {
   });
 });
 
+describe("users/{uid}/watches", () => {
+  const watch = { keywords: ["school funding"], where: "both", from: "typed", paused: false, createdAt: new Date("2026-11-30"), lastRunAt: new Date("2026-11-30"), skipped: [] };
+  const match = { billId: "us-119-hr-1", title: "A bill", foundAt: new Date("2026-11-30"), dismissed: false };
+  const W = "users/u1/watches/w1";
+  const M = `${W}/matches/us-119-hr-1`;
+  const seed = () =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), W), watch);
+      await setDoc(doc(ctx.firestore(), M), match);
+    });
+  const u2 = () => env.authenticatedContext("u2").firestore();
+
+  it("the owner reads a watch and its matches", async () => {
+    await seed();
+    await assertSucceeds(getDoc(doc(u1(), W)));
+    await assertSucceeds(getDoc(doc(u1(), M)));
+  });
+
+  it("another reader and a signed-out visitor cannot read them", async () => {
+    await seed();
+    await assertFails(getDoc(doc(u2(), W)));
+    await assertFails(getDoc(doc(u2(), M)));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), W)));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), M)));
+  });
+
+  it("another reader cannot pause, dismiss or delete", async () => {
+    await seed();
+    await assertFails(updateDoc(doc(u2(), W), { paused: true }));
+    await assertFails(updateDoc(doc(u2(), M), { dismissed: true }));
+    await assertFails(deleteDoc(doc(u2(), W)));
+    await assertFails(deleteDoc(doc(u2(), M)));
+  });
+
+  it("no client creates a watch or a match", async () => {
+    await assertFails(setDoc(doc(u1(), W), watch));
+    await assertFails(setDoc(doc(u1(), M), match));
+  });
+
+  it("the owner pauses and resumes, and nothing else changes", async () => {
+    await seed();
+    await assertSucceeds(updateDoc(doc(u1(), W), { paused: true }));
+    await assertSucceeds(updateDoc(doc(u1(), W), { paused: false }));
+    await assertFails(updateDoc(doc(u1(), W), { keywords: ["other"] }));
+    await assertFails(updateDoc(doc(u1(), W), { where: "us" }));
+    await assertFails(updateDoc(doc(u1(), W), { lastRunAt: new Date() }));
+    await assertFails(updateDoc(doc(u1(), W), { articleTitle: "House passes bill" }));
+    await assertFails(updateDoc(doc(u1(), W), { paused: true, keywords: ["other"] }));
+    await assertFails(updateDoc(doc(u1(), W), { paused: "yes" }));
+  });
+
+  it("the owner dismisses a match for good and cannot change it otherwise", async () => {
+    await seed();
+    await assertFails(updateDoc(doc(u1(), M), { dismissed: false }));
+    await assertFails(updateDoc(doc(u1(), M), { title: "Another" }));
+    await assertFails(updateDoc(doc(u1(), M), { dismissed: true, title: "Another" }));
+    await assertSucceeds(updateDoc(doc(u1(), M), { dismissed: true }));
+    await assertFails(updateDoc(doc(u1(), M), { dismissed: false }));
+  });
+
+  it("the owner deletes a match and the watch", async () => {
+    await seed();
+    await assertSucceeds(deleteDoc(doc(u1(), M)));
+    await assertSucceeds(deleteDoc(doc(u1(), W)));
+  });
+
+  it("the server-only bill index stays closed", async () => {
+    await assertFails(getDoc(doc(u1(), "billIndex/us-119")));
+  });
+});
+
 describe("everything else", () => {
   it("unauthenticated reads are denied", async () => {
     const anon = env.unauthenticatedContext().firestore();

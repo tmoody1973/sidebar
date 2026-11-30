@@ -69,6 +69,28 @@ service cloud.firestore {
           && request.resource.data.billId == resource.data.billId
           && request.resource.data.savedAt == resource.data.savedAt;
       }
+
+      // ---------- users/{uid}/watches/{watchId} ----------
+      // Topic watches: the words the reader chose, where to look, and when it was last checked. Creating one is the reader's
+      // opt-in, and only the createWatch function writes it (it checks the words and the cap). The nightly checkWatches function
+      // adds matches. The owner can read, pause or resume (the one field `paused`), and delete. Nothing about an article is stored.
+
+      match /watches/{watchId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if false;
+        allow update: if isOwner(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paused'])
+          && request.resource.data.paused is bool;
+
+        // Bills a watch found. The owner can read, dismiss (`dismissed` to true, never back) and delete.
+        match /matches/{billId} {
+          allow read, delete: if isOwner(uid);
+          allow create: if false;
+          allow update: if isOwner(uid)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dismissed'])
+            && request.resource.data.dismissed == true;
+        }
+      }
     }
 
     // ---------- bills/{billId} ----------
