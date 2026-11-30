@@ -1,0 +1,98 @@
+// The website's only door to Firebase. Pages get this object, so end-to-end tests can swap in fakes (see e2e/fakeServices.ts).
+import { GoogleAuthProvider, linkWithPopup, onAuthStateChanged, signInWithCredential } from "firebase/auth";
+import { cloudReason, getModelStatus, summarizeOfficial, summarizeOfficialHybrid, type ModelStatus } from "@sidebar/ai";
+import type { BillRecord, Ledger } from "@sidebar/core";
+import {
+  copyEntry,
+  listDocket,
+  localStorageAiMode,
+  localStorageConsent,
+  markSeen,
+  removeBill,
+  saveBill,
+  type CloudOption,
+  type DocketEntry,
+} from "@sidebar/ui";
+import { consumePass, hasGoogle, linkGoogleMessage, moveIntoGoogleAccount } from "./auth";
+import { auth, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
+
+export interface WebUser {
+  email: string | null;
+  hasGoogle: boolean;
+}
+
+export interface Services {
+  ledger: Ledger;
+  ready(): Promise<{ message: string | null }>;
+  watchUser(cb: (u: WebUser | null) => void): () => void;
+  signInWithGoogle(): Promise<{ message: string | null; docketChanged: boolean }>;
+  loadEntries(): Promise<DocketEntry[]>;
+  lookupBill(billId: string): Promise<BillRecord>;
+  addBill(record: BillRecord): Promise<void>;
+  removeBill(billId: string): Promise<void>;
+  markSeen(record: BillRecord): Promise<void>;
+  modelStatus(): Promise<ModelStatus>;
+  summarize: typeof summarizeOfficial;
+  cloud: CloudOption;
+}
+
+// Hybrid step: on browsers without Gemini Nano (or summaries too long for it), the public official summary
+// may go to the cloud after the reader's consent. App Check (reCAPTCHA Enterprise) is set up in ./firebase.
+const cloud: CloudOption = {
+  reason: async (textLength) => cloudReason({ textLength, modelStatus: await getModelStatus() }),
+  hybrid: summarizeOfficialHybrid,
+  consent: localStorageConsent(),
+  aiMode: localStorageAiMode(),
+};
+
+// Google is already attached to another Sidebar account: sign in to it and bring this browser's bills along.
+async function signInToExistingGoogle(error: unknown): Promise<{ message: string; docketChanged: boolean }> {
+  const credential = GoogleAuthProvider.credentialFromError(error as Parameters<typeof GoogleAuthProvider.credentialFromError>[0]);
+  const result = await moveIntoGoogleAccount({
+    listTemp: async () => listDocket(db, await ensureSignedIn(), ledger),
+    signIn: async () => {
+      if (!credential) throw new Error("No Google credential in the error");
+      await ledger.append({ task: "Sign in with Google", where: "account", door: "none", sent: "Google sign-in request (existing account)" });
+      return (await signInWithCredential(auth, credential)).user.uid;
+    },
+    listGoogle: (uid) => listDocket(db, uid, ledger),
+    copy: (uid, entry) => copyEntry(db, uid, entry, ledger),
+  });
+  return { message: result.message, docketChanged: result.ok };
+}
+
+export const services: Services = {
+  ledger,
+  async ready() {
+    const pass = await consumePass(location, (url) => history.replaceState(null, "", url), signInWithPass);
+    await ensureSignedIn();
+    return { message: !pass.ok ? pass.message : null };
+  },
+  watchUser: (cb) => onAuthStateChanged(auth, (u) => cb(u ? { email: u.email, hasGoogle: hasGoogle(u) } : null)),
+  async signInWithGoogle() {
+    if (!auth.currentUser) return { message: null, docketChanged: false };
+    try {
+      await ledger.append({ task: "Sign in with Google", where: "account", door: "none", sent: "Google sign-in request" });
+      await linkWithPopup(auth.currentUser, new GoogleAuthProvider());
+      return { message: "Signed in with Google. Your docket now follows your Google account.", docketChanged: false };
+    } catch (error) {
+      if ((error as { code?: string })?.code === "auth/credential-already-in-use") return signInToExistingGoogle(error);
+      return { message: linkGoogleMessage(error), docketChanged: false };
+    }
+  },
+  loadEntries: async () => listDocket(db, await ensureSignedIn(), ledger),
+  lookupBill,
+  addBill: async (record) => saveBill(db, await ensureSignedIn(), record, ledger),
+  removeBill: async (billId) => removeBill(db, await ensureSignedIn(), billId, ledger),
+  async markSeen(record) {
+    // Opening a saved bill clears it from the "changed" strip. Not saved: the update is refused, which is fine.
+    try {
+      await markSeen(db, await ensureSignedIn(), record);
+    } catch {
+      // Not in the docket.
+    }
+  },
+  modelStatus: getModelStatus,
+  summarize: summarizeOfficial,
+  cloud,
+};

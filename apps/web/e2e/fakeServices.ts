@@ -1,0 +1,150 @@
+// Visual and end-to-end fixture: stands in for ../src/services (vite.e2e.config.ts aliases it). Holds the designs' sample data.
+// Not part of the production bundle. `?fake=loading|empty|error` (read once) makes the lists never settle, come back empty, or fail.
+import { createLedger, memoryStore, type BillAction, type BillRecord, type LedgerRow } from "@sidebar/core";
+import { localStorageAiMode, localStorageConsent, type DocketEntry } from "@sidebar/ui";
+import type { Services } from "../src/services";
+
+const FAKE = new URLSearchParams(globalThis.location?.search ?? "").get("fake");
+
+const action = (date: string, text: string, classification: string[] = [], chamber: string | null = null): BillAction => ({ date, text, code: null, classification, chamber });
+const INTRODUCED_HOUSE = action("2025-03-04", "Introduced in House");
+
+interface Spec {
+  id: string;
+  number: string;
+  title: string;
+  origin: BillRecord["originChamber"];
+  actions: BillAction[];
+  policyArea: string | null;
+  lawNumber?: string;
+}
+
+// Latest-action dates follow the plan: 2026 except S. 456 (2025-10-02) and H.R. 2210 (2025-09-14).
+const SPECS: Spec[] = [
+  { id: "us-119-hr-1234", number: "H.R. 1234", title: "Insulin Price Cap Act", origin: "House", policyArea: "Health", actions: [INTRODUCED_HOUSE, action("2026-11-19", "Reported by the Committee on Energy and Commerce")] },
+  { id: "us-119-s-456", number: "S. 456", title: "Prescription Price Transparency Act", origin: "Senate", policyArea: "Health", actions: [action("2025-10-02", "Introduced in Senate")] },
+  { id: "wi-2025-sb-301", number: "SB 301", title: "Pharmacy benefit manager rules", origin: "Senate", policyArea: null, actions: [action("2026-03-11", "Passed Senate", ["passage"], "Senate")] },
+  {
+    id: "wi-2025-ab-50",
+    number: "AB 50",
+    title: "Notice period for rent increases",
+    origin: "Assembly",
+    policyArea: null,
+    actions: [action("2026-02-20", "Referred to committee on Housing and Real Estate", ["referral-committee"], "Assembly"), action("2026-11-24", "Public hearing held", [], "Assembly")],
+  },
+  { id: "wi-2025-sb-212", number: "SB 212", title: "Local rent regulation authority", origin: "Senate", policyArea: null, actions: [action("2026-01-30", "Introduced", ["introduction"], "Senate")] },
+  { id: "us-119-hr-2210", number: "H.R. 2210", title: "School Meals Expansion Act", origin: "House", policyArea: "Education", actions: [action("2025-09-14", "Introduced in House")] },
+  {
+    id: "wi-2025-ab-118",
+    number: "AB 118",
+    title: "School funding formula changes",
+    origin: "Assembly",
+    policyArea: null,
+    actions: [action("2026-03-28", "Signed by the Governor", ["executive-signature"], "Assembly")],
+  },
+  { id: "us-119-hr-5", number: "H.R. 5", title: "Sample Records Act", origin: "House", policyArea: "Government Operations and Politics", actions: [action("2026-11-02", "Introduced in House")] },
+];
+
+function record(spec: Spec): BillRecord {
+  const us = spec.id.startsWith("us-");
+  const latest = spec.actions[spec.actions.length - 1]!;
+  return {
+    billId: spec.id,
+    jurisdiction: us ? "us" : "wi",
+    congressOrSession: us ? 119 : 2025,
+    displayNumber: spec.number,
+    title: spec.title,
+    shortTitle: null,
+    otherTitles: [],
+    policyArea: spec.policyArea,
+    sponsor: null,
+    cosponsorCount: null,
+    originChamber: spec.origin,
+    actions: spec.actions,
+    latestAction: { date: latest.date, text: latest.text },
+    lawNumber: spec.lawNumber ?? null,
+    summaryText: null,
+    officialUrl: us ? "https://www.congress.gov/" : "https://docs.legis.wisconsin.gov/",
+    sessionEnded: false,
+    source: us ? "congress.gov" : "openstates",
+    fetchedAt: new Date(2026, 10, 30).getTime(),
+  };
+}
+
+const RECORDS = new Map(SPECS.map((s) => [s.id, record(s)]));
+const SAVED = ["us-119-hr-1234", "us-119-s-456", "wi-2025-sb-301", "wi-2025-ab-50", "wi-2025-sb-212", "us-119-hr-2210", "wi-2025-ab-118"];
+
+function entryFor(id: string): DocketEntry {
+  const r = RECORDS.get(id)!;
+  // H.R. 1234 was last looked at on its introduction; AB 50 at its referral. Every other bill is unchanged.
+  const seen = id === "us-119-hr-1234" ? r.actions[0] : id === "wi-2025-ab-50" ? r.actions[0] : r.latestAction;
+  return { billId: id, lastSeenActionDate: seen?.date ?? null, lastSeenActionText: seen?.text ?? null };
+}
+
+const never = <T,>() => new Promise<T>(() => undefined);
+const code = (c: string) => Object.assign(new Error(c), { code: c });
+
+const at = (day: number, h: number, m: number, s = 0) => new Date(2026, 10, day, h, m, s).getTime();
+const seed = (id: string, when: number, task: string, where: LedgerRow["where"], door: LedgerRow["door"], sent: string, group?: string): LedgerRow => ({
+  id,
+  at: when,
+  task,
+  where,
+  door,
+  sent,
+  ...(group ? { group } : {}),
+});
+// Newest first, as the real store keeps them.
+const SEED_ROWS: LedgerRow[] = [
+  seed("r7", at(30, 10, 7), "Answer question on full bill text", "cloud", "private", "Public text of AB 50 and your question. You approved this.", "ask-1"),
+  seed("r6", at(30, 10, 5), "Search related bills", "lookup", "public", "Keywords: rent increases, tenant notice, Wisconsin"),
+  seed("r5", at(30, 9, 43), "What this means for you", "on-device", "private", "Nothing"),
+  seed("r4", at(30, 9, 42, 2), "Write plain-language summary", "on-device", "private", "Nothing"),
+  seed("r3", at(30, 9, 42, 1), "Fetch official record", "lookup", "public", "Bill number: H.R. 1234"),
+  seed("r2", at(30, 9, 42, 0), "Find bills in article", "on-device", "private", "Nothing"),
+  seed("r1", at(28, 16, 15), "Fetch official record", "lookup", "public", "Bill number: S. 456"),
+];
+
+function makeLedger() {
+  const store = memoryStore();
+  const base = createLedger(store);
+  if (FAKE === null) void store.write(SEED_ROWS);
+  if (FAKE === "loading") return { ...base, list: () => never<LedgerRow[]>(), totals: () => never<Awaited<ReturnType<typeof base.totals>>>() };
+  if (FAKE === "error") return { ...base, list: () => Promise.reject(new Error("fake ledger failure")), totals: () => Promise.reject(new Error("fake ledger failure")) };
+  return base;
+}
+
+export const services: Services = {
+  ledger: makeLedger(),
+  ready: async () => ({ message: null }),
+  watchUser: (cb) => {
+    cb({ email: "reader@example.com", hasGoogle: true });
+    return () => undefined;
+  },
+  signInWithGoogle: async () => ({ message: null, docketChanged: false }),
+  loadEntries: async () => {
+    if (FAKE === "loading") return never<DocketEntry[]>();
+    if (FAKE === "empty") return [];
+    if (FAKE === "error") throw new Error("fake docket failure");
+    return SAVED.map(entryFor);
+  },
+  lookupBill: async (billId) => {
+    const found = RECORDS.get(billId);
+    if (found) return found;
+    if (billId === "us-119-s-999") throw code("functions/not-found");
+    throw code("functions/internal");
+  },
+  addBill: async () => undefined,
+  removeBill: async (billId) => {
+    if (billId === "wi-2025-sb-212") throw new Error("fake remove failure");
+  },
+  markSeen: async () => undefined,
+  modelStatus: async () => "available",
+  summarize: (async () => ({ text: "A sample summary.", where: "on-device" })) as unknown as Services["summarize"],
+  cloud: {
+    reason: async () => null,
+    hybrid: async () => Promise.reject(new Error("fake cloud summary is not available")),
+    consent: localStorageConsent(),
+    aiMode: localStorageAiMode(),
+  },
+};

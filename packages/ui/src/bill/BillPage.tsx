@@ -35,7 +35,7 @@ export function BillPage({ billId, lookupBill, summarize, cloud, onLoaded, docke
   useEffect(() => void load(), [load]);
 
   return (
-    <main className="mx-auto flex max-w-5xl flex-col gap-5 px-6 py-8 text-[#101828]">
+    <div className="flex flex-col gap-5">
       <a href={docketHref} className="inline-flex min-h-11 items-center self-start text-sm text-[#1F4FD8] underline">Back to docket</a>
       {view.kind === "loading" && (
         <div className="flex flex-col gap-3" aria-busy="true">
@@ -52,7 +52,7 @@ export function BillPage({ billId, lookupBill, summarize, cloud, onLoaded, docke
         </section>
       )}
       {view.kind === "ready" && <Ready record={view.record} summarize={summarize} cloud={cloud} />}
-    </main>
+    </div>
   );
 }
 

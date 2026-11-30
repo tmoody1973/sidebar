@@ -10,7 +10,11 @@ type View = { kind: "loading" } | { kind: "error" } | { kind: "ready"; rows: Row
 export interface DocketPageProps {
   loadEntries(): Promise<DocketEntry[]>;
   lookupBill(billId: string): Promise<BillRecord>;
+  /** Saves a bill whose official record the page has just looked up (rule 4: never an unverified number). */
+  addBill(record: BillRecord): Promise<void>;
+  removeBill(billId: string): Promise<void>;
   billHref(billId: string): string;
+  now?: () => Date;
 }
 
 export function DocketPage({ loadEntries, lookupBill, billHref }: DocketPageProps) {
@@ -41,7 +45,7 @@ export function DocketPage({ loadEntries, lookupBill, billHref }: DocketPageProp
   }, [load]);
 
   return (
-    <main className="mx-auto flex max-w-5xl flex-col gap-5 px-6 py-8 text-[#101828]">
+    <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-3xl font-semibold">Your docket</h1>
         <p className="mt-1 text-sm text-[#475467]">Bills you saved. Only their bill numbers are stored in your account.</p>
@@ -72,7 +76,7 @@ export function DocketPage({ loadEntries, lookupBill, billHref }: DocketPageProp
       )}
 
       {view.kind === "ready" && view.rows.length > 0 && <Docket rows={view.rows} billHref={billHref} />}
-    </main>
+    </div>
   );
 }
 
