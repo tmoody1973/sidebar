@@ -179,3 +179,11 @@ Dated entries. Each answers: what we expected, what happened, what we now believ
 - **Now believe:** Every settings screen has to say which copy it changes, and any text that must stay private is a reason not to sync. A control that does nothing should say so on the screen rather than pretend.
 
 **In my words:**
+
+## 2026-11-30 — A topic watch did not need a search of its own
+
+- **Expected:** A topic watch would need its own search machinery: something to run every night, something to remember what it had already shown, and something to say whether a bill had "moved".
+- **Happened:** The nightly index of official bill descriptions and the related-bills search already answered "which bills match these words", so creating a watch is one call to the search that exists, and the nightly check is the same search run in memory with no outside request. "Moved" turned out simpler to read from the official record when the page opens than to store: it works for Wisconsin, whose index has no dates, and there is nothing to keep in step. The expensive parts were not the matching but the promises around it: the words are the reader's own, so saving them needed a plain statement, a ledger row and rules a test can break; and a name typed as a topic needed refusing on both the page and the server.
+- **Now believe:** Build the index once and ask it many questions. Spend the care on what the reader is told and on what the database will accept, not on a second search.
+
+**In my words:**

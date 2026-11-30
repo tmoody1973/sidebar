@@ -221,7 +221,7 @@ export const EVIDENCE = {
     { figure: "0 wrong cards", text: "across 19 stories that cite bill numbers, federal and Wisconsin, run on Nov 28, 2026.", source: "docs/qa/voting-eval.md", path: "docs/qa/voting-eval.md" },
     { figure: "1 tie-break", text: "in 56 on-device decisions across 25 runs, covering bill-number and related-bill stories. Every other decision settled on its first two asks.", source: "docs/qa/voting-eval.md", path: "docs/qa/voting-eval.md" },
     { figure: "2 of 5", text: "bills shown for one story that cited five Wisconsin bills. Across the 19 stories, 6 expected bills were missed. The design prefers a missed card to a wrong one.", source: "docs/qa/voting-eval.md", path: "docs/qa/voting-eval.md" },
-    { figure: "18 tests", text: "cover the database rules, including that a saved bill takes only a bill ID and three tracking fields and refuses anything else.", source: "rules-test/rules.test.ts", path: "rules-test/rules.test.ts" },
+    { figure: "26 tests", text: "cover the database rules, including that a saved bill takes only a bill ID and three tracking fields and refuses anything else, and that one reader cannot read another's topic watches.", source: "rules-test/rules.test.ts", path: "rules-test/rules.test.ts" },
     { figure: "5 of 55", text: "on-topic bills were found for eleven stories with no bill number by the earlier related-bills search. The index of official descriptions is built to raise that; it has not been re-measured yet.", source: "docs/decisions/024", path: "docs/decisions/024-related-bills-from-an-index-of-official-descriptions.md" },
   ] satisfies Evidence[],
   neutral: {
