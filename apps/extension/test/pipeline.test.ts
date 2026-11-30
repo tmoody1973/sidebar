@@ -49,6 +49,12 @@ describe("runPipeline", () => {
     expect(ids).toEqual(["us-118-hr-2"]);
   });
 
+  it('a card carries the number as the story wrote it ("mention"), for highlighting', async () => {
+    const result = await runPipeline(spikeArticle, deps());
+    if (result.state !== "results" || result.cards[0]?.kind !== "card") throw new Error("expected a card");
+    expect(result.cards[0].mention).toBe("H.R. 2");
+  });
+
   it("passes the matched snippet and the article language to the card", async () => {
     const result = await runPipeline({ ...spikeArticle, lang: "es" }, deps());
     if (result.state !== "results" || result.cards[0]?.kind !== "card") throw new Error("expected a card");
