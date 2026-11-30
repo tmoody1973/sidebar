@@ -1,0 +1,97 @@
+import { describe, expect, it, vi } from "vitest";
+import { runWatchChecks } from "../src/watches/check";
+import type { NewMatch, StoredWatch, WatchListing, WatchStore } from "../src/watches/types";
+import type { IndexedBill } from "../src/index/types";
+
+const NOW = new Date("2026-12-01T11:30:00Z");
+const bill = (billId: string, title: string): IndexedBill => ({ billId, title, lines: [], subjects: ["Education"], sponsorId: null, updated: "2026-11-01" });
+const US_INDEX = [
+  ...Array.from({ length: 14 }, (_, i) => bill(`us-119-hr-${i + 1}`, `School funding formula ${i + 1}`)),
+  ...Array.from({ length: 30 }, (_, i) => bill(`us-119-s-${i + 1}`, `Filler ${i}`)),
+];
+const WI_INDEX = [bill("wi-2025-ab-50", "School funding in Wisconsin"), ...Array.from({ length: 30 }, (_, i) => bill(`wi-2025-sb-${i + 1}`, `Filler ${i}`))];
+
+const watch = (over: Partial<StoredWatch> = {}): StoredWatch => ({
+  keywords: ["school funding"], where: "us", from: "typed", paused: false, createdAt: new Date("2026-11-01"), lastRunAt: new Date("2026-11-30"), skipped: [], ...over,
+});
+const listing = (path: string, w: StoredWatch, matchIds: string[] = [], undismissed = matchIds.length): WatchListing => ({ path, watch: w, matchIds: new Set(matchIds), undismissed });
+
+function setup(listings: (WatchListing | Error)[], finish: WatchStore["finishRun"] = async () => true) {
+  const finishRun = vi.fn(finish);
+  const store: WatchStore = {
+    count: vi.fn(), findSame: vi.fn(), create: vi.fn(),
+    listAll: () => (async function* () { for (const l of listings) { if (l instanceof Error) throw l; yield l; } })(),
+    finishRun,
+  };
+  const index = vi.fn(async (id: string): Promise<readonly IndexedBill[] | null> => (id === "us-119" ? US_INDEX : id === "wi-2025" ? WI_INDEX : null));
+  return { store, index, finishRun };
+}
+const go = (s: ReturnType<typeof setup>) => runWatchChecks({ store: s.store, index: s.index, now: () => NOW });
+const added = (s: ReturnType<typeof setup>, n = 0): NewMatch[] => s.finishRun.mock.calls[n]![2];
+
+describe("runWatchChecks", () => {
+  it("leaves a paused watch untouched", async () => {
+    const s = setup([listing("users/u1/watches/a", watch({ paused: true }))]);
+    expect(await go(s)).toEqual({ checked: 0, added: 0, skipped: 0, failed: 0 });
+    expect(s.finishRun).not.toHaveBeenCalled();
+  });
+
+  it("adds at most 10 undismissed matches and stamps the run", async () => {
+    const s = setup([listing("users/u1/watches/a", watch())]);
+    const out = await go(s);
+    expect(added(s)).toHaveLength(10);
+    expect(added(s)[0]!.foundAt).toEqual(NOW);
+    expect(s.finishRun.mock.calls[0]![1]).toEqual({ at: NOW, skipped: [] });
+    expect(out).toEqual({ checked: 1, added: 10, skipped: 0, failed: 0 });
+  });
+
+  it("never re-adds a listed bill, dismissed or not, and counts only undismissed against the cap", async () => {
+    const s = setup([listing("users/u1/watches/a", watch(), ["us-119-hr-1", "us-119-hr-2", "us-119-hr-3"], 1)]);
+    await go(s);
+    const ids = added(s).map((m) => m.billId);
+    expect(ids).not.toContain("us-119-hr-1");
+    expect(ids).not.toContain("us-119-hr-2");
+    expect(ids).toHaveLength(7); // the top 10 matches, less the 3 already listed; room for 9 (one of the 3 is still shown)
+  });
+
+  it("adds nothing once 10 are shown", async () => {
+    const s = setup([listing("users/u1/watches/a", watch(), ["x"], 10)]);
+    await go(s);
+    expect(added(s)).toEqual([]);
+  });
+
+  it("checks Congress only while the Wisconsin index is out of date, and records it", async () => {
+    const s = setup([listing("users/u1/watches/a", watch({ where: "both" }))]);
+    s.index.mockImplementation(async (id) => (id === "us-119" ? US_INDEX : null));
+    const out = await go(s);
+    expect(s.finishRun.mock.calls[0]![1].skipped).toEqual(["wi"]);
+    expect(added(s).every((m) => m.billId.startsWith("us-"))).toBe(true);
+    expect(out.skipped).toBe(1);
+  });
+
+  it("finds Wisconsin bills when its index is fresh", async () => {
+    const s = setup([listing("users/u1/watches/a", watch({ where: "wi" }))]);
+    await go(s);
+    expect(added(s).map((m) => m.billId)).toEqual(["wi-2025-ab-50"]);
+  });
+
+  it("reads each index once per run", async () => {
+    const s = setup([listing("users/u1/watches/a", watch({ where: "both" })), listing("users/u2/watches/b", watch({ where: "both" }))]);
+    await go(s);
+    expect(s.index).toHaveBeenCalledTimes(2);
+  });
+
+  it("writes no matches for a watch deleted during the run, and still counts it checked", async () => {
+    const s = setup([listing("users/u1/watches/a", watch())], async () => false);
+    expect(await go(s)).toEqual({ checked: 1, added: 0, skipped: 0, failed: 0 });
+  });
+
+  it("counts a failing watch and carries on with the next", async () => {
+    const s = setup([listing("users/u1/watches/a", watch()), listing("users/u2/watches/b", watch())]);
+    s.finishRun.mockRejectedValueOnce(new Error("boom"));
+    const out = await go(s);
+    expect(out.failed).toBe(1);
+    expect(out.checked).toBe(1);
+    expect(s.finishRun).toHaveBeenCalledTimes(2);
+  });
+});
