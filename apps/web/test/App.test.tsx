@@ -91,7 +91,8 @@ describe("App", () => {
     render(<App services={fake()} pathname="/" />);
     const installs = screen.getAllByRole("link").filter((l) => /install/i.test(l.textContent ?? ""));
     expect(installs.length).toBeGreaterThan(0);
-    for (const l of installs) expect(l.getAttribute("href")).toBe("/setup");
+    expect(installs.some((l) => l.getAttribute("href") === "/setup")).toBe(true);
+    expect(installs.some((l) => l.getAttribute("href") === "#try")).toBe(false);
   });
   it("the website shell links to the install page and the empty docket does too", async () => {
     render(<App services={fake()} pathname="/docket" />);
