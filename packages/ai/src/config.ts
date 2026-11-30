@@ -1,5 +1,7 @@
 // Prompts and limits. Remote Config overrides these at runtime; these defaults keep the app working offline.
 
+import { POLICY_AREAS } from "@sidebar/core";
+
 export interface AiConfig {
   promptCheckCandidate: string;
   promptTitleFit: string;
@@ -42,7 +44,9 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
     "official title of a bill on those issues. jurisdiction: 'US' if it is about the U.S. Congress or federal law, " +
     "'Wisconsin' if about the Wisconsin Legislature, 'other state' for another state, 'unclear' otherwise. " +
     "lawmakers: full names of members of Congress or state legislators named in the story. " +
-    "For topics, jurisdiction and lawmakers use only what the story says.",
+    "For topics, jurisdiction and lawmakers use only what the story says." +
+    // The official Congress.gov policy areas, built from the one list the search accepts (never retyped here).
+    ` policyAreas: up to 2 of the listed policy areas that the story is about; none if no listed area fits. Listed policy areas: ${POLICY_AREAS.join("; ")}.`,
   promptJudgeRelated:
     // One answer per numbered BILL; see judgeRelatedMany. Single-bill wording tested in Chrome 2026-11-28 on E1.
     "For each BILL below, does its title describe the same specific policy the STORY describes? Judge each BILL on its own. " +

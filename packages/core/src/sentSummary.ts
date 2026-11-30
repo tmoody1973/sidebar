@@ -17,6 +17,13 @@ export function searchSent(keywords: readonly string[], memberIds: readonly stri
   return `${opening}: ${keywords.join(", ")}.${members} Sidebar's server then searched ${sources}.`;
 }
 
+// The {sources} words of a search row. "index": answered from Sidebar's nightly index, so nothing went on to the official
+// sites; "live" or no answer: today's wording (the search words may have gone upstream).
+export function searchSources(place: "us" | "wi", source?: "index" | "live"): string {
+  if (source === "index") return place === "us" ? "Sidebar's index of Congress.gov records" : "Sidebar's index of the Wisconsin Legislature's subject index";
+  return place === "us" ? "Congress.gov and GovInfo" : "Open States";
+}
+
 // Inverses of the two builders. Lazy groups anchored on the fixed text, so a keyword like "U.S. tariffs" still reads.
 const LOOKUP_RE = /^Bill number: ([^,]+), .+\. Sidebar's server then asked .+ for this bill\.$/;
 const SEARCH_RE = /^Search words chosen (?:on your device|by the cloud model): (.+?)\.(?: Member IDs: (.+?)\.)? Sidebar's server then searched .+\.$/;

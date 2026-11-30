@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createLedger, memoryStore } from "@sidebar/core";
+import { createLedger, memoryStore, POLICY_AREAS } from "@sidebar/core";
 import { DEFAULT_AI_CONFIG as C } from "../src/config";
 import { makeReader, type Ask } from "../src/reader";
 import { setState } from "../src/state";
@@ -79,7 +79,7 @@ describe("reader engine, fitsPerAsk 'one' (today's on-device behaviour)", () => 
   it("findIssues sends today's prompt once", async () => {
     queue({ topics: ["ai", "banks"], jurisdiction: "US", lawmakers: ["A B"] });
     const text = "Story. ".repeat(2000);
-    expect(await reader.findIssues({ headline: "H".repeat(300), text })).toEqual({ topics: ["ai", "banks"], billTerms: [], jurisdiction: "US", lawmakers: [{ name: "A B" }] });
+    expect(await reader.findIssues({ headline: "H".repeat(300), text })).toEqual({ topics: ["ai", "banks"], billTerms: [], jurisdiction: "US", lawmakers: [{ name: "A B" }], policyAreas: [] });
     expect(sent).toHaveLength(1);
     expect(sent[0]!.task).toBe("Find the story's topics");
     expect(sent[0]!.prompt).toBe(`${C.promptFindIssues}\n\nHEADLINE: ${"H".repeat(200)}\nSTORY:\n${text.slice(0, 6000)}`);
@@ -88,9 +88,35 @@ describe("reader engine, fitsPerAsk 'one' (today's on-device behaviour)", () => 
   it("findIssues returns the story's topics and the bill-title terms", async () => {
     const answer = { topics: ["ACA premiums", "health insurance costs"], billTerms: ["premium tax credit", "health insurance marketplace"], jurisdiction: "US", lawmakers: [] };
     queue(answer);
-    expect(await reader.findIssues({ headline: "h", text: "t" })).toEqual(answer);
+    expect(await reader.findIssues({ headline: "h", text: "t" })).toEqual({ ...answer, policyAreas: [] });
     expect(JSON.stringify(sent[0]!.schema)).toContain('"billTerms"');
     expect(sent[0]!.prompt).toContain("billTerms:");
+  });
+
+  it("policyAreas: only names from the official list, no repeats, at most two; missing gives none", async () => {
+    const base = { topics: ["ai"], jurisdiction: "US", lawmakers: [] };
+    queue(
+      { ...base, policyAreas: ["Animals", "Made Up Area", "Animals", 7, "Commerce", "Taxation"] },
+      { ...base, policyAreas: "Commerce" },
+      base,
+    );
+    expect((await reader.findIssues({ headline: "h", text: "t" })).policyAreas).toEqual(["Animals", "Commerce"]);
+    expect((await reader.findIssues({ headline: "h", text: "t" })).policyAreas).toEqual([]);
+    expect((await reader.findIssues({ headline: "h", text: "t" })).policyAreas).toEqual([]);
+  });
+
+  it("the findIssues schema carries the policy-area enum, and the prompt asks for it and lists all 32 names", async () => {
+    queue({ topics: ["ai"], jurisdiction: "US", lawmakers: [] });
+    await reader.findIssues({ headline: "h", text: "t" });
+    const schema = JSON.stringify(sent[0]!.schema);
+    expect(schema).toContain('"policyAreas"');
+    for (const a of POLICY_AREAS) {
+      expect(schema).toContain(JSON.stringify(a));
+      expect(sent[0]!.prompt).toContain(a);
+    }
+    expect(POLICY_AREAS).toHaveLength(32);
+    expect(sent[0]!.prompt).toContain(" policyAreas: up to 2 of the listed policy areas that the story is about; none if no listed area fits.");
+    expect(C.promptFindIssues.startsWith("Read this news story. topics: 2 to 3 short search phrases")).toBe(true);
   });
 
   it("missing or malformed billTerms become an empty list", async () => {

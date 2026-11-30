@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lookupSent, searchSent, sentSummary } from "../src/sentSummary";
+import { lookupSent, searchSent, searchSources, sentSummary } from "../src/sentSummary";
 
 // Real-shaped rows: the same builders the apps use to write the ledger.
 const lookup = (n: string, source = "Congress.gov", label = `${n}, 119th Congress`) => ({
@@ -154,4 +154,15 @@ describe("approved cloud reads", () => {
     expect(sentSummary([step, { ...step, door: "none" }])).toBe("Sent from this page: see the privacy ledger."));
   it("an unreadable search row beats an approved step", () =>
     expect(sentSummary([step, { task: "Search for related bills", where: "lookup", sent: "x" }])).toBe("Sent from this page: see the privacy ledger."));
+  it("source names: live is today's wording; the index names Sidebar's index; both parse and the footer is the same", () => {
+    expect(searchSources("us", "live")).toBe("Congress.gov and GovInfo");
+    expect(searchSources("wi", undefined)).toBe("Open States");
+    expect(searchSources("us", "index")).toBe("Sidebar's index of Congress.gov records");
+    expect(searchSources("wi", "index")).toBe("Sidebar's index of the Wisconsin Legislature's subject index");
+    const row = (sources: string) => [{ task: "Search for related bills", where: "lookup", sent: searchSent(["rent", "U.S. tariffs"], ["F000454"], sources) }];
+    const live = sentSummary(row(searchSources("us", "live")));
+    expect(sentSummary(row(searchSources("us", "index")))).toBe(live);
+    expect(sentSummary(row(searchSources("wi", "index")))).toBe(live);
+    expect(live).toBe("Sent from this page: topic keywords (rent, U.S. tariffs) and 1 lawmaker ID. Article text sent: none.");
+  });
 });

@@ -2,7 +2,7 @@
 // (access is controlled by Auth, Firestore rules and App Check). Data API keys live only in Functions.
 
 import { DEFAULT_AI_CONFIG, initAi, type AiConfig } from "@sidebar/ai";
-import { chromeStorageStore, createLedger, displayNumber, lookupSent, ordinal, parseBillId, searchSent, timed, type BillRecord } from "@sidebar/core";
+import { chromeStorageStore, createLedger, displayNumber, lookupSent, ordinal, parseBillId, searchSent, searchSources, timed, type BillRecord } from "@sidebar/core";
 import { initializeApp } from "firebase/app";
 import { CustomProvider, initializeAppCheck } from "firebase/app-check";
 import { getAuth, signInAnonymously } from "firebase/auth/web-extension";
@@ -114,8 +114,10 @@ export function startFirebase(): Promise<void> {
 }
 
 const lookupBillCallable = httpsCallable<{ billId: string }, BillRecord>(functions, "lookupBill");
-type RelatedCandidate = { billId: string; title: string; sponsorId: string | null; matched: string[] };
-const searchRelatedCallable = httpsCallable<{ jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[] }, RelatedCandidate[]>(functions, "searchRelated");
+type RelatedCandidate = { billId: string; title: string; sponsorId: string | null; matched: string[]; subjects?: string[]; line?: string | null };
+type RelatedAnswer = RelatedCandidate[] | { source: "index" | "live"; bills: RelatedCandidate[] };
+type SearchRequest = { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[]; withSource: true; policyAreas?: string[] };
+const searchRelatedCallable = httpsCallable<SearchRequest, RelatedAnswer>(functions, "searchRelated");
 const mintSignInPassCallable = httpsCallable<Record<string, never>, { token: string }>(functions, "mintSignInPass");
 
 export const WEB_URL = "https://sidebar-law.web.app";
@@ -138,12 +140,23 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
   return (await timed(`server: lookup ${billId}`, () => lookupBillCallable({ billId }))).data;
 }
 
-// Stories with no bill number: only search words chosen on the device and member IDs are sent (rule 5 row).
+// Stories with no bill number: only search words chosen on the device, member IDs and official policy areas are sent.
 // chosenBy: who picked the words, for the ledger row only; it is not sent to the server.
-export async function searchRelated({ chosenBy, ...input }: { jurisdiction: "us" | "wi"; keywords: string[]; memberIds: string[]; chosenBy?: "device" | "cloud" }): Promise<RelatedCandidate[]> {
+// The row is written once the answer says where it came from ("index": Sidebar's own index; "live" or an older function's
+// bare array: the official sites). If the call fails there is no answer, so the row keeps the live wording: the words may have gone upstream.
+// Policy areas are official category names, not article text, and the row's sentence has no slot for them that the footer
+// parser (SEARCH_RE) could survive, so they are not in the row.
+export async function searchRelated({ chosenBy, ...input }: SearchRequest & { chosenBy?: "device" | "cloud" }): Promise<RelatedAnswer> {
   await ensureSignedIn();
-  const sources = input.jurisdiction === "us" ? "Congress.gov and GovInfo" : "Open States";
-  await ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, sources, chosenBy) });
-  return (await timed(`server: search related (${input.jurisdiction})`, () => searchRelatedCallable(input))).data;
+  const write = (source?: "index" | "live") =>
+    ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, searchSources(input.jurisdiction, source), chosenBy) });
+  let answer: RelatedAnswer;
+  try {
+    answer = (await timed(`server: search related (${input.jurisdiction})`, () => searchRelatedCallable(input))).data;
+  } catch (error) {
+    await write("live");
+    throw error;
+  }
+  await write(Array.isArray(answer) ? "live" : answer?.source);
+  return answer;
 }
-

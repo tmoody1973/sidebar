@@ -3,7 +3,7 @@
 // on-device ask; a separately guarded door may hand it another. Same prompts, parsing and voting either way.
 
 import { Schema } from "firebase/ai";
-import type { Votes } from "@sidebar/core";
+import { POLICY_AREAS, type Votes } from "@sidebar/core";
 import { getState } from "./state";
 
 /** Sends one prompt with its answer format and ledger task name; returns the model's raw text. */
@@ -24,6 +24,8 @@ export interface Issues {
   billTerms: string[];
   jurisdiction: CandidateJurisdiction;
   lawmakers: Lawmaker[];
+  /** 0 to 2 official Congress.gov policy areas, each exactly one of POLICY_AREAS. */
+  policyAreas: string[];
 }
 
 const JURISDICTIONS: readonly CandidateJurisdiction[] = ["US", "Wisconsin", "other state", "unclear"];
@@ -48,6 +50,7 @@ const ISSUES_SCHEMA = Schema.object({
     // Names only: writing chamber and state for each person doubled this ask (2026-11-29, E1: 6.3–10 s with
     // them, 4.5–5.6 s without). Code finds chamber and state in the member list.
     lawmakers: Schema.array({ items: Schema.string() }),
+    policyAreas: Schema.array({ items: Schema.enumString({ enum: [...POLICY_AREAS] }) }),
   },
 });
 
@@ -157,6 +160,12 @@ function cleanTopics(raw: unknown, max = 3): string[] {
 
 // Up to ten: every name kept is blocked from the search words (the panel sends at most three member IDs).
 const MAX_LAWMAKERS = 10;
+// Only exact official names survive; a repeat or a third is dropped. The model never supplies a category of its own.
+function cleanAreas(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((a): a is string => typeof a === "string" && POLICY_AREAS.includes(a)))].slice(0, 2);
+}
+
 function cleanLawmakers(raw: unknown): Lawmaker[] {
   return (Array.isArray(raw) ? raw : [])
     .filter((name): name is string => typeof name === "string" && name.trim().length > 0)
@@ -218,7 +227,7 @@ export function makeReader(ask: Ask, opts: { fitsPerAsk: "one" | "all" }): Reade
     const prompt = `${config.promptFindIssues}\n\nHEADLINE: ${input.headline.slice(0, 200)}\nSTORY:\n${input.text.slice(0, STORY_CHARS)}`;
     const parsed = parseJson(await ask({ prompt, schema: ISSUES_SCHEMA, task: "Find the story's topics" }));
     const jurisdiction = JURISDICTIONS.includes(parsed?.jurisdiction as CandidateJurisdiction) ? (parsed!.jurisdiction as CandidateJurisdiction) : "unclear";
-    return { topics: cleanTopics(parsed?.topics), billTerms: cleanTopics(parsed?.billTerms), jurisdiction, lawmakers: cleanLawmakers(parsed?.lawmakers) };
+    return { topics: cleanTopics(parsed?.topics), billTerms: cleanTopics(parsed?.billTerms), jurisdiction, lawmakers: cleanLawmakers(parsed?.lawmakers), policyAreas: cleanAreas(parsed?.policyAreas) };
   }
 
   // Decision-style: fixed answers, no free text; code writes the reasons (rule 4). One question per list of up to four

@@ -300,16 +300,17 @@ describe("stories with no bill number (private door)", () => {
       jurisdiction: "US",
       // Names only: code finds chamber and state in the member list. Up to ten are kept (each is blocked from the search words).
       lawmakers: [{ name: "Rep. Bill Foster" }, { name: "Maxine Waters" }, { name: "Sean Casten" }, { name: "Sam Liccardo" }],
+      policyAreas: [],
     });
     const prompt = String(generateContent.mock.calls[0]![0]);
     expect(prompt).toContain("HEADLINE: Foster bill would bolster tech use to monitor AI financial risks");
-    expect(prompt.length).toBeLessThan(7500);
+    expect(prompt.length).toBeLessThan(8300); // was 7500 before the 32 policy-area names joined the prompt (about 700 characters)
     expect((await ledger.list())[0]).toMatchObject({ where: "on-device", door: "private" });
   });
 
   it("findIssues survives a malformed answer", async () => {
     respond("nope");
-    expect(await ai.findIssues({ headline: "h", text: "t" })).toEqual({ topics: [], billTerms: [], jurisdiction: "unclear", lawmakers: [] });
+    expect(await ai.findIssues({ headline: "h", text: "t" })).toEqual({ topics: [], billTerms: [], jurisdiction: "unclear", lawmakers: [], policyAreas: [] });
   });
 
   it("judgeRelatedMany judges every bill in one question per ask, two asks when all agree", async () => {
