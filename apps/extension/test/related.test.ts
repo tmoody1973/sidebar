@@ -231,9 +231,29 @@ describe("findRelated: names stay on the device", () => {
   });
 
   it("removes every blocked word from the story words, so 'Foster' never matches a foster-care bill", async () => {
-    const d = deps({ searchRelated: vi.fn(async () => [bill(1, "Foster Care Act")]), judgeRelatedMany: same });
-    const r = await findRelated(page, d, ["us"]);
+    const d = deps({ searchRelated: vi.fn(async () => [bill(1, "Foster Act")]), judgeRelatedMany: same });
+    const r = await findRelated({ title: "Foster's plan for foster", text: "Story." }, d, ["us"]);
     expect(r.state === "related" && r.picks[0]!.reason).toBe("");
+  });
+
+  it("a surname given with a title or alone is blocked whole, every part", async () => {
+    expect((await sent("Rep. Ocasio-Cortez", { topics: ["Ocasio housing plan", "rent costs"], billTerms: ["Cortez rent relief"] })).calls).toEqual([["rent costs"]]);
+    expect((await sent("Ocasio-Cortez", { topics: ["Ocasio housing plan", "rent costs"] })).calls).toEqual([["rent costs"]]);
+  });
+
+  it("a leading title is not blocked: 'bill' stays usable for Rep. Bill Foster", async () => {
+    const { calls } = await sent("Rep. Bill Foster", { topics: ["Foster AI plan"], billTerms: ["AI bill"] });
+    expect(calls).toEqual([["AI bill"]]);
+  });
+
+  it("neither the first name nor a suffix is blocked", async () => {
+    const { calls } = await sent("John Smith Jr.", { topics: ["Smith farm plan", "john deere", "jr high"] });
+    expect(calls).toEqual([["john deere", "jr high"]]);
+  });
+
+  it("a name that is only a title does not throw, and blocks its own word", async () => {
+    const { calls } = await sent("Rep.", { topics: ["rep roles", "tax credits"] });
+    expect(calls).toEqual([["tax credits"]]);
   });
 });
 

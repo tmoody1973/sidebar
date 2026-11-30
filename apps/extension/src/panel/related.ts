@@ -51,12 +51,13 @@ function reasonFor(c: Candidate, shared: string[], members: readonly Member[]): 
 const words = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const HONORIFICS = new Set(["rep", "sen", "representative", "senator", "mr", "mrs", "ms", "dr", "hon"]);
 const SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
-// Every word of the name except the first (after a title like "Rep."), minus a generational suffix; one-word names block that word.
+// Decided on whitespace tokens, then tokenized: every token after the first is blocked, so "Ocasio-Cortez" blocks both parts.
+// A leading title and a trailing suffix are dropped while another token remains; a one-token name blocks all its words.
 function blockedWords(name: string): string[] {
-  const w = words(name);
-  while (w.length > 1 && HONORIFICS.has(w[0]!)) w.shift();
-  while (w.length > 1 && SUFFIXES.has(w.at(-1)!)) w.pop();
-  return (w.length === 1 ? w : w.slice(1)).filter((x) => x.length >= 2);
+  const t = name.trim().split(/\s+/).filter((x) => words(x).length > 0);
+  while (t.length > 1 && words(t[0]!).every((w) => HONORIFICS.has(w))) t.shift();
+  while (t.length > 1 && words(t.at(-1)!).every((w) => SUFFIXES.has(w))) t.pop();
+  return (t.length === 1 ? t : t.slice(1)).flatMap(words).filter((x) => x.length >= 2);
 }
 
 const chunks = <T>(xs: readonly T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
