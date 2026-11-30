@@ -11,8 +11,35 @@ const none = { policyAreas: [], memberIds: [] };
 const ids = (r: { billId: string }[]) => r.map((b) => b.billId);
 
 describe("words", () => {
-  it("lower-cases, drops short and stop words, and removes one trailing s", () => {
-    expect(words("The PFAS Rules of Programs, glass & bus 2nd")).toEqual(["pfa", "rule", "glass", "bus"]);
+  it("lower-cases, drops one-character, function and stop words, and removes one trailing s", () => {
+    // "2nd" is kept: tokens are runs of ASCII letters and digits, no longer only those starting with a letter.
+    expect(words("The PFAS Rules of Programs, glass & bus 2nd")).toEqual(["pfa", "rule", "glass", "bus", "2nd"]);
+  });
+
+  it("keeps two-letter words and numbers: AI, UW, EV, 702, 12", () => {
+    expect(words("AI regulation")).toEqual(["ai", "regulation"]);
+    expect(words("UW tuition")).toEqual(["uw", "tuition"]);
+    expect(words("EV chargers")).toEqual(["ev", "charger"]);
+    expect(words("K-12 funding")).toEqual(["12", "funding"]);
+    expect(words("Section 702")).toEqual(["section", "702"]);
+  });
+
+  it("drops function words, single characters, and never clips an s from a number or a short word", () => {
+    expect(words("the grid")).toEqual(["grid"]);
+    expect(words("U.S. tariffs")).toEqual(["tariff"]);
+    expect(words("acts and bills of the us")).toEqual([]);
+    expect(words("gas bus class 1990s 2026")).toEqual(["gas", "bus", "class", "1990", "2026"]);
+  });
+});
+
+describe("searchIndex: short words and numbers", () => {
+  it('"AI regulation" finds the bill that says "artificial intelligence (AI)" and ranks it above one that only says "regulation"', () => {
+    const ai = bill({ billId: "z-ai", lines: ["Studies artificial intelligence (AI) in banking"] });
+    const reg = bill({ billId: "a-reg", lines: ["Regulation of widgets"], updated: "2026-09-09" });
+    const regs = Array.from({ length: 10 }, () => bill({ lines: ["Regulation of gadgets"] }));
+    const r = searchIndex([reg, ai, ...regs, ...filler(5)], ["AI regulation"], none);
+    expect(ids(r)[0]).toBe("z-ai");
+    expect(ids(searchIndex([ai, ...filler(5)], ["AI"], none))).toEqual(["z-ai"]);
   });
 });
 
@@ -121,11 +148,12 @@ describe("searchIndex: ranking", () => {
 });
 
 describe("searchIndex: matched, subjects, line", () => {
-  it("matched lists the keywords that scored, in request order, at exactly half the words rounded up", () => {
-    const b = bill({ title: "Solar panels wind turbines" });
-    const r = searchIndex([b], ["wind farms", "solar storage grid", "zebra", "solar panels"], none);
-    // "wind farms": 1 of 2 (half) yes; "solar storage grid": 1 of 3 (need 2) no; "zebra" no; "solar panels" 2 of 2.
-    expect(r[0]!.matched).toEqual(["wind farms", "solar panels"]);
+  it("matched lists, in request order, only the keywords whose every content word is in the record", () => {
+    const b = bill({ title: "Solar panels wind turbines", lines: ["Grid storage"] });
+    const r = searchIndex([b], ["wind farms", "solar storage grid", "zebra", "solar panels", "the act"], none);
+    // "wind farms": 1 of 2, no; "solar storage grid": 3 of 3 across title and line, yes; "zebra" no; "solar panels" 2 of 2;
+    // "the act" has no content word, so it can never be matched.
+    expect(r[0]!.matched).toEqual(["solar storage grid", "solar panels"]);
   });
 
   it("a keyword of only stop words matches nothing", () => {
@@ -138,15 +166,34 @@ describe("searchIndex: matched, subjects, line", () => {
     expect(r[0]!.subjects).toEqual([]);
   });
 
-  it("a heading containing every word of a keyword is listed, in the bill's heading order, at most 3", () => {
-    const b = bill({ subjects: ["Water quality", "Dogs", "Clean water", "Water supply", "Water rights", "Rivers"] });
-    const r = searchIndex([b], ["water", "dogs"], none);
-    expect(r[0]!.subjects).toEqual(["Water quality", "Dogs", "Clean water"]);
+  it("a heading containing every word of a two-word keyword is listed, in the bill's heading order, at most 3", () => {
+    const b = bill({ subjects: ["Water quality", "Dog parks", "Quality of drinking water", "Water quality standards", "Water rights", "Rivers"] });
+    const r = searchIndex([b], ["water quality", "dog parks"], none);
+    expect(r[0]!.subjects).toEqual(["Water quality", "Dog parks", "Quality of drinking water"]);
+  });
+
+  it("a two-word keyword whose both words are in a heading lists it", () => {
+    const b = bill({ subjects: ["Taxation", "Interest, dividends, interest rates"], title: "Interest Rates on Late Taxes Act" });
+    expect(searchIndex([b], ["interest rates"], none)[0]!.subjects).toEqual(["Interest, dividends, interest rates"]);
+  });
+
+  it("a keyword with one content word lists no heading, however many headings hold it", () => {
+    const b = bill({ subjects: ["Housing", "Housing finance and home ownership"], title: "Housing rules" });
+    expect(searchIndex([b], ["housing"], none)[0]!.subjects).toEqual([]);
+    const grid = bill({ subjects: ["Electric grid"], title: "Grid rules" });
+    expect(searchIndex([grid], ["the grid"], none)[0]!.subjects).toEqual([]);
+  });
+
+  it("a keyword reduced to one content word by stop-word removal lists no heading", () => {
+    const health = bill({ subjects: ["Health", "Public health"], title: "Health clinics" });
+    expect(searchIndex([health], ["public health"], none)[0]!.subjects).toEqual([]);
+    const taxes = bill({ subjects: ["Transfer and inheritance taxes"], title: "School Freedom Act of 2026", lines: ["State taxes"] });
+    expect(searchIndex([taxes], ["state taxes"], none)[0]!.subjects).toEqual([]);
   });
 
   it("the policy area is listed only if it passes the same test, even when requested", () => {
-    const b = bill({ subjects: ["Energy", "Solar power"], title: "Solar rules" });
-    const r = searchIndex([b], ["solar"], { policyAreas: ["Energy"], memberIds: [] });
+    const b = bill({ subjects: ["Energy", "Solar power"], title: "Solar power rules" });
+    const r = searchIndex([b], ["solar power"], { policyAreas: ["Energy"], memberIds: [] });
     expect(r[0]!.subjects).toEqual(["Solar power"]);
   });
 

@@ -446,7 +446,7 @@ describe("searchRelatedHandler: the index", () => {
   it("uses the index when it is under 72 hours old and makes no upstream request", async () => {
     const d = indexDeps({}, NOW.getTime() - 71 * HOUR);
     const r = await call(d, DRONE);
-    expect(r).toEqual([{ billId: "us-119-s-1", title: "Drone rules", sponsorId: "F000454", matched: ["drone"], subjects: ["Drone rules"], line: null, source: "index" }]);
+    expect(r).toEqual([{ billId: "us-119-s-1", title: "Drone rules", sponsorId: "F000454", matched: ["drone"], subjects: [], line: null, source: "index" }]); // one-word phrase: no heading (item 1)
     expect(d.indexStore.read).toHaveBeenCalledWith("us-119");
     expect(d.fetchJson).not.toHaveBeenCalled();
     expect(d.searchCache.get).not.toHaveBeenCalled();

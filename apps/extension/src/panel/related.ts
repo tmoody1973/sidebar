@@ -164,9 +164,14 @@ export async function findRelated(
       const named = sponsor !== undefined && words(sponsor.last).every((w) => said.has(w)) ? sponsor : undefined;
       // A heading from the index (it holds every word of one search phrase) is one tie; the model's own policy areas never are.
       const heading = Array.isArray(c.subjects) ? c.subjects.find((x) => typeof x === "string" && x.trim() !== "") : undefined;
-      const ties = shared.filter((w) => !TITLE_BOILERPLATE.has(w) && asSaid([w]).length > 0).length + (heading ? 1 : 0);
+      const counted = shared.filter((w) => !TITLE_BOILERPLATE.has(w) && asSaid([w]).length > 0);
+      // The heading is a second fact only when some counted title word is not one of its own words: "rates" in the title
+      // and in "Interest, dividends, interest rates" is one fact counted twice. Same normalisation as the shared words.
+      const headingWords = heading ? new Set(sharedKeywords(heading, heading)) : new Set<string>();
+      const headingTie = heading !== undefined && counted.some((w) => !headingWords.has(w));
+      const ties = counted.length + (headingTie ? 1 : 0);
       if (judgment !== "same policy" && !named && ties < MIN_SHARED_FOR_AREA) continue;
-      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, quoted, named, place, heading), votes, score });
+      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, quoted, named, place, headingTie ? heading : undefined), votes, score });
     }
   }
   // Same policy first; then stronger agreement (2 of 2 before 2 of 3); then the code score.

@@ -19,11 +19,21 @@ const SPONSOR_SHARE = 0.25;
 const MAX_RESULTS = 20;
 const MAX_SUBJECTS = 3;
 
-/** Lower-cased words of letters and digits starting with a letter; no short or stop words; one trailing "s" removed. */
+/** Words that carry no subject on their own; dropped like STOP_WORDS. Two-letter subject words ("AI", "UW", "EV") are kept. */
+export const FUNCTION_WORDS = new Set([
+  "a", "an", "as", "at", "be", "by", "do", "he", "if", "in", "is", "it", "me", "my", "no", "of", "on", "or", "so", "to", "up", "us", "we",
+  "all", "and", "any", "are", "but", "can", "did", "for", "had", "has", "her", "him", "his", "how", "its", "may", "nor", "not", "off",
+  "our", "out", "own", "per", "she", "the", "too", "was", "who", "why", "yet", "you", "act", "acts", "bill", "bills",
+]);
+
+/**
+ * The one tokenizer for bills, phrases and headings: lower-cased runs of ASCII letters and digits; one-character,
+ * function and stop words dropped; one trailing "s" removed from a word over 3 characters not ending in "ss" and not all digits.
+ */
 export function words(text: string): string[] {
-  return (text.toLowerCase().match(/\p{L}[\p{L}\p{N}]*/gu) ?? [])
-    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w))
-    .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
+  return (text.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+    .filter((w) => w.length > 1 && !STOP_WORDS.has(w) && !FUNCTION_WORDS.has(w))
+    .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && !/^\d+$/.test(w) ? w.slice(0, -1) : w));
 }
 
 interface Prepared { bags: Map<string, number>[]; lens: number[]; df: Map<string, number>; avgLen: number }
@@ -91,14 +101,16 @@ export function searchIndex(
   };
   return ranked.map(({ b, i }) => {
     const bag = bags[i]!;
+    // The panel tells the reader the search for a phrase returned this bill: so every content word of it is in the record.
     const matched = keywords.filter((_, k) => {
       const ws = kwWords[k]!;
-      return ws.length > 0 && ws.filter((w) => bag.has(w)).length >= Math.ceil(ws.length / 2);
+      return ws.length > 0 && ws.every((w) => bag.has(w));
     });
-    // A heading counts only if it holds every word of one keyword: one shared common word proves nothing.
+    // A heading counts only if it holds every word of one keyword of at least two content words: a lone word ("housing",
+    // "public health" → "health") is usually in the title too, so the panel would count one fact twice (decision 023).
     const subjects = b.subjects.filter((s) => {
       const have = new Set(words(s));
-      return kwWords.some((ws) => ws.length > 0 && ws.every((w) => have.has(w)));
+      return kwWords.some((ws) => ws.length >= 2 && ws.every((w) => have.has(w)));
     }).slice(0, MAX_SUBJECTS);
     let line: string | null = null;
     let top = 0;

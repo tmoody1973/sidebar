@@ -612,6 +612,22 @@ describe("findRelated: judging slots and no place", () => {
       const shared2 = await run("us", bill(2, "Rent Rules Relief Act", { subjects }));
       expect(shared2.state === "related" && shared2.picks[0]!.reason).not.toContain("files this bill under");
     });
+    describe("the heading must be a second, independent fact", () => {
+      const RATES = "Interest, dividends, interest rates";
+      const utility = (c: Record<string, unknown>, judge = area) =>
+        findRelated({ title: "Utility rates rise again", text: "The utility asked to raise its rate." }, deps({ findIssues: vi.fn(async () => issues({ topics: ["utility rates"], lawmakers: [] })), searchRelated: vi.fn(async () => [c as never]), judgeRelatedMany: judge }), ["us"]);
+      it("a heading whose words include the only shared title word is one fact, not two: no card (decision 023's counterexample)", async () => {
+        expect(await utility(bill(1, "Interest Rates on Late Taxes Act", { subjects: [RATES], matched: ["utility rates"] }))).toMatchObject({ state: "none", reason: "none-matched" });
+      });
+      it("a heading plus a shared title word that is not in the heading is two ties: card, heading sentence first", async () => {
+        const r = await utility(bill(1, "Utility Shutoff Protection Act", { subjects: [RATES] }));
+        expect(r).toMatchObject({ state: "related", picks: [{ match: "same area", reason: `Congress.gov files this bill under \u201C${RATES}\u201D. Title and story both mention: utility.` }] });
+      });
+      it("a heading that did not count as a tie is not cited, even when a same-policy verdict shows the card", async () => {
+        const r = await utility(bill(1, "Interest Rates on Late Taxes Act", { subjects: [RATES] }), same);
+        expect(r).toMatchObject({ state: "related", picks: [{ match: "same policy", reason: "Title and story both mention: rate." }] });
+      });
+    });
     it("a same-policy verdict still shows a bill with no heading and no tie, with no heading sentence", async () => {
       const d = deps({ searchRelated: vi.fn(async () => [bill(1, "Federal Naming Standards Act", { matched: ["AI risk monitoring"] })]), judgeRelatedMany: same });
       const r = await findRelated(page, d, ["us"]);
