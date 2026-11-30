@@ -21,7 +21,7 @@
 
 
 > **Owner approval (2026-11-30, 11:03 CST, Tarik, AskUserQuestion):** every routine decision in this plan takes its RECOMMENDED option. Cross-plan rulings: topic watches are stored in the reader's account as the opt-in, checked nightly on the server (3a W1); the "Moved" and "Hearing" tags are GREY with the word, because amber is reserved for cloud sends (overrides the designs; 3a W6 and 5 D5). Build now (before the ~3:15 PM CST freeze): 0D bill page, 2a settings + onboarding, 0E highlights; the rest after submission.
-> **Not yet approved for building:** D1 and D2 (chamber medians) are neutrality calls under rule 7 — ask Tarik explicitly before Task 1.
+> **D1/D2 approved (2026-11-30, 11:38 CST, Tarik):** stage tiles KEEP the chamber median, with no above/below wording, no differences, no colour, no sorting, and a test that fails on banned ranking words; the cross-party card DROPS its median and keeps the count only. Build on branches; nothing is pushed or deployed until judging ends.
 
 ## Decisions needed from the owner (recommendation first; tasks are written for it)
 
