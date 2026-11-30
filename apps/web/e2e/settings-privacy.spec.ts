@@ -46,6 +46,7 @@ test("On-device only persists across a reload, and removes the cloud line", asyn
 
 test("the privacy rows show the design's defaults and options in order", async ({ page }) => {
   await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "Privacy and AI" })).toBeVisible(); // after the loading state
   const names = async (group: string) => page.getByRole("radiogroup", { name: group }).getByRole("radio").allTextContents();
   expect(await names("AI mode")).toEqual(["On-device only", "On-device first"]);
   expect(await names("Cloud consent")).toEqual(["Ask every time", "Always allow", "Never"]);
