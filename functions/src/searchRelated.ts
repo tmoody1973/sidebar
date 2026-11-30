@@ -154,10 +154,13 @@ export async function searchRelatedHandler(data: unknown, uid: string | undefine
   if ([...memberSettled, ...phraseSettled].every((s) => s.status === "rejected")) throw unavailable();
 
   const fulfilled = (list: PromiseSettledResult<RelatedBill[]>[]) => list.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
-  // A phrase refused or never started (the budget), with no phrase finding a bill, is not "nothing matches":
-  // the panel must say the search is not complete, even when member lists answered.
+  // A phrase refused or never started (the budget) means the search is not complete, whatever the other phrases found:
+  // the panel may then say "no bill matches" only for a place whose every phrase was searched. Member lists are a bonus
+  // source and do not count. The phrases that did answer are already stored, so the reader's Retry asks only for the rest.
+  // ponytail: an incomplete place is reported as unreachable; return partial results with a completeness flag (a new
+  // response shape, behind a request version so installed panels keep working) if a phrase turns out to fail for good.
   const incomplete = phraseSettled.length < keywords.length || phraseSettled.some((s) => s.status === "rejected");
-  if (incomplete && !fulfilled(phraseSettled).some((l) => l.length > 0)) throw unavailable();
+  if (incomplete) throw unavailable();
   // One round-robin over member lists then phrases, so members cannot crowd phrase results out of the twenty.
   // Only lists that answered take part; each phrase keeps its own request-order rank through `matched`.
   return merge(interleave([...fulfilled(memberSettled), ...fulfilled(phraseSettled)]), keywords).slice(0, MAX_RESULTS);

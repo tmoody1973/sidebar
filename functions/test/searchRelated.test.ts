@@ -163,12 +163,13 @@ describe("searchRelatedHandler: one search per phrase", () => {
     expect(only).toEqual(CACHED);
   });
 
-  it("one phrase failing does not hide the others; every search failing is unavailable", async () => {
+  it("one phrase failing makes the search not complete (the phrases that answered are kept for the retry); every search failing is unavailable", async () => {
     const some = deps({ fetchJson: vi.fn(async (url: string) => {
       if (new URL(url).searchParams.get("q") === "community solar") throw new Error("boom");
       return { status: 200, body: { results: wiBody["data centers"] } };
     }) });
-    expect((await call(some, WI)).map((b) => b.billId)).toEqual(["wi-2025-ab-722", "wi-2025-ab-493"]);
+    await expect(call(some, WI)).rejects.toMatchObject({ code: "unavailable" });
+    expect(some.searchCache.set).toHaveBeenCalledWith("wi-2025-data centers", expect.objectContaining({ bills: expect.any(Array) }));
     const none = deps({ fetchJson: vi.fn(async () => { throw new Error("down"); }) });
     await expect(call(none, WI)).rejects.toMatchObject({ code: "unavailable" });
   });
@@ -210,9 +211,8 @@ describe("searchRelatedHandler: Wisconsin phrases run one at a time", () => {
       if (new URL(url).searchParams.get("q") === "community solar") throw new Error("429");
       return { status: 200, body: { results: wiBody[new URL(url).searchParams.get("q")!] } };
     });
-    const r = await call(deps({ fetchJson }), WI);
+    await expect(call(deps({ fetchJson }), WI)).rejects.toMatchObject({ code: "unavailable" }); // not complete: see the next describe
     expect(fetchJson.mock.calls.some((c) => c[0].includes("data+centers") || c[0].includes("data%20centers"))).toBe(true);
-    expect(r.map((b) => b.billId)).toEqual(["wi-2025-ab-722", "wi-2025-ab-493"]);
   });
 });
 
@@ -224,14 +224,14 @@ describe("searchRelatedHandler: Wisconsin time budget", () => {
   };
   const body = (url: string) => ({ status: 200, body: { results: wiBody[new URL(url).searchParams.get("q")!] ?? [] } });
 
-  it("stops starting Wisconsin phrases once 20 seconds have passed and returns what was found", async () => {
+  it("stops starting Wisconsin phrases once 20 seconds have passed; the search is not complete, and what was found is kept for the retry", async () => {
     let advance!: (ms: number) => number;
     const fetchJson = vi.fn(async (url: string) => { advance(21_000); return body(url); });
     const c = clockDeps(NOW, fetchJson);
     advance = c.advance;
-    const r = await call(c.d, WI3);
+    await expect(call(c.d, WI3)).rejects.toMatchObject({ code: "unavailable" });
     expect(fetchJson).toHaveBeenCalledTimes(1);
-    expect(r.map((b) => b.billId)).toEqual(["wi-2025-ab-493", "wi-2025-sb-559"]);
+    expect(c.d.searchCache.set).toHaveBeenCalledTimes(1);
   });
 
   it("the first phrase always runs", async () => {
@@ -364,9 +364,37 @@ describe("searchRelatedHandler: an incomplete search that found nothing is not a
     expect(fetchJson).toHaveBeenCalledTimes(1);
   });
 
-  it("wi: the first phrase finds a bill and the second is refused: the bill is returned", async () => {
+  it("wi: the first phrase finds a bill and the second is refused: still not complete, so the panel can never say 'no bill matches' on it", async () => {
     const d = deps({ fetchJson: vi.fn(async (url: string) => { if (q(url) === "data centers") throw new Error("429"); return { status: 200, body: { results: wiBody[q(url)!] } }; }) });
-    expect((await call(d, WI)).map((b) => b.billId)).toEqual(["wi-2025-ab-493", "wi-2025-sb-559"]);
+    await expect(call(d, WI)).rejects.toMatchObject({ code: "unavailable", message: "The official records could not be reached." });
+  });
+
+  it("wi: the retry is cheap and complete: the phrase that answered comes from the store, only the refused one is asked again", async () => {
+    const store = new Map<string, { bills: typeof CACHED; fetchedAt: number }>();
+    const searchCache = { get: vi.fn(async (k: string) => store.get(k) ?? null), set: vi.fn(async (k: string, v: { bills: typeof CACHED; fetchedAt: number }) => void store.set(k, v)) };
+    let refuse = true;
+    const fetchJson = vi.fn(async (url: string) => { if (q(url) === "data centers" && refuse) throw new Error("429"); return { status: 200, body: { results: wiBody[q(url)!] } }; });
+    const d = deps({ fetchJson, searchCache });
+    await expect(call(d, WI)).rejects.toMatchObject({ code: "unavailable" });
+    refuse = false;
+    fetchJson.mockClear();
+    const r = await call(d, WI);
+    expect(fetchJson.mock.calls.map((c) => q(c[0]))).toEqual(["data centers"]);
+    expect(r.map((b) => b.billId)).toEqual(["wi-2025-ab-493", "wi-2025-ab-722", "wi-2025-sb-559"]);
+  });
+
+  it("us: one GovInfo phrase fails and another finds bills: not complete", async () => {
+    const d = deps({ fetchJson: vi.fn(async (url: string, init?: { body?: string }) => {
+      if (url.includes("/sponsored-legislation")) return { status: 200, body: sponsored };
+      if (String(init?.body).includes("tax breaks")) throw new Error("down");
+      return { status: 200, body: govinfo };
+    }) });
+    await expect(call(d, { jurisdiction: "us", keywords: ["financial", "tax breaks"], memberIds: ["F000454"] })).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  it("us: a member list failing does not make the search incomplete (it is a bonus source)", async () => {
+    const d = deps({ fetchJson: vi.fn(async (url: string) => { if (url.includes("/sponsored-legislation")) throw new Error("down"); return { status: 200, body: govinfo }; }) });
+    expect((await call(d, US)).length).toBeGreaterThan(0);
   });
 
   it("us: every GovInfo phrase fails while the member list answers: unavailable", async () => {
