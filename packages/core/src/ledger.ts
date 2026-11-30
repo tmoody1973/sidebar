@@ -70,6 +70,17 @@ export function createLedger(store: LedgerStore) {
       queue = next.catch(() => undefined);
       return next;
     },
+    // Replaces the wording of one row in place (same id, time and position), in the same queue as append. Only `sent` can
+    // change: it is not what totals count. An unknown id changes nothing. Used to correct a row to the true source once known.
+    amend(id: string, patch: Partial<Pick<LedgerRow, "sent">>): Promise<void> {
+      const next = queue.then(async () => {
+        const rows = await store.read();
+        if (!rows.some((r) => r.id === id)) return;
+        await store.write(rows.map((r) => (r.id === id ? { ...r, ...(patch.sent === undefined ? {} : { sent: patch.sent }) } : r)));
+      });
+      queue = next.catch(() => undefined);
+      return next;
+    },
     list: (): Promise<LedgerRow[]> => store.read(),
     // Stored rows this instance appended (same order as list()); rows dropped by MAX_ROWS are absent.
     async mine(): Promise<LedgerRow[]> {

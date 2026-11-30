@@ -114,3 +114,36 @@ describe("approval groups", () => {
     expect((await ledger.list())[0]!.group).toBe("b");
   });
 });
+
+describe("createLedger.amend", () => {
+  it("replaces the sent text of one row; id, time, position and totals stay", async () => {
+    const ledger = createLedger(memoryStore());
+    const a = await ledger.append(row({ where: "lookup", door: "none", sent: "old" }));
+    await ledger.append(row({ sent: "other" }));
+    const before = await ledger.list();
+    const frozen = JSON.stringify(before);
+    const totalsBefore = await ledger.totals();
+    await ledger.amend(a.id, { sent: "new" });
+    const after = await ledger.list();
+    expect(after.map((r) => r.id)).toEqual(before.map((r) => r.id));
+    expect(after[1]).toEqual({ ...before[1], sent: "new" });
+    expect(after[0]).toEqual(before[0]);
+    expect(JSON.stringify(before)).toBe(frozen); // the old row objects were not mutated
+    expect(await ledger.totals()).toEqual(totalsBefore);
+  });
+  it("an unknown id is a no-op that resolves", async () => {
+    const ledger = createLedger(memoryStore());
+    await ledger.append(row());
+    const before = await ledger.list();
+    await expect(ledger.amend("nope", { sent: "x" })).resolves.toBeUndefined();
+    expect(await ledger.list()).toEqual(before);
+  });
+  it("runs in the same queue as append: an amend and a concurrent append both land", async () => {
+    const ledger = createLedger(memoryStore());
+    const a = await ledger.append(row({ sent: "old" }));
+    await Promise.all([ledger.amend(a.id, { sent: "new" }), ledger.append(row({ sent: "second" })), ledger.amend(a.id, { sent: "newer" })]);
+    const rows = await ledger.list();
+    expect(rows.map((r) => r.sent)).toEqual(["second", "newer"]);
+  });
+});
+

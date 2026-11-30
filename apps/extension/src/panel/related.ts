@@ -103,7 +103,7 @@ export async function findRelated(
 
   const memberIds = [...new Set(issues.lawmakers.flatMap((l) => matchMember(deps.members, { name: l.name }) ?? []))].slice(0, 3);
   onStage?.({ step: "searching", places: chosen });
-  const policyAreas = issues.policyAreas ?? []; // an older prompt or reader gives none
+  const policyAreas = issues.policyAreas ?? []; // a missing or invalid field was already cleaned to [] by the reader (a test double may omit it)
   const settled = await Promise.allSettled(
     chosen.map((p) => deps.searchRelated({ jurisdiction: p, keywords, memberIds: p === "us" ? memberIds : [], withSource: true, ...(p === "us" && policyAreas.length > 0 ? { policyAreas } : {}) })),
   );

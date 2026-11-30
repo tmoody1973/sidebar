@@ -165,4 +165,18 @@ describe("approved cloud reads", () => {
     expect(sentSummary(row(searchSources("wi", "index")))).toBe(live);
     expect(live).toBe("Sent from this page: topic keywords (rent, U.S. tariffs) and 1 lawmaker ID. Article text sent: none.");
   });
+  it("policy areas: the clause is written after member IDs, parses, and leaves the footer unchanged", () => {
+    const rowOf = (ids: string[], areas?: readonly string[]) => [{ task: "Search for related bills", where: "lookup", sent: searchSent(["rent", "U.S. tariffs"], ids, "Congress.gov and GovInfo", "device", areas) }];
+    expect(searchSent(["rent"], ["F000454"], "Open States", "device", ["Arts, Culture, Religion", "Animals"])).toBe(
+      "Search words chosen on your device: rent. Member IDs: F000454. Policy areas: Arts, Culture, Religion, Animals. Sidebar's server then searched Open States.",
+    );
+    expect(searchSent(["rent"], [], "Open States", "cloud", ["Animals"])).toBe("Search words chosen by the cloud model: rent. Policy areas: Animals. Sidebar's server then searched Open States.");
+    expect(searchSent(["rent"], [], "Open States", "device", [])).toBe(searchSent(["rent"], [], "Open States")); // none sent: no clause
+    for (const ids of [[], ["F000454"]]) {
+      const plain = sentSummary(rowOf(ids));
+      expect(sentSummary(rowOf(ids, ["Arts, Culture, Religion", "Animals"]))).toBe(plain);
+      expect(sentSummary(rowOf(ids, ["Animals"]))).toBe(plain);
+    }
+    expect(sentSummary(rowOf([], ["Animals"]))).toBe("Sent from this page: topic keywords only (rent, U.S. tariffs). Article text sent: none.");
+  });
 });

@@ -142,21 +142,23 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
 
 // Stories with no bill number: only search words chosen on the device, member IDs and official policy areas are sent.
 // chosenBy: who picked the words, for the ledger row only; it is not sent to the server.
-// The row is written once the answer says where it came from ("index": Sidebar's own index; "live" or an older function's
-// bare array: the official sites). If the call fails there is no answer, so the row keeps the live wording: the words may have gone upstream.
-// Policy areas are official category names, not article text, and the row's sentence has no slot for them that the footer
-// parser (SEARCH_RE) could survive, so they are not in the row.
+// The row is written BEFORE the request, with the live wording (the worst case: the words may go on to the official
+// sites). Only an answer whose response-level source is "index" corrects it to the index wording. A live answer, a bare
+// array, an unknown source or a failed call leave it as written. If the correction itself fails the row overstates, which
+// is the safe direction; it never fails the search or hides the answer.
 export async function searchRelated({ chosenBy, ...input }: SearchRequest & { chosenBy?: "device" | "cloud" }): Promise<RelatedAnswer> {
   await ensureSignedIn();
-  const write = (source?: "index" | "live") =>
-    ledger.append({ task: "Search for related bills", where: "lookup", door: "none", sent: searchSent(input.keywords, input.memberIds, searchSources(input.jurisdiction, source), chosenBy) });
-  let answer: RelatedAnswer;
-  try {
-    answer = (await timed(`server: search related (${input.jurisdiction})`, () => searchRelatedCallable(input))).data;
-  } catch (error) {
-    await write("live");
-    throw error;
+  const row = await ledger.append({
+    task: "Search for related bills", where: "lookup", door: "none",
+    sent: searchSent(input.keywords, input.memberIds, searchSources(input.jurisdiction, "live"), chosenBy, input.policyAreas),
+  });
+  const answer = (await timed(`server: search related (${input.jurisdiction})`, () => searchRelatedCallable(input))).data;
+  if (!Array.isArray(answer) && answer?.source === "index") {
+    try {
+      await ledger.amend(row.id, { sent: searchSent(input.keywords, input.memberIds, searchSources(input.jurisdiction, "index"), chosenBy, input.policyAreas) });
+    } catch (error) {
+      console.error("Search row could not be corrected to the index wording; it keeps the live wording", error);
+    }
   }
-  await write(Array.isArray(answer) ? "live" : answer?.source);
   return answer;
 }

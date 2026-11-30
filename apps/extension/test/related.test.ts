@@ -593,6 +593,25 @@ describe("findRelated: judging slots and no place", () => {
       const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["rent rules"], lawmakers: [], policyAreas: ["Housing and Community Development"] })), searchRelated: vi.fn(async () => [bill(1, "Rent Relief Act")]), judgeRelatedMany: area });
       expect(await findRelated({ title: "Rent rules tighten", text: "Story." }, d, ["us"])).toMatchObject({ state: "none", reason: "none-matched" });
     });
+    it("a 'different' verdict with a matched heading shows no card", async () => {
+      const no = judgeEach(() => ({ judgment: "different", votes: { agree: 2, asked: 2 } }));
+      const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["rent rules"], lawmakers: [] })), searchRelated: vi.fn(async () => [bill(1, "Rent Relief Act", { subjects: ["Housing"], matched: ["rent rules"] })]), judgeRelatedMany: no });
+      expect(await findRelated({ title: "Rent rules tighten", text: "Story." }, d, ["us"])).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("a heading plus only a boilerplate title word shows no card", async () => {
+      const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["rent rules"], lawmakers: [] })), searchRelated: vi.fn(async () => [bill(1, "Amend Unrelated Matters Act", { subjects: ["Housing"] })]), judgeRelatedMany: area });
+      const r = await findRelated({ title: "Lawmakers amend rent rules", text: "Story." }, d, ["us"]);
+      expect(r).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it.each([["not an array", "Housing"], ["an empty string", [""]], ["a number", [123]], ["blanks", ["  "]], ["null", null]])("malformed subjects (%s) are no heading: same result as no subjects, no heading sentence", async (_n, subjects) => {
+      const base = bill(1, "Rent Relief Act", { matched: ["rent rules"] });
+      const without = await run("us", base);
+      const withBad = await run("us", { ...base, subjects });
+      expect(withBad).toEqual(without);
+      expect(withBad.state).toBe("none"); // one shared word alone still fails rule A
+      const shared2 = await run("us", bill(2, "Rent Rules Relief Act", { subjects }));
+      expect(shared2.state === "related" && shared2.picks[0]!.reason).not.toContain("files this bill under");
+    });
     it("a same-policy verdict still shows a bill with no heading and no tie, with no heading sentence", async () => {
       const d = deps({ searchRelated: vi.fn(async () => [bill(1, "Federal Naming Standards Act", { matched: ["AI risk monitoring"] })]), judgeRelatedMany: same });
       const r = await findRelated(page, d, ["us"]);

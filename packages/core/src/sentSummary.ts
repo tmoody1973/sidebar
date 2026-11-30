@@ -11,8 +11,9 @@ export function lookupSent(label: string, source: string): string {
 }
 
 // chosenBy: which model picked the search words. "cloud" only after the reader approved the related step in the cloud.
-export function searchSent(keywords: readonly string[], memberIds: readonly string[], sources: string, chosenBy: "device" | "cloud" = "device"): string {
-  const members = memberIds.length > 0 ? ` Member IDs: ${memberIds.join(", ")}.` : "";
+// policyAreas: official category names the request sent (the us request only); the clause is absent when none were sent.
+export function searchSent(keywords: readonly string[], memberIds: readonly string[], sources: string, chosenBy: "device" | "cloud" = "device", policyAreas: readonly string[] = []): string {
+  const members = (memberIds.length > 0 ? ` Member IDs: ${memberIds.join(", ")}.` : "") + (policyAreas.length > 0 ? ` Policy areas: ${policyAreas.join(", ")}.` : "");
   const opening = chosenBy === "cloud" ? "Search words chosen by the cloud model" : "Search words chosen on your device";
   return `${opening}: ${keywords.join(", ")}.${members} Sidebar's server then searched ${sources}.`;
 }
@@ -26,7 +27,7 @@ export function searchSources(place: "us" | "wi", source?: "index" | "live"): st
 
 // Inverses of the two builders. Lazy groups anchored on the fixed text, so a keyword like "U.S. tariffs" still reads.
 const LOOKUP_RE = /^Bill number: ([^,]+), .+\. Sidebar's server then asked .+ for this bill\.$/;
-const SEARCH_RE = /^Search words chosen (?:on your device|by the cloud model): (.+?)\.(?: Member IDs: (.+?)\.)? Sidebar's server then searched .+\.$/;
+const SEARCH_RE = /^Search words chosen (?:on your device|by the cloud model): (.+?)\.(?: Member IDs: (.+?)\.)?(?: Policy areas: (.+?)\.)? Sidebar's server then searched .+\.$/;
 
 const CLOUD = " The public summary was sent to the cloud.";
 const SEE_LEDGER = "Sent from this page: see the privacy ledger.";
