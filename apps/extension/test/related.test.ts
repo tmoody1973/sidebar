@@ -574,6 +574,37 @@ describe("findRelated: judging slots and no place", () => {
     expect(titles[4]).toBe("Financial Risk Act Five");
   });
 
+  describe("a Wisconsin index candidate is shown and judged by its official description", () => {
+    const area = judgeEach(() => ({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } }));
+    const story = { title: "School funding formula changes", text: "The school funding formula would change." };
+    const budget = { billId: "wi-2025-ab-50", title: "Mike Johnson life care and early intervention services grants: allocation increased [Sec. 2490]", sponsorId: null, matched: ["school funding"], subjects: [], line: "School funding formula: revenue limit adjustment [Sec. 3201]" };
+    const run = (place: Place, answer: unknown, judge = area) =>
+      findRelated(story, deps({ findIssues: vi.fn(async () => issues({ topics: ["school funding"], lawmakers: [] })), searchRelated: vi.fn(async () => answer as never), judgeRelatedMany: judge }), [place]);
+    it("a multi-line record shows and is judged by its best-matching line, not its first line", async () => {
+      const judge = area;
+      const r = await run("wi", { source: "index", bills: [budget] }, judge);
+      expect(vi.mocked(judge).mock.calls.at(-1)![0].titles).toEqual([budget.line]);
+      expect(r).toMatchObject({ state: "related", picks: [{ title: budget.line, reason: "Official description and story both mention: school, funding, formula." }] });
+    });
+    it("rule A compares the description, not the first line: a first line that shares nothing does not hide the tie, and vice versa", async () => {
+      const firstOnly = { ...budget, title: "School funding formula grants", line: "Mike Johnson life care services [Sec. 2490]" };
+      expect(await run("wi", { source: "index", bills: [firstOnly] })).toMatchObject({ state: "none", reason: "none-matched" });
+    });
+    it("a candidate with no line keeps its title", async () => {
+      const r = await run("wi", { source: "index", bills: [{ ...budget, title: "School funding formula grants", line: null }] });
+      expect(r).toMatchObject({ picks: [{ title: "School funding formula grants", reason: "Official description and story both mention: school, funding, formula." }] });
+    });
+    it("us index and Wisconsin live answers keep the title and the title wording", async () => {
+      const titled = { ...budget, title: "School Funding Formula Act", line: "Revenue limits [Sec. 1]" };
+      const us = await run("us", { source: "index", bills: [{ ...titled, billId: "us-119-hr-1" }] });
+      expect(us).toMatchObject({ picks: [{ title: "School Funding Formula Act", reason: "Title and story both mention: school, funding, formula." }] });
+      const live = await run("wi", { source: "live", bills: [titled] });
+      expect(live).toMatchObject({ picks: [{ title: "School Funding Formula Act", reason: "Title and story both mention: school, funding, formula." }] });
+      const bare = await run("wi", [titled]);
+      expect(bare).toEqual(live);
+    });
+  });
+
   describe("an official heading", () => {
     const area = judgeEach(() => ({ judgment: "same broad area only", votes: { agree: 2, asked: 2 } }));
     const run = (place: Place, c: Record<string, unknown>) =>

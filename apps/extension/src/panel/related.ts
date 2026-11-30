@@ -9,7 +9,9 @@ import type { Page } from "./pipeline";
 import { blockedWords, words } from "./names";
 
 // subjects, line: official headings and description from the nightly index; a function that predates them sends neither.
-type Candidate = { billId: string; title: string; sponsorId: string | null; matched: string[]; subjects?: string[]; line?: string | null };
+// described: set by the panel (never read from the server) for a Wisconsin index answer, whose records have no title:
+// `title` then holds the official description line, and the reason says so.
+type Candidate = { billId: string; title: string; sponsorId: string | null; matched: string[]; subjects?: string[]; line?: string | null; described?: boolean };
 type SearchAnswer = Candidate[] | { source: "index" | "live"; bills: Candidate[] };
 // The answer is an object from the new function and a bare array from an older one; the ledger row (firebase.ts) is the only reader of `source`.
 const billsOf = (a: SearchAnswer): Candidate[] => (Array.isArray(a) ? a : Array.isArray(a?.bills) ? a.bills : []);
@@ -64,7 +66,7 @@ function reasonFor(c: Candidate, shared: string[], m: Member | undefined, place:
   const parts: string[] = [];
   if (heading) parts.push(place === "us" ? `Congress.gov files this bill under \u201C${heading}\u201D.` : `The Wisconsin Legislature's subject index files this bill under \u201C${heading}\u201D.`);
   if (m) parts.push(`Sponsored by ${m.chamber === "Senate" ? "Sen." : "Rep."} ${m.nickname ?? m.first} ${m.last}, who is named in this story.`);
-  if (shared.length > 0) parts.push(`Title and story both mention: ${shared.slice(0, 3).join(", ")}.`);
+  if (shared.length > 0) parts.push(`${c.described ? "Official description" : "Title"} and story both mention: ${shared.slice(0, 3).join(", ")}.`);
   else if (!m && c.matched[0]) parts.push(`Sidebar's search of the official records for \u201C${c.matched[0]}\u201D returned this bill.`);
   return parts.join(" ");
 }
@@ -122,9 +124,13 @@ export async function findRelated(
   const asSaid = (shared: string[]) => shared.flatMap((w) => (said.has(w) ? [w] : said.has(`${w}s`) ? [`${w}s`] : []));
   const lists = settled.flatMap((r, i) => {
     if (r.status !== "fulfilled") return [];
+    // The Wisconsin index has no bill titles: its "title" is one subject-index line, arbitrary for a many-line bill. The
+    // best-matching official description line is what is shown, judged and compared with the story instead.
+    const described = chosen[i] === "wi" && !Array.isArray(r.value) && r.value?.source === "index";
     const ranked = billsOf(r.value)
       // The function is deployed apart from the panel: one that predates `matched` sends none, which means "not known".
-      .map((c): Candidate => ({ ...c, matched: Array.isArray(c.matched) ? c.matched : [] }))
+      .map((c): Candidate => ({ ...c, matched: Array.isArray(c.matched) ? c.matched : [], described }))
+      .map((c) => (described && typeof c.line === "string" && c.line.trim() !== "" ? { ...c, title: c.line.trim() } : c))
       .map((c) => {
         const shared = sharedKeywords(storyWords, c.title);
         return { c, shared, score: 2 * c.matched.length + shared.length + (c.sponsorId ? 1 : 0) };
