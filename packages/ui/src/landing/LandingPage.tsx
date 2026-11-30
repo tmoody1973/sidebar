@@ -221,10 +221,13 @@ function Try({ appHref, repoHref }: Pick<LandingPageProps, "appHref" | "repoHref
           <h3 className="m-0 font-display text-xl font-semibold text-[#101828]">{TRY.extension.title}</h3>
           <p className="m-0 text-sm leading-relaxed text-[#475467]">{TRY.extension.needs}</p>
           <p className="m-0 leading-relaxed text-[#344054]">{TRY.extension.status}</p>
-          <pre className="m-0 overflow-x-auto rounded-lg border border-[#E4E7EC] bg-[#F6F7F9] px-4 py-3 font-mono text-[13px] leading-relaxed text-[#101828]"><code>{TRY.extension.commands}</code></pre>
+          <a className={`${PRIMARY} self-start`} href={TRY.extension.download.href} download>{TRY.extension.download.label}</a>
           <ol className="m-0 flex list-decimal flex-col gap-2 pl-5 leading-relaxed text-[#344054] marker:font-semibold marker:text-[#101828]">
             {TRY.extension.steps.map((s) => <li key={s}>{s}</li>)}
           </ol>
+          <Link className={`${INLINE} self-start`} href={TRY.extension.setup.href}>{TRY.extension.setup.label}</Link>
+          <p className="m-0 text-sm leading-relaxed text-[#475467]">{TRY.extension.fromSource}</p>
+          <pre className="m-0 overflow-x-auto rounded-lg border border-[#E4E7EC] bg-[#F6F7F9] px-4 py-3 font-mono text-[13px] leading-relaxed text-[#101828]"><code>{TRY.extension.commands}</code></pre>
           <Link className={`${INLINE} self-start`} href={repoHref}>{TRY.code}</Link>
         </div>
       </div>

@@ -93,19 +93,19 @@ Sidebar drops any search phrase that has a word of the surname of a lawmaker its
 
 ## Setup for judges
 
-You need **Google Chrome 139 or later on a desktop or laptop**. Other Chromium browsers expose the interface but not the model; Sidebar says "Sidebar needs Google Chrome" there.
+You need **Google Chrome 139 or later on a desktop or laptop**. Other Chromium browsers expose the interface but not the model; Sidebar says "Sidebar needs Google Chrome" there. Nothing to build: the extension comes ready to load. The full steps are at https://sidebar-law.web.app/setup.
 
-1. Build the extension (Node 22+ and pnpm 10):
-   ```bash
-   pnpm install
-   pnpm -F extension build
-   ```
-2. In Google Chrome open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose `apps/extension/dist`.
-3. Open a news story that cites a bill number, click the puzzle-piece icon, then **Sidebar**.
+1. Download [`sidebar-extension-0.1.0.zip`](https://sidebar-law.web.app/download/sidebar-extension-0.1.0.zip) and unzip it.
+2. In Google Chrome open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose the unzipped folder.
+3. Pin **Sidebar** from the puzzle-piece menu, open a news story that cites a bill number, then click the Sidebar icon.
 4. The first time, click **Get the on-device model**. Chrome downloads about 4 GB once; this took about 3 minutes plus a minute or two of preparation in our test. It needs about 22 GB free disk.
 5. Click **Read this article**. Save a bill, then **Open my docket** or **Open on the web**.
 
+**Without the on-device model** (still downloading, or a computer that cannot run it) the panel says so and offers **Continue with cloud**. That opens a consent card, "Use the cloud for this article?", which names the article and says exactly what would be sent; nothing leaves until you press **Send article text**. This is the hybrid design working, not an error. Saving bills, the docket and the privacy ledger work the same either way.
+
 The website at https://sidebar-law.web.app shows the same docket after **Open on the web**. Inside the extension, summaries are always written on the device; on the website they appear only where Chrome makes the on-device model available.
+
+**Build from source instead** (for reviewing the code; Node 22+ and pnpm 10): run `pnpm install` and `pnpm -F extension build`, then choose `apps/extension/dist` in step 2. `pnpm package:extension` builds the same zip judges download into `release/` (it refuses to pack source maps, env files, an App Check debug token or any key other than the public Firebase web config).
 
 ### Running locally (developers)
 
