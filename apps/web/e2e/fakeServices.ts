@@ -4,6 +4,7 @@ import { createLedger, memoryStore, type BillAction, type BillRecord, type Ledge
 import type { ModelStatus } from "@sidebar/ai";
 import { deleteEverything, exportData, localStorageAiMode, localStorageConsent, localStorageSettings, type DocketEntry, type SettingsStore } from "@sidebar/ui";
 import type { Services } from "../src/services";
+import { SIGNED_OUT, SIGN_OUT_FAILED } from "../src/signOutMessages";
 
 const FAKE = new URLSearchParams(globalThis.location?.search ?? "").get("fake");
 
@@ -169,8 +170,8 @@ export const services: Services = {
   // Fake only: nothing is signed out. `?signout=fails` shows the failure line.
   signOut: async () =>
     new URLSearchParams(globalThis.location?.search ?? "").get("signout") === "fails"
-      ? { message: "Could not sign out. Check your connection and try again.", docketChanged: false }
-      : { message: "Signed out. Bills you saved with Google are still in that account; sign in again to see them.", docketChanged: true },
+      ? { message: SIGN_OUT_FAILED, docketChanged: false }
+      : { message: SIGNED_OUT, docketChanged: true },
   loadEntries: async () => {
     if (FAKE === "loading") return never<DocketEntry[]>();
     if (FAKE === "empty" || new URLSearchParams(globalThis.location?.search ?? "").has("deleted")) return [];

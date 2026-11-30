@@ -98,13 +98,52 @@ describe("deleteEverything", () => {
     expect(calls).not.toContain("settings.clear");
   });
 
-  it("requires-recent-login: relogin, with the bills and this computer's data already deleted", async () => {
-    const { deps, calls, settings } = setup({
-      deleteAccount: async () => Promise.reject(Object.assign(new Error("stale"), { code: "auth/requires-recent-login" })),
-    });
-    expect(await deleteEverything(deps)).toEqual({ kind: "relogin" });
+  const stale = () => Object.assign(new Error("stale"), { code: "auth/requires-recent-login" });
+
+  it("anonymous account, stale sign-in: the data is gone and an empty anonymous account remains (no 'sign in again')", async () => {
+    const { deps, calls, settings } = setup({ deleteAccount: async () => Promise.reject(stale()) });
+    expect(await deleteEverything(deps)).toEqual({ kind: "anonymous-left" });
     expect(calls).toContain("settings.clear");
     expect(await settings.get("personalContext")).toBe("");
+  });
+
+  it("Google account, stale sign-in: asks Google to confirm, then deletes the account once more", async () => {
+    let attempts = 0;
+    const calls: string[] = [];
+    const { deps } = setup({
+      deleteAccount: async () => {
+        calls.push("deleteAccount");
+        if (attempts++ === 0) throw stale();
+      },
+      reauthenticate: async () => void calls.push("reauthenticate"),
+    });
+    expect(await deleteEverything(deps)).toEqual({ kind: "done" });
+    expect(calls).toEqual(["deleteAccount", "reauthenticate", "deleteAccount"]);
+  });
+
+  it("Google account, confirmation not completed: relogin, data already deleted, the account remains", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { deps, settings } = setup({ deleteAccount: async () => Promise.reject(stale()), reauthenticate: async () => Promise.reject(new Error("popup closed")) });
+    expect(await deleteEverything(deps)).toEqual({ kind: "relogin" });
+    expect(await settings.get("personalContext")).toBe("");
+  });
+
+  it("Google account, confirmed but the second attempt fails: the account could not be deleted", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let n = 0;
+    const { deps } = setup({
+      deleteAccount: async () => Promise.reject(n++ === 0 ? stale() : Object.assign(new Error("net"), { code: "auth/network-request-failed" })),
+      reauthenticate: async () => undefined,
+    });
+    expect(await deleteEverything(deps)).toEqual({ kind: "failed", stage: "account" });
+  });
+
+  it("a stale sign-in is never retried more than once", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const deleteAccount = vi.fn(async () => Promise.reject(stale()));
+    const { deps } = setup({ deleteAccount, reauthenticate: async () => undefined });
+    await deleteEverything(deps);
+    expect(deleteAccount).toHaveBeenCalledTimes(2);
   });
 
   it("any other account error is failed", async () => {

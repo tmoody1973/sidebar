@@ -3,7 +3,7 @@
 // Run through `pnpm package:extension`, which builds first. Refuses to pack anything that should not ship.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const root = join(import.meta.dirname, "..");
@@ -44,3 +44,10 @@ rmSync(zipPath, { force: true });
 // -X leaves out macOS extra attributes; the files sit at the zip root because zip runs inside dist.
 execFileSync("zip", ["-r", "-X", "-q", zipPath, "."], { cwd: dist, stdio: "inherit" });
 console.log(`${relative(root, zipPath)} (${(statSync(zipPath).size / 1024).toFixed(0)} KB)`);
+
+// The website serves the same zip at /download/ (its /setup page links to it). The folder is gitignored; the copy is
+// refreshed here so every web build made after packaging carries it (`pnpm build:web` does both).
+const webDownload = join(root, "apps/web/public/download");
+mkdirSync(webDownload, { recursive: true });
+copyFileSync(zipPath, join(webDownload, `sidebar-extension-${version}.zip`));
+console.log(`${relative(root, join(webDownload, `sidebar-extension-${version}.zip`))} (copy for the website)`);

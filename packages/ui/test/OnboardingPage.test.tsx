@@ -47,7 +47,7 @@ describe("OnboardingPage: the design's frame", () => {
     expect(screen.getByText("It looks up public records")).toBeTruthy();
     expect(screen.getByText("Only a bill number or a few topic words are sent, to official legislative sources.")).toBeTruthy();
     expect(screen.getByText("It asks before using the cloud")).toBeTruthy();
-    expect(screen.getByText("Very long bills, and computers without the on-device model, need a bigger model. Sidebar asks first and shows exactly what will be sent.")).toBeTruthy();
+    expect(screen.getByText("Very long bills, and computers without the on-device model, need a bigger model. Sidebar asks first and shows exactly what will be sent, unless you chose Always allow for public bill summaries.")).toBeTruthy();
   });
 
   it("has the four steps in the design's order", () => {
@@ -86,6 +86,31 @@ describe("OnboardingPage: the install steps (website)", () => {
     page("available", { scope: "extension", install: null });
     expect(screen.queryByRole("region", { name: "Install Sidebar in Chrome" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Download Sidebar for Chrome" })).toBeNull();
+  });
+});
+
+describe("OnboardingPage: one primary action", () => {
+  const blue = (el: HTMLElement) => el.className.includes("bg-[#1F4FD8]");
+  const black = (el: HTMLElement) => el.className.includes("bg-[#101828]");
+
+  it("website with the install block: Download is the only blue button; the model button and Go to my docket are secondary", async () => {
+    page("downloadable");
+    expect(blue(screen.getByRole("link", { name: "Download Sidebar for Chrome" }))).toBe(true);
+    expect(blue(await screen.findByRole("button", { name: "Get the on-device model" }))).toBe(false);
+    expect(black(screen.getByRole("link", { name: "Go to my docket" }))).toBe(false);
+    const blueOnes = [...document.querySelectorAll("a, button")].filter((e) => blue(e as HTMLElement)).map((e) => e.textContent);
+    expect(blueOnes).toEqual(["Download Sidebar for Chrome"]);
+  });
+
+  it("a store listing does not add a second primary while the install block shows", () => {
+    page("downloadable", { installUrl: "https://chromewebstore.google.com/detail/x" });
+    expect(blue(screen.getByRole("link", { name: "Add to Chrome" }))).toBe(false);
+  });
+
+  it("the extension has no install block, so the design's own emphasis stays", async () => {
+    page("downloadable", { scope: "extension", install: null });
+    expect(blue(await screen.findByRole("button", { name: "Get the on-device model" }))).toBe(true);
+    expect(black(screen.getByRole("link", { name: "Go to my docket" }))).toBe(true);
   });
 });
 

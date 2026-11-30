@@ -36,7 +36,7 @@ const CIRCLE: Record<StepView["state"], string> = {
 };
 
 // NEW WORDING for the owner to review (plan 2A): the install block, the third card's corrected claim about what is sent, the step 3 label.
-const CARD3 = "Very long bills, and computers without the on-device model, need a bigger model. Sidebar asks first and shows exactly what will be sent.";
+const CARD3 = "Very long bills, and computers without the on-device model, need a bigger model. Sidebar asks first and shows exactly what will be sent, unless you chose Always allow for public bill summaries.";
 const REQUIREMENTS =
   "Needs Google Chrome 139 or later on a desktop or laptop. The on-device model is a one-time download of about 4 GB and needs about 22 GB of free disk space.";
 const INSTALL_STEPS = [
@@ -152,7 +152,7 @@ export function OnboardingPage({ settings, scope, model, docketHref, installUrl,
           aside={
             (canDownload || status === "downloading" || status === "preparing") && !skipped ? (
               <div className="flex flex-wrap gap-2">
-                {canDownload && <Button variant="primary" className={PRIMARY} onPress={download}>{status === "failed" ? "Try again" : "Get the on-device model"}</Button>}
+                {canDownload && <Button variant={install ? "secondary" : "primary"} className={install ? SECONDARY : PRIMARY} onPress={download}>{status === "failed" ? "Try again" : "Get the on-device model"}</Button>}
                 {skipButton}
               </div>
             ) : undefined
@@ -181,7 +181,7 @@ export function OnboardingPage({ settings, scope, model, docketHref, installUrl,
           aside={
             scope === "website" ? (
               installUrl ? (
-                <a href={installUrl} className={`${PRIMARY} ${LINK_BUTTON} ${FOCUS}`}>Add to Chrome</a>
+                <a href={installUrl} className={`${install ? SECONDARY : PRIMARY} ${LINK_BUTTON} ${FOCUS}`}>Add to Chrome</a>
               ) : (
                 <a href="#install" className={`${SECONDARY} ${LINK_BUTTON} ${FOCUS}`}>How to add the extension</a>
               )
@@ -243,7 +243,7 @@ export function OnboardingPage({ settings, scope, model, docketHref, installUrl,
 
       <div className="flex w-full max-w-[1040px] flex-wrap items-center justify-between gap-3">
         <div className="text-[13px] text-[#475467]">No account needed. You can sign in later to sync across devices.</div>
-        <a href={docketHref} className={`box-border flex h-12 items-center rounded-lg bg-[#101828] px-5 text-[15px] font-semibold text-white no-underline ${FOCUS}`}>Go to my docket</a>
+        <a href={docketHref} className={`box-border flex h-12 items-center rounded-lg px-5 text-[15px] font-semibold no-underline ${install ? "border border-[#D0D5DD] bg-white text-[#101828]" : "bg-[#101828] text-white"} ${FOCUS}`}>Go to my docket</a>
       </div>
     </div>
   );

@@ -17,12 +17,12 @@ import {
   type SettingsStore,
 } from "@sidebar/ui";
 import { deleteMyData, exportMyData } from "./account";
+import { SIGNED_OUT, SIGNED_OUT_NO_SESSION, SIGN_OUT_FAILED } from "./signOutMessages";
 import { consumePass, hasGoogle, linkGoogleMessage, moveIntoGoogleAccount } from "./auth";
 import { auth, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
 
-// NEW WORDING (owner request, 2026-11-30).
-export const SIGNED_OUT = "Signed out. Bills you saved with Google are still in that account; sign in again to see them.";
-export const SIGN_OUT_FAILED = "Could not sign out. Check your connection and try again.";
+export { SIGNED_OUT, SIGNED_OUT_NO_SESSION, SIGN_OUT_FAILED };
+
 
 export interface WebUser {
   email: string | null;
@@ -99,11 +99,17 @@ export const services: Services = {
       // Written like the sign-in rows: one "account" row for the request Sidebar's code starts.
       await ledger.append({ task: "Sign out", where: "account", door: "none", sent: "Sign-out request" });
       await signOut(auth);
-      await ensureSignedIn(); // a fresh anonymous session, as for a new visitor; the docket reloads empty
-      return { message: SIGNED_OUT, docketChanged: true };
     } catch (error) {
       console.error("Sign-out failed", error);
       return { message: SIGN_OUT_FAILED, docketChanged: false };
+    }
+    // Signed out: the docket must reload either way, so Google's bills never stay on screen.
+    try {
+      await ensureSignedIn(); // a fresh anonymous session, as for a new visitor; the docket reloads empty
+      return { message: SIGNED_OUT, docketChanged: true };
+    } catch (error) {
+      console.error("Could not start a new session after signing out", error);
+      return { message: SIGNED_OUT_NO_SESSION, docketChanged: true };
     }
   },
   loadEntries: async () => listDocket(db, await ensureSignedIn(), ledger),

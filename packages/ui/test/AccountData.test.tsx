@@ -115,7 +115,7 @@ describe("Delete everything", () => {
     render(<AccountData scope="website" account={base({ deleteEverything })} />);
     const dialog = await openDialog();
     expect(within(dialog).getByRole("heading", { name: "Delete everything?" })).toBeTruthy();
-    expect(within(dialog).getByText("This deletes your saved bills and your Sidebar account, and the settings and privacy ledger this website keeps on this computer. If you opened this website from the extension, the extension uses the same account. This cannot be undone. Use Export my data first if you want a copy.")).toBeTruthy();
+    expect(within(dialog).getByText("This deletes your saved bills and your Sidebar account, and the settings and privacy ledger this website keeps on this computer. If you opened this website from the extension, the extension uses the same account. This cannot be undone. The privacy ledger is cleared as part of this, so it will not show this deletion. Use Export my data first if you want a copy.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(deleteEverything).not.toHaveBeenCalled();
@@ -139,10 +139,11 @@ describe("Delete everything", () => {
 
   it.each([
     [{ kind: "offline" }, "You are offline. Nothing was deleted."],
-    [{ kind: "relogin" }, "Your saved bills and this computer's Sidebar data are deleted. Sign in with Google again, then press Delete everything to remove the account itself."],
+    [{ kind: "relogin" }, "Your saved bills and this computer's Sidebar data are deleted. Google needs to confirm it is you before the account itself can go: press Delete everything again and confirm when asked."],
+    [{ kind: "anonymous-left" }, "Your saved bills and this computer's Sidebar data were deleted. An empty anonymous account remains; it holds no data."],
     [{ kind: "failed", stage: "none" }, "Could not delete everything. Nothing was deleted. Try again."],
     [{ kind: "failed", stage: "partial" }, "Could not delete everything. Some of your saved bills may already be deleted, and nothing on this computer was changed. Press Delete everything again to finish."],
-    [{ kind: "failed", stage: "local" }, "Your saved bills and account record are deleted, but the settings and privacy ledger on this computer could not be cleared. Press Delete everything again."],
+    [{ kind: "failed", stage: "local" }, "Your saved bills and account record are deleted, but the settings and privacy ledger on this computer may not be fully cleared. Press Delete everything again."],
     [{ kind: "failed", stage: "account" }, "Your saved bills and this computer's Sidebar data are deleted, but the account itself could not be deleted. Check your connection, then press Delete everything again."],
   ] as const)("%o is stated in a sentence and the host is not told it is done", async (result, sentence) => {
     const onDeleted = vi.fn();

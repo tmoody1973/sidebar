@@ -110,7 +110,7 @@ You need **Google Chrome 139 or later on a desktop or laptop**. Other Chromium b
 
 The website's **/setup** page has the same steps with a download link (it is also linked from the landing page's install button and the navigation's "Get the extension"), and a fresh install of the extension opens its own setup page once. The website at https://sidebar-law.web.app shows the same docket after **Open on the web**. Inside the extension, summaries are always written on the device; on the website they appear only where Chrome makes the on-device model available.
 
-**Build from source instead** (for reviewing the code; Node 22+ and pnpm 10): run `pnpm install` and `pnpm -F extension build`, then choose `apps/extension/dist` in step 2. `pnpm package:extension` builds the same zip judges download into `release/` (it refuses to pack source maps, env files, an App Check debug token or any key other than the public Firebase web config).
+**Build from source instead** (for reviewing the code; Node 22+ and pnpm 10): run `pnpm install` and `pnpm -F extension build`, then choose `apps/extension/dist` in step 2. `pnpm package:extension` builds the same zip judges download into `release/` and copies it to `apps/web/public/download/` for the website; build the site for deploy with `pnpm build:web` so the zip is in it (it refuses to pack source maps, env files, an App Check debug token or any key other than the public Firebase web config).
 
 A bill page has four tabs. **Overview** (stage dates, the plain-language summary) and **History** (every official action, newest first) are built. **Second opinion** and **Lobbying** open, and say plainly that they are not built yet; the Overview's "Ask about this bill" and "Take action" cards say the same.
 
