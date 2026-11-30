@@ -3,6 +3,7 @@ import { getAppCheck } from "firebase-admin/app-check";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { onCall } from "firebase-functions/https";
+import { onSchedule } from "firebase-functions/scheduler";
 import { defineSecret } from "firebase-functions/params";
 import type { BillRecord } from "@sidebar/core";
 import { lookupBillHandler, createTtlCache } from "./lookupBill";
@@ -11,6 +12,8 @@ import { mintSignInPassHandler } from "./mintSignInPass";
 import { searchRelatedHandler, type RelatedBill } from "./searchRelated";
 import { issueAppCheckTokenHandler } from "./issueAppCheckToken";
 import { realFetchJson, realFetchText } from "./upstream";
+import { realFetchBytes, realFetchText as realFetchIndexPage, runNightlyBuild } from "./index/build";
+import { createIndexStore, firestoreDocs } from "./index/store";
 
 initializeApp();
 
@@ -78,3 +81,18 @@ export const issueAppCheckToken = onCall({ maxInstances: 5 }, (request) =>
   }),
 );
 
+
+// Every night: an index of official bill descriptions and subject headings (Congress and Wisconsin), for related-bill search.
+// No retries: a failed night leaves the last good index in place, and the next night tries again.
+export const buildBillIndex = onSchedule(
+  { schedule: "30 4 * * *", timeZone: "America/Chicago", memory: "2GiB", timeoutSeconds: 540, maxInstances: 1, retryCount: 0 },
+  () =>
+    runNightlyBuild({
+      fetchBytes: realFetchBytes,
+      fetchText: realFetchIndexPage,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      // Server-only collection: no Firestore rule matches billIndex.
+      store: createIndexStore(firestoreDocs(getFirestore())),
+      now: () => new Date(),
+    }),
+);

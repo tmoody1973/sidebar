@@ -1,0 +1,408 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const logged = vi.hoisted(() => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() }));
+vi.mock("firebase-functions/logger", () => logged);
+
+import { buildCongress, buildWisconsin, runNightlyBuild, type IndexStore } from "../src/index/build";
+import { createIndexStore, type DocStore } from "../src/index/store";
+import type { IndexedBill } from "../src/index/types";
+
+const NOW = new Date("2026-11-30T09:30:00Z");
+
+beforeEach(() => {
+  logged.error.mockClear();
+  logged.warn.mockClear();
+  logged.info.mockClear();
+});
+
+// ---------- fakes ----------
+
+/** A zip of stored (method 0) entries, assembled by hand. */
+function zipOf(files: Record<string, string>): Uint8Array {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text);
+    const nameBuf = Buffer.from(name);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    const part = Buffer.concat([local, nameBuf, data]);
+    locals.push(part);
+    centrals.push(Buffer.concat([central, nameBuf]));
+    offset += part.length;
+  }
+  const centralAll = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(centrals.length, 8);
+  eocd.writeUInt16LE(centrals.length, 10);
+  eocd.writeUInt32LE(centralAll.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, centralAll, eocd]);
+}
+
+const TYPE_TAG: Record<string, string> = { hr: "HR", s: "S", hjres: "HJRES", sjres: "SJRES" };
+function billXml(type: string, n: number, over: { sponsor?: boolean; subjects?: boolean; updated?: boolean } = {}): string {
+  const { sponsor = true, subjects = true, updated = true } = over;
+  return `<billStatus><bill><number>${n}</number><type>${TYPE_TAG[type]}</type><congress>119</congress><title>Bill ${type} ${n}</title>` +
+    (sponsor ? "<sponsors><item><bioguideId>A000001</bioguideId></item></sponsors>" : "") +
+    (updated ? "<latestAction><actionDate>2026-01-02</actionDate></latestAction>" : "") +
+    (subjects ? "<policyArea><name>Energy</name></policyArea>" : "") +
+    "</bill></billStatus>";
+}
+const archive = (type: string, count: number, over: Parameters<typeof billXml>[2] = {}, junk = 0): Uint8Array => {
+  const files: Record<string, string> = {};
+  for (let i = 1; i <= count; i++) files[`BILLSTATUS-119${type}${i}.xml`] = billXml(type, i, over);
+  for (let i = 0; i < junk; i++) files[`BILLSTATUS-119${type}-junk${i}.xml`] = "<not a bill/>";
+  return zipOf(files);
+};
+const congressUrl = (type: string) => `https://www.govinfo.gov/bulkdata/BILLSTATUS/119/${type}/BILLSTATUS-119-${type}.zip`;
+
+function memoryStore(prior: number | null = null): IndexStore & { write: ReturnType<typeof vi.fn> } {
+  return {
+    read: vi.fn(async () => null),
+    write: vi.fn(async () => {}),
+    count: vi.fn(async () => prior),
+  } as unknown as IndexStore & { write: ReturnType<typeof vi.fn> };
+}
+
+// ---------- buildCongress ----------
+
+describe("buildCongress", () => {
+  const archives = (): Record<string, Uint8Array> => ({ hr: archive("hr", 4), s: archive("s", 3), hjres: archive("hjres", 2), sjres: archive("sjres", 1) });
+
+  it("reads the four archives, parses every bill and stores one index", async () => {
+    const zips = archives();
+    const fetchBytes = vi.fn(async (url: string) => zips[url.split("/")[6]!]!);
+    const store = memoryStore();
+    const result = await buildCongress({ fetchBytes, store, now: () => NOW }, 119);
+    expect(result).toEqual({ id: "us-119", count: 10 });
+    expect(fetchBytes.mock.calls.map((c) => c[0])).toEqual(["hr", "s", "hjres", "sjres"].map(congressUrl));
+    expect(store.write).toHaveBeenCalledTimes(1);
+    const [id, bills, builtAt] = store.write.mock.calls[0] as [string, IndexedBill[], number];
+    expect(id).toBe("us-119");
+    expect(builtAt).toBe(NOW.getTime());
+    expect(bills).toHaveLength(10);
+    expect(bills.every((b) => b && b.billId.startsWith("us-119-"))).toBe(true);
+    expect(new Set(bills.map((b) => b.billId.split("-")[2]))).toEqual(new Set(["hr", "s", "hjres", "sjres"]));
+  });
+
+  it("asks for one archive at a time", async () => {
+    const zips = archives();
+    let open = 0;
+    let most = 0;
+    const fetchBytes = async (url: string) => {
+      open++;
+      most = Math.max(most, open);
+      await Promise.resolve();
+      open--;
+      return zips[url.split("/")[6]!]!;
+    };
+    await buildCongress({ fetchBytes, store: memoryStore(), now: () => NOW }, 119);
+    expect(most).toBe(1);
+  });
+
+  it("one archive failing fails the Congress build and writes nothing", async () => {
+    const zips = archives();
+    const fetchBytes = vi.fn(async (url: string) => {
+      if (url.includes("/sjres/")) throw new Error("HTTP 503 from www.govinfo.gov/bulkdata/BILLSTATUS/119/sjres/BILLSTATUS-119-sjres.zip");
+      return zips[url.split("/")[6]!]!;
+    });
+    const store = memoryStore();
+    await expect(buildCongress({ fetchBytes, store, now: () => NOW }, 119)).rejects.toThrow(/503/);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("zero bills is a failure, not an empty index", async () => {
+    const fetchBytes = async () => zipOf({ "readme.txt": "nothing here" });
+    const store = memoryStore();
+    await expect(buildCongress({ fetchBytes, store, now: () => NOW }, 119)).rejects.toThrow(/no bills/i);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("a build with fewer than half of last night's bills is refused and the old index stays", async () => {
+    const store = memoryStore(2000);
+    const fetchBytes = async (url: string) => archives()[url.split("/")[6]!]!;
+    const attempt = buildCongress({ fetchBytes, store, now: () => NOW }, 119);
+    await expect(attempt).rejects.toThrow(/10.*2000|2000.*10/);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("exactly half of last night's bills is accepted", async () => {
+    const store = memoryStore(20);
+    const fetchBytes = async (url: string) => archives()[url.split("/")[6]!]!;
+    await expect(buildCongress({ fetchBytes, store, now: () => NOW }, 119)).resolves.toEqual({ id: "us-119", count: 10 });
+  });
+
+  it("the first build ever has nothing to compare with and is stored", async () => {
+    const store = memoryStore(null);
+    const fetchBytes = async (url: string) => archives()[url.split("/")[6]!]!;
+    await buildCongress({ fetchBytes, store, now: () => NOW }, 119);
+    expect(store.write).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails and stores nothing when a field's coverage collapses (the source's layout changed)", async () => {
+    for (const over of [{ sponsor: false }, { updated: false }, { subjects: false }] as const) {
+      const fetchBytes = async (url: string) => (url.includes("/hr/") ? archive("hr", 10, over) : archive(url.split("/")[6]!, 1));
+      const store = memoryStore();
+      await expect(buildCongress({ fetchBytes, store, now: () => NOW }, 119)).rejects.toThrow(/coverage/i);
+      expect(store.write).not.toHaveBeenCalled();
+    }
+  });
+
+  it("skips files that do not parse and logs how many, up to 5% of an archive", async () => {
+    // 3 of 100 files are junk in every archive.
+    const fetchBytes = async (url: string) => archive(url.split("/")[6]!, 97, {}, 3);
+    const store = memoryStore();
+    const result = await buildCongress({ fetchBytes, store, now: () => NOW }, 119);
+    expect(result.count).toBe(97 * 4);
+    expect(JSON.stringify(logged.warn.mock.calls)).toMatch(/skipped/i);
+    expect(JSON.stringify(logged.warn.mock.calls)).toMatch(/12/);
+  });
+
+  it("fails when more than 5% of an archive's files do not parse", async () => {
+    const fetchBytes = async (url: string) => (url.includes("/hr/") ? archive("hr", 90, {}, 10) : archive(url.split("/")[6]!, 5));
+    const store = memoryStore();
+    await expect(buildCongress({ fetchBytes, store, now: () => NOW }, 119)).rejects.toThrow(/did not parse/i);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+});
+
+// ---------- buildWisconsin ----------
+
+const WI = "https://docs.legis.wisconsin.gov";
+const FIRST = `${WI}/document/subjectindex/2025/A`;
+const pageUrl = (n: number) => `${WI}/2025/related/subject_index/index/p${n}?down=1`;
+/** One page: headings h0..h(k-1), each with one bill; `down` is the Down link (absent on none). */
+function wiPage(firstHeading: number, headings: number, down: string | null): string {
+  let html = "<html><body>";
+  for (let i = firstHeading; i < firstHeading + headings; i++) {
+    html += `<div class="qsSubject x"><a class="reference" href="/x/${i}">h${i}</a>Heading ${i}</div>`;
+    html += `<div class="qsAbstract x">Line for bill ${i} - <a rel="session/2025/REG/AB${i + 1}">AB${i + 1}</a></div>`;
+  }
+  if (down) html += `<div class='navigation'><a href='${down}'>Down</a></div>`;
+  return html + "</body></html>";
+}
+/** Three pages of 40 headings (120 headings, 120 bills). The last page's Down link points to itself, as the real one does. */
+const threePages = (): Record<string, string> => ({
+  [FIRST]: wiPage(0, 40, pageUrl(2)),
+  [pageUrl(2)]: wiPage(40, 40, pageUrl(3)),
+  [pageUrl(3)]: wiPage(80, 40, pageUrl(3)),
+});
+const fakeFetchText = (pages: Record<string, string>) => vi.fn(async (url: string) => {
+  const html = pages[url];
+  if (html === undefined) throw new Error(`HTTP 404 from ${new URL(url).host}${new URL(url).pathname}`);
+  return html;
+});
+
+describe("buildWisconsin", () => {
+  it("follows Down links until the walk ends, waits 300 ms between pages, and stores one record per bill", async () => {
+    const fetchText = fakeFetchText(threePages());
+    const sleep = vi.fn(async () => {});
+    const store = memoryStore();
+    const result = await buildWisconsin({ fetchText, sleep, store, now: () => NOW }, 2025);
+    expect(result).toEqual({ id: "wi-2025", count: 120 });
+    // The self-pointing last link ends the walk: three pages, no fourth fetch.
+    expect(fetchText.mock.calls.map((c) => c[0])).toEqual([FIRST, pageUrl(2), pageUrl(3)]);
+    expect(sleep.mock.calls).toEqual([[300], [300]]);
+    const [id, bills, builtAt] = store.write.mock.calls[0] as [string, IndexedBill[], number];
+    expect(id).toBe("wi-2025");
+    expect(builtAt).toBe(NOW.getTime());
+    expect(bills).toHaveLength(120);
+    expect(bills[0]).toMatchObject({ billId: "wi-2025-ab-1", subjects: ["Heading 0"], lines: ["Line for bill 0"] });
+  });
+
+  it("passes each page's last heading to the next page", async () => {
+    // Page 2 starts with a bill line and no heading of its own: it belongs to page 1's last heading.
+    const pages = {
+      [FIRST]: wiPage(0, 120, pageUrl(2)),
+      [pageUrl(2)]: `<div class="qsAbstract x">Continued line - <a rel="session/2025/REG/AB900">AB900</a></div><div class='navigation'><a href='${pageUrl(2)}'>Down</a></div>`,
+    };
+    const store = memoryStore();
+    await buildWisconsin({ fetchText: fakeFetchText(pages), sleep: async () => {}, store, now: () => NOW }, 2025);
+    const bills = store.write.mock.calls[0]![1] as IndexedBill[];
+    expect(bills.find((b) => b.billId === "wi-2025-ab-900")?.subjects).toEqual(["Heading 119"]);
+  });
+
+  it("ends when there is no Down link at all", async () => {
+    const pages = { [FIRST]: wiPage(0, 120, null) };
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText: fakeFetchText(pages), sleep: async () => {}, store, now: () => NOW }, 2025)).resolves.toMatchObject({ count: 120 });
+  });
+
+  it("a walk of more than 600 pages fails and stores nothing", async () => {
+    const fetchText = vi.fn(async (url: string) => {
+      const n = url === FIRST ? 0 : Number(/p(\d+)\?/.exec(url)![1]);
+      return wiPage(n, 1, pageUrl(n + 1));
+    });
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText, sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/600/);
+    expect(fetchText).toHaveBeenCalledTimes(600);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("a page with zero entries fails the build", async () => {
+    const pages = { ...threePages(), [pageUrl(2)]: "<html>" + `<div class='navigation'><a href='${pageUrl(3)}'>Down</a></div>` + "</html>" };
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText: fakeFetchText(pages), sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/no entries/i);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("fewer than 100 distinct headings fails the build", async () => {
+    const pages = { [FIRST]: wiPage(0, 99, null) };
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText: fakeFetchText(pages), sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/headings/i);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("a failing page fails the build and stores nothing", async () => {
+    const pages = threePages();
+    delete pages[pageUrl(3)];
+    const store = memoryStore();
+    await expect(buildWisconsin({ fetchText: fakeFetchText(pages), sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/404/);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("a build with fewer than half of last night's bills is refused", async () => {
+    const store = memoryStore(300);
+    await expect(buildWisconsin({ fetchText: fakeFetchText(threePages()), sleep: async () => {}, store, now: () => NOW }, 2025)).rejects.toThrow(/120.*300|300.*120/);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+});
+
+// ---------- the scheduled run ----------
+
+describe("runNightlyBuild", () => {
+  const deps = (over: { fetchBytes?: (u: string) => Promise<Uint8Array>; fetchText?: (u: string) => Promise<string> } = {}) => ({
+    fetchBytes: over.fetchBytes ?? (async (url: string) => archive(url.split("/")[6]!, 2)),
+    fetchText: over.fetchText ?? fakeFetchText(threePages()),
+    sleep: async () => {},
+    store: memoryStore(),
+    now: () => NOW,
+  });
+
+  it("builds the Congress and Wisconsin indexes for today's Congress and session", async () => {
+    const d = deps();
+    await runNightlyBuild(d);
+    expect(d.store.write.mock.calls.map((c: unknown[]) => c[0]).sort()).toEqual(["us-119", "wi-2025"]);
+    expect(logged.error).not.toHaveBeenCalled();
+  });
+
+  it("one build failing is logged with its source, does not stop the other, and fails the run", async () => {
+    const d = deps({ fetchBytes: async () => { throw new Error("HTTP 503 from www.govinfo.gov/bulkdata"); } });
+    await expect(runNightlyBuild(d)).rejects.toThrow(/us-119/);
+    expect(d.store.write.mock.calls.map((c: unknown[]) => c[0])).toEqual(["wi-2025"]);
+    expect(logged.error).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(logged.error.mock.calls[0])).toMatch(/us-119/);
+    expect(JSON.stringify(logged.error.mock.calls[0])).toMatch(/503/);
+  });
+
+  it("Wisconsin failing leaves the Congress index stored and fails the run", async () => {
+    const d = deps({ fetchText: async () => { throw new Error("HTTP 500 from docs.legis.wisconsin.gov/x"); } });
+    await expect(runNightlyBuild(d)).rejects.toThrow(/wi-2025/);
+    expect(d.store.write.mock.calls.map((c: unknown[]) => c[0])).toEqual(["us-119"]);
+    expect(logged.error).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------- the store ----------
+
+function fakeDocs(): DocStore & { data: Map<string, Record<string, unknown>>; log: string[] } {
+  const data = new Map<string, Record<string, unknown>>();
+  const log: string[] = [];
+  return {
+    data,
+    log,
+    get: async (path) => data.get(path),
+    set: async (path, value) => { log.push(`set ${path}`); data.set(path, value); },
+    delete: async (path) => { log.push(`delete ${path}`); data.delete(path); },
+  };
+}
+const bill = (n: number, pad = 0): IndexedBill => ({ billId: `us-119-hr-${n}`, title: `Bill ${n}`, lines: ["x".repeat(pad)], subjects: ["Energy"], sponsorId: "A000001", updated: "2026-01-02" });
+
+describe("the Firestore index store", () => {
+  it("writes chunks of at most 600 KB, then the meta document", async () => {
+    const docs = fakeDocs();
+    const bills = Array.from({ length: 50 }, (_, i) => bill(i, 40_000)); // about 2 MB in all
+    await createIndexStore(docs).write("us-119", bills, 1234);
+    const chunkPaths = docs.log.filter((l) => l.includes("/chunks/"));
+    expect(chunkPaths.length).toBeGreaterThan(1);
+    expect(docs.log.at(-1)).toBe("set billIndex/us-119");
+    expect(docs.log.indexOf("set billIndex/us-119")).toBeGreaterThan(docs.log.lastIndexOf(chunkPaths.at(-1)!));
+    for (const [path, value] of docs.data) {
+      if (path.includes("/chunks/")) expect(Buffer.byteLength(JSON.stringify(value))).toBeLessThanOrEqual(600_000);
+    }
+    expect(docs.data.get("billIndex/us-119")).toEqual({ builtAt: 1234, count: 50, chunks: chunkPaths.length });
+  });
+
+  it("read returns the bills in order", async () => {
+    const docs = fakeDocs();
+    const store = createIndexStore(docs);
+    const bills = Array.from({ length: 30 }, (_, i) => bill(i, 40_000));
+    await store.write("us-119", bills, 99);
+    const got = await store.read("us-119");
+    expect(got?.builtAt).toBe(99);
+    expect(got?.bills).toEqual(bills);
+    expect(await store.count("us-119")).toBe(30);
+  });
+
+  it("count reads only the meta document", async () => {
+    const docs = fakeDocs();
+    const store = createIndexStore(docs);
+    await store.write("wi-2025", [bill(1)], 5);
+    const get = vi.spyOn(docs, "get");
+    expect(await store.count("wi-2025")).toBe(1);
+    expect(get.mock.calls.map((c) => c[0])).toEqual(["billIndex/wi-2025"]);
+    expect(await store.count("us-1")).toBeNull();
+  });
+
+  it("read returns null when the meta is missing", async () => {
+    expect(await createIndexStore(fakeDocs()).read("us-119")).toBeNull();
+  });
+
+  it("read returns null when the meta names more chunks than exist, or a chunk is not a list of bills", async () => {
+    const docs = fakeDocs();
+    const store = createIndexStore(docs);
+    await store.write("us-119", Array.from({ length: 30 }, (_, i) => bill(i, 40_000)), 1);
+    const meta = docs.data.get("billIndex/us-119") as { chunks: number };
+    docs.data.set("billIndex/us-119", { ...meta, chunks: meta.chunks + 1 });
+    expect(await store.read("us-119")).toBeNull();
+    docs.data.set("billIndex/us-119", meta);
+    expect(await store.read("us-119")).not.toBeNull();
+    docs.data.set("billIndex/us-119/chunks/0", { bills: "oops" });
+    expect(await store.read("us-119")).toBeNull();
+  });
+
+  it("read returns null when the chunks hold a different number of bills than the meta says", async () => {
+    const docs = fakeDocs();
+    const store = createIndexStore(docs);
+    await store.write("us-119", [bill(1), bill(2)], 1);
+    docs.data.set("billIndex/us-119", { ...(docs.data.get("billIndex/us-119") as object), count: 5 });
+    expect(await store.read("us-119")).toBeNull();
+  });
+
+  it("removes old chunks beyond the new count only after the meta document is written", async () => {
+    const docs = fakeDocs();
+    const store = createIndexStore(docs);
+    await store.write("us-119", Array.from({ length: 50 }, (_, i) => bill(i, 40_000)), 1);
+    const before = (docs.data.get("billIndex/us-119") as { chunks: number }).chunks;
+    expect(before).toBeGreaterThan(2);
+    docs.log.length = 0;
+    await store.write("us-119", [bill(1)], 2);
+    const metaAt = docs.log.indexOf("set billIndex/us-119");
+    const deletes = docs.log.filter((l) => l.startsWith("delete "));
+    expect(deletes).toEqual(Array.from({ length: before - 1 }, (_, i) => `delete billIndex/us-119/chunks/${i + 1}`));
+    expect(docs.log.indexOf(deletes[0]!)).toBeGreaterThan(metaAt);
+    expect([...docs.data.keys()].filter((k) => k.includes("/chunks/"))).toEqual(["billIndex/us-119/chunks/0"]);
+  });
+});
