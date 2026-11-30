@@ -1,4 +1,7 @@
-// Where the nightly index lives: billIndex/{id} = { builtAt, count, chunks } and billIndex/{id}/chunks/{builtAt}-{n} = { bills }.
+// Where the nightly index lives: billIndex/{id} = { builtAt, count, chunks } and billIndex/{id}/chunks/{builtAt}-{n} = { json },
+// where json is the JSON text of that chunk's IndexedBill[]. One string field, not an array of maps: Firestore indexes
+// every array element and map field by default (at most 40,000 index entries and 8 MiB of them per document), but one
+// string is at most two single-field entries, its indexed value cut at 1,500 bytes (docs checked 2026-11-30).
 // Server-only: no Firestore rule matches billIndex, so clients can neither read nor write it.
 // Firestore limits (docs checked 2026-11-30): a document is at most 1 MiB, a batched write at most 500 operations.
 // Chunks are named for the build that wrote them, so a build that fails or is still running never touches the chunks
@@ -31,29 +34,42 @@ export const firestoreDocs = (db: Firestore): DocStore => ({
 });
 
 export const MAX_CHUNK_BYTES = 600_000;
-const WRAPPER = Buffer.byteLength('{"bills":[]}');
 
 interface Meta { builtAt: number; count: number; chunks: number }
 const isMeta = (v: Record<string, unknown> | undefined): v is Record<string, unknown> & Meta =>
   !!v && Number.isInteger(v.builtAt) && Number.isInteger(v.count) && Number.isInteger(v.chunks) && (v.chunks as number) >= 0;
 
-/** Consecutive bills grouped so each chunk's JSON stays within MAX_CHUNK_BYTES (a bill is never split). */
+/**
+ * Consecutive bills grouped so each chunk's stored text, JSON.stringify(chunk), stays within MAX_CHUNK_BYTES in UTF-8
+ * (a bill is never split). "[" + bills joined by "," + "]": 2 bytes, plus 1 per bill after the first.
+ */
 export function chunkBills(bills: readonly IndexedBill[]): IndexedBill[][] {
   const chunks: IndexedBill[][] = [];
   let current: IndexedBill[] = [];
-  let size = WRAPPER;
+  let size = 2;
   for (const bill of bills) {
-    const bytes = Buffer.byteLength(JSON.stringify(bill)) + 1;
-    if (current.length > 0 && size + bytes > MAX_CHUNK_BYTES) {
+    const bytes = Buffer.byteLength(JSON.stringify(bill));
+    if (current.length > 0 && size + 1 + bytes > MAX_CHUNK_BYTES) {
       chunks.push(current);
       current = [];
-      size = WRAPPER;
+      size = 2;
     }
+    size += (current.length > 0 ? 1 : 0) + bytes;
     current.push(bill);
-    size += bytes;
   }
   if (current.length > 0) chunks.push(current);
   return chunks;
+}
+
+/** A chunk's stored text as bills, or null when it is missing, not a string, does not parse, or is not a list. */
+function parseChunk(json: unknown): IndexedBill[] | null {
+  if (typeof json !== "string") return null;
+  try {
+    const value: unknown = JSON.parse(json);
+    return Array.isArray(value) ? (value as IndexedBill[]) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function createIndexStore(docs: DocStore): IndexStore {
@@ -83,8 +99,9 @@ export function createIndexStore(docs: DocStore): IndexStore {
       const bills: IndexedBill[] = [];
       for (let n = 0; n < meta.chunks; n++) {
         const chunk = await docs.get(`${chunksPath(id)}/${chunkName(meta.builtAt, n)}`);
-        if (!chunk || !Array.isArray(chunk.bills)) return null;
-        bills.push(...(chunk.bills as IndexedBill[]));
+        const parsed = parseChunk(chunk?.json);
+        if (!parsed) return null;
+        bills.push(...parsed);
       }
       return bills.length === meta.count ? { builtAt: meta.builtAt, bills } : null;
     },
@@ -92,7 +109,7 @@ export function createIndexStore(docs: DocStore): IndexStore {
     // New chunks (under this build's name), then the meta document, then every chunk of any other build.
     async write(id, bills, builtAt) {
       const chunks = chunkBills(bills);
-      for (const [n, chunk] of chunks.entries()) await docs.set(`${chunksPath(id)}/${chunkName(builtAt, n)}`, { bills: chunk });
+      for (const [n, chunk] of chunks.entries()) await docs.set(`${chunksPath(id)}/${chunkName(builtAt, n)}`, { json: JSON.stringify(chunk) });
       await docs.set(metaPath(id), { builtAt, count: bills.length, chunks: chunks.length });
       try {
         for (const name of await docs.listIds(chunksPath(id))) {

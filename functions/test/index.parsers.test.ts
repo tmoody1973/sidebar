@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { fieldCoverage, parseBillStatus } from "../src/index/billStatus";
 import { groupWisconsin, parseSubjectIndexPage, resolveWisconsin } from "../src/index/wiSubjectIndex";
 import { readZip } from "../src/index/zip";
+import { decodeHtml, decodeXml } from "../src/index/types";
 
 const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url);
 const hr6644 = readFileSync(fixture("BILLSTATUS-119hr6644.xml"), "utf8");
@@ -412,3 +413,17 @@ function buildZip(name: string, data: Buffer, method: number, opts: { zip64?: bo
   eocd.writeUInt32LE(localPart.length, 16);
   return Buffer.concat([localPart, centralPart, eocd, comment]);
 }
+
+describe("entity decoding is safe", () => {
+  it("a name on Object's prototype is not an entity: it stays as written", () => {
+    for (const decode of [decodeHtml, decodeXml]) {
+      expect(decode("a &constructor; b &toString; c &hasOwnProperty; d &__proto__;")).toBe("a &constructor; b &toString; c &hasOwnProperty; d &__proto__;");
+      expect(decode("&amp;&lt;")).toBe("&<");
+    }
+    expect(decodeHtml("&mdash;&nbsp;")).toBe("\u2014 ");
+  });
+  it("a surrogate code point (0xD800-0xDFFF) stays as written, never a lone surrogate", () => {
+    expect(decodeHtml("x &#xD800; &#xdfff; &#55296; y")).toBe("x &#xD800; &#xdfff; &#55296; y");
+    expect(decodeHtml("&#xD7FF;&#xE000;&#x1F600;")).toBe("\uD7FF\uE000\u{1F600}");
+  });
+});

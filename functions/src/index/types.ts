@@ -19,11 +19,13 @@ const HTML_ENTITIES: Record<string, string> = {
 
 function decodeWith(table: Record<string, string>, s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body: string) => {
-    const named = table[body.toLowerCase()];
-    if (named !== undefined) return named;
     const lower = body.toLowerCase();
+    // Own names only: "&constructor;" must not read Object's prototype.
+    if (Object.hasOwn(table, lower)) return table[lower]!;
     const code = lower.startsWith("#x") ? parseInt(lower.slice(2), 16) : lower.startsWith("#") ? Number(lower.slice(1)) : NaN;
-    return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    // A surrogate code point alone is not a character: left as written.
+    const isSurrogate = code >= 0xd800 && code <= 0xdfff;
+    return Number.isInteger(code) && code > 0 && code <= 0x10ffff && !isSurrogate ? String.fromCodePoint(code) : whole;
   });
 }
 

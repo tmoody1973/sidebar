@@ -3,7 +3,7 @@
 
 import { HttpsError } from "firebase-functions/https";
 import { billIdFromGovinfo, congressForDate, POLICY_AREAS, wiSessionForDate } from "@sidebar/core";
-import { warn } from "firebase-functions/logger";
+import { error as logError, warn } from "firebase-functions/logger";
 import { getJson, type FetchJson } from "./upstream";
 import { loadIndex, searchIndex } from "./index/search";
 import type { IndexStore } from "./index/store";
@@ -67,7 +67,8 @@ function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; 
   return { jurisdiction: d.jurisdiction as "us" | "wi", keywords: keywords as string[], memberIds: memberIds as string[], policyAreas: policyAreas as string[], withSource: d.withSource === true };
 }
 
-async function cached(cache: BillCache, d: RelatedDeps, key: string, fetch: () => Promise<Found[]>): Promise<Found[]> {
+// place: which cache, for the log. Never the key: it holds a search phrase or a member ID.
+async function cached(cache: BillCache, place: "member lists" | "phrase results", d: RelatedDeps, key: string, fetch: () => Promise<Found[]>): Promise<Found[]> {
   // A cache that fails must never block the search: fall back to the official source.
   const hit = await cache.get(key).catch(() => null);
   // A list stored by an earlier deployment may lack `matched`: read it as "no phrase known". A damaged entry (not a list,
@@ -77,12 +78,13 @@ async function cached(cache: BillCache, d: RelatedDeps, key: string, fetch: () =
       .filter((b) => b && typeof b.billId === "string" && typeof b.title === "string")
       .map((b) => ({ ...b, matched: Array.isArray(b.matched) ? b.matched : [] }));
   const bills = await fetch();
-  await cache.set(key, { bills, fetchedAt: d.now().getTime() }).catch((error: unknown) => warn("Cache write failed", { key, error: String(error) }));
+  // The error's name only: a message can quote the document path, which is the key.
+  await cache.set(key, { bills, fetchedAt: d.now().getTime() }).catch((error: unknown) => warn("Cache write failed", { cache: place, failure: error instanceof Error ? error.name : "error" }));
   return bills;
 }
 
 const memberBills = (d: RelatedDeps, memberId: string, congress: number) =>
-  cached(d.memberCache, d, `${memberId}-${congress}`, () => fetchMemberBills(d, memberId, congress));
+  cached(d.memberCache, "member lists", d, `${memberId}-${congress}`, () => fetchMemberBills(d, memberId, congress));
 
 async function fetchMemberBills(d: RelatedDeps, memberId: string, congress: number): Promise<Found[]> {
   const url = `https://api.congress.gov/v3/member/${memberId}/sponsored-legislation?format=json&limit=250&api_key=${encodeURIComponent(d.keys.congress)}`;
@@ -163,15 +165,24 @@ async function answerFor(parsed: ReturnType<typeof parse>, uid: string, d: Relat
   const keywords = parsed.keywords.filter((k, i) => parsed.keywords.findIndex((o) => o.toLowerCase() === k.toLowerCase()) === i);
   // Answered from the nightly index when it is fresh: no upstream request, no phrase cache, and the fresh-lookup limit
   // below is NOT counted (it protects the upstream services, which this path never calls).
-  const index = await loadIndex(d.indexStore, jurisdiction === "us" ? `us-${congressForDate(d.now())}` : `wi-${wiSessionForDate(d.now())}`, d.now().getTime());
-  // Wisconsin records carry no sponsor, so memberIds has no effect there; policy areas are federal only.
-  if (index) return { source: "index", bills: searchIndex(index, keywords, { policyAreas: jurisdiction === "us" ? parsed.policyAreas : [], memberIds: jurisdiction === "us" ? memberIds : [] }) };
+  const indexId = jurisdiction === "us" ? `us-${congressForDate(d.now())}` : `wi-${wiSessionForDate(d.now())}`;
+  const index = await loadIndex(d.indexStore, indexId, d.now().getTime());
+  if (index) {
+    try {
+      // Wisconsin records carry no sponsor, so memberIds has no effect there; policy areas are federal only.
+      return { source: "index", bills: searchIndex(index, keywords, { policyAreas: jurisdiction === "us" ? parsed.policyAreas : [], memberIds: jurisdiction === "us" ? memberIds : [] }) };
+    } catch (failure) {
+      // One malformed stored record must not take the search down until the next build: the live path answers, under its
+      // own rules. Logged: the index id and the failure only, never a phrase, member ID or account.
+      logError("The bill index search failed; answering from the live search", { id: indexId, reason: failure instanceof Error ? failure.message : "error" });
+    }
+  }
   if (!d.allowFetch(uid)) throw new HttpsError("resource-exhausted", "Too many searches for now. Try again later.");
 
   const congress = congressForDate(d.now());
   const period = jurisdiction === "us" ? congress : wiSessionForDate(d.now());
   const phraseSearch = (phrase: string) =>
-    cached(d.searchCache, d, `${jurisdiction}-${period}-${phrase.toLowerCase()}`, () => (jurisdiction === "us" ? govinfo(d, phrase, congress) : openStates(d, phrase, period))).then(
+    cached(d.searchCache, "phrase results", d, `${jurisdiction}-${period}-${phrase.toLowerCase()}`, () => (jurisdiction === "us" ? govinfo(d, phrase, congress) : openStates(d, phrase, period))).then(
       (bills) => bills.map((b) => ({ ...b, matched: [phrase] })), // a stored result is shared by every reader of the phrase, whatever its case
     );
   const members = jurisdiction === "us" ? memberIds.map((id) => memberBills(d, id, congress)) : [];

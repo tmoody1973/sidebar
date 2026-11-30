@@ -5,7 +5,7 @@ const logged = vi.hoisted(() => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() 
 vi.mock("firebase-functions/logger", () => logged);
 
 import { buildCongress, buildWisconsin, runNightlyBuild, type IndexStore } from "../src/index/build";
-import { createIndexStore, type DocStore } from "../src/index/store";
+import { chunkBills, createIndexStore, MAX_CHUNK_BYTES, type DocStore } from "../src/index/store";
 import type { IndexedBill } from "../src/index/types";
 
 const NOW = new Date("2026-11-30T09:30:00Z");
@@ -444,7 +444,11 @@ describe("the Firestore index store", () => {
     expect(chunkSets[0]).toBe("set billIndex/us-119/chunks/1234-0");
     expect(docs.log.at(-1)).toBe("set billIndex/us-119");
     for (const [path, value] of docs.data) {
-      if (path.includes("/chunks/")) expect(Buffer.byteLength(JSON.stringify(value))).toBeLessThanOrEqual(600_000);
+      if (!path.includes("/chunks/")) continue;
+      // One string field, never an array of maps: one index entry per chunk, not one per bill and field.
+      expect(Object.keys(value)).toEqual(["json"]);
+      expect(typeof value.json).toBe("string");
+      expect(Buffer.byteLength(value.json as string)).toBeLessThanOrEqual(600_000);
     }
     expect(docs.data.get("billIndex/us-119")).toEqual({ builtAt: 1234, count: 50, chunks: chunkSets.length });
   });
@@ -474,7 +478,7 @@ describe("the Firestore index store", () => {
     expect(await createIndexStore(fakeDocs()).read("us-119")).toBeNull();
   });
 
-  it("read returns null when the meta names more chunks than exist, or a chunk is not a list of bills", async () => {
+  it("read returns null when the meta names more chunks than exist", async () => {
     const docs = fakeDocs();
     const store = createIndexStore(docs);
     await store.write("us-119", big(30), 1);
@@ -483,8 +487,40 @@ describe("the Firestore index store", () => {
     expect(await store.read("us-119")).toBeNull();
     docs.data.set("billIndex/us-119", meta);
     expect(await store.read("us-119")).not.toBeNull();
-    docs.data.set("billIndex/us-119/chunks/1-0", { bills: "oops" });
+  });
+
+  it.each([
+    ["has no json field (the old array-of-maps shape)", { bills: [] }],
+    ["holds json that is not a string", { json: 42 }],
+    ["holds json that does not parse", { json: '[{"billId":' }],
+    ["holds json that is not an array", { json: '{"bills":[]}' }],
+  ])("read returns null when a chunk %s", async (_name, damaged) => {
+    const docs = fakeDocs();
+    const store = createIndexStore(docs);
+    await store.write("us-119", [bill(1), bill(2)], 1);
+    docs.data.set("billIndex/us-119/chunks/1-0", damaged);
     expect(await store.read("us-119")).toBeNull();
+  });
+
+  it("chunks are measured in UTF-8 bytes of the stored text: curly quotes and dashes at the boundary", () => {
+    const quoted = (text: string): IndexedBill => ({ ...bill(1), lines: [text] });
+    const first = quoted("\u2019".repeat(100_000)); // 3 bytes each in UTF-8, 1 character
+    const base = Buffer.byteLength(JSON.stringify([first, quoted("")]));
+    const need = MAX_CHUNK_BYTES - base;
+    const fill = (extra: number) => quoted("\u2014".repeat(Math.floor(need / 3)) + "x".repeat((need % 3) + extra));
+    const exact = [first, fill(0)];
+    expect(Buffer.byteLength(JSON.stringify(exact))).toBe(MAX_CHUNK_BYTES);
+    expect(JSON.stringify(exact).length).toBeLessThan(MAX_CHUNK_BYTES / 2); // characters would be far under the limit
+    expect(chunkBills(exact)).toHaveLength(1);
+    expect(chunkBills([first, fill(1)])).toHaveLength(2);
+  });
+
+  it("multi-byte text survives the round trip unchanged", async () => {
+    const docs = fakeDocs();
+    const store = createIndexStore(docs);
+    const bills = [{ ...bill(1), title: "\u201CSchool Freedom\u201D \u2014 it\u2019s here", lines: ["\u2018A\u2019 \u2014 b"] }, bill(2)];
+    await store.write("wi-2025", bills, 7);
+    expect((await store.read("wi-2025"))?.bills).toEqual(bills);
   });
 
   it("read returns null when the chunks hold a different number of bills than the meta says", async () => {

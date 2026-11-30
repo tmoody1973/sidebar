@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { warn } from "firebase-functions/logger";
+import { error as logError, warn } from "firebase-functions/logger";
 import { wiSessionForDate } from "@sidebar/core";
 import { searchRelatedHandler, type RelatedBill, type RelatedDeps } from "../src/searchRelated";
 import type { IndexedBill } from "../src/index/types";
 
-vi.mock("firebase-functions/logger", async (orig) => ({ ...(await orig<typeof import("firebase-functions/logger")>()), warn: vi.fn() }));
+vi.mock("firebase-functions/logger", async (orig) => ({ ...(await orig<typeof import("firebase-functions/logger")>()), warn: vi.fn(), error: vi.fn() }));
 
 const NOW = new Date("2026-11-28T12:00:00Z");
 const sponsored = { sponsoredLegislation: [
@@ -307,6 +307,19 @@ describe("searchRelatedHandler: phrase cache", () => {
     expect(d.searchCache.get).toHaveBeenCalledWith("us-119-tax breaks");
   });
 
+  it("a failed cache write logs the place and the failure, never the key, phrase or member ID", async () => {
+    vi.mocked(warn).mockClear();
+    const set = vi.fn(async () => { throw new Error("write to wi-2025-community solar refused"); });
+    const d = deps({ searchCache: { get: vi.fn(async () => null), set }, memberCache: { get: vi.fn(async () => null), set } });
+    await call(d, { jurisdiction: "wi", keywords: ["community solar"], memberIds: [] });
+    await call(d, { jurisdiction: "us", keywords: ["tax breaks"], memberIds: ["F000454"] });
+    expect(warn).toHaveBeenCalled();
+    const text = JSON.stringify(vi.mocked(warn).mock.calls);
+    expect(text).not.toMatch(/community|solar|tax breaks|F000454|wi-2025|us-119|user-1/);
+    expect(text).toMatch(/phrase/);
+    expect(text).toMatch(/member/);
+  });
+
   it("still searches when the phrase cache cannot be read or written", async () => {
     const d = deps({ fetchJson: wiFetch(), searchCache: { get: vi.fn(async () => { throw new Error("down"); }), set: vi.fn(async () => { throw new Error("down"); }) } });
     expect(await call(d, WI)).toHaveLength(3);
@@ -464,6 +477,28 @@ describe("searchRelatedHandler: the index", () => {
     const r = await call(d, US);
     expect(r[0]).toMatchObject({ billId: CACHED[0]!.billId, sponsorId: "F000454", subjects: [], line: null, source: "live" });
     expect(d.fetchJson).toHaveBeenCalled();
+  });
+
+  describe("a throw inside the index search", () => {
+    // One malformed stored record (no `subjects` list) makes the tokeniser throw for every request until the next build.
+    const broken = () => deps({ indexStore: { read: vi.fn(async () => ({ builtAt: NOW.getTime() - HOUR, bills: [...BILLS, { billId: "us-119-s-3", title: "Broken" } as IndexedBill] })) } });
+    it("answers from the live path, logs one error naming the index and the failure only", async () => {
+      vi.mocked(logError).mockClear();
+      const d = broken();
+      const r = await callWith(d, { ...DRONE, withSource: true });
+      expect(r.source).toBe("live");
+      expect(r.bills[0]).toMatchObject({ source: "live" });
+      expect(d.fetchJson).toHaveBeenCalled();
+      expect(d.searchCache.get).toHaveBeenCalled();
+      expect(logError).toHaveBeenCalledTimes(1);
+      const text = JSON.stringify(vi.mocked(logError).mock.calls[0]);
+      expect(text).toContain("us-119");
+      expect(text).toMatch(/subjects|undefined/);
+      expect(text).not.toMatch(/drone|F000454|user-1/);
+    });
+    it("the live path's limit still applies", async () => {
+      await expect(call({ ...broken(), allowFetch: () => false }, DRONE)).rejects.toMatchObject({ code: "resource-exhausted" });
+    });
   });
 
   it("still applies the account limit on the live path", async () => {
