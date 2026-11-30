@@ -1,18 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Issues, RelatedJudgment } from "@sidebar/ai";
 import type { Member, Votes } from "@sidebar/core";
-import { findRelated, type RelatedDeps } from "../src/panel/related";
+import { findRelated, type RelatedDeps, type Place, type Stage } from "../src/panel/related";
 
 const MEMBERS: Member[] = [{ id: "F000454", first: "Bill", last: "Foster", nickname: null, full: "Bill Foster", chamber: "House", state: "IL" }];
 const page = { title: "Foster bill would bolster tech use to monitor AI financial risks", text: "Story. ".repeat(100) };
 const issues = (over: Partial<Issues> = {}): Issues => ({
-  topics: ["AI risk monitoring", "financial stress testing"], jurisdiction: "US", lawmakers: [{ name: "Rep. Bill Foster" }], ...over,
+  topics: ["AI risk monitoring", "financial stress testing"], billTerms: [], jurisdiction: "US", lawmakers: [{ name: "Rep. Bill Foster" }], ...over,
 });
 const FOUND = [
-  { billId: "us-119-hr-9902", title: "Federal Naming Standards Act", sponsorId: "F000454" },
-  { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", sponsorId: "F000454" },
-  { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", sponsorId: null },
-  { billId: "us-119-hr-9268", title: "Stop Crypto ATM Scams Act", sponsorId: null },
+  { billId: "us-119-hr-9902", title: "Federal Naming Standards Act", sponsorId: "F000454", matched: [] },
+  { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", sponsorId: "F000454", matched: ["financial stress testing"] },
+  { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", sponsorId: null, matched: ["AI risk monitoring"] },
+  { billId: "us-119-hr-9268", title: "Stop Crypto ATM Scams Act", sponsorId: null, matched: [] },
 ];
 const JUDGE: Record<string, RelatedJudgment> = {
   "Strengthening Oversight for the Financial Sector Act of 2026": "same broad area only",
@@ -34,98 +34,165 @@ function deps(over: Partial<RelatedDeps> = {}): RelatedDeps {
   };
 }
 
+const KW = ["AI risk monitoring", "financial stress testing"];
+const both: Place[] = ["wi", "us"];
+const bill = (n: number, title: string, over: Record<string, unknown> = {}) => ({ billId: `us-119-hr-${n}`, title, sponsorId: null, matched: [] as string[], ...over });
+const same = judgeEach(() => ({ judgment: "same policy", votes: { agree: 2, asked: 2 } }));
+
 describe("findRelated", () => {
-  it("sends only topics and the matched member ID", async () => {
-    const d = deps();
-    await findRelated(page, d);
-    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["AI risk monitoring", "financial stress testing"], memberIds: ["F000454"] });
+  it("searches every chosen place with the same phrases, topics first then bill terms, at most five; member IDs only on us", async () => {
+    const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["rent increases", "tenant notice"], billTerms: ["landlord and tenant", "Rent Increases", "rental agreements", "eviction"] })) });
+    await findRelated(page, d, both);
+    const keywords = ["rent increases", "tenant notice", "landlord and tenant", "rental agreements", "eviction"];
+    expect(d.searchRelated).toHaveBeenCalledTimes(2);
+    expect(d.searchRelated).toHaveBeenNthCalledWith(1, { jurisdiction: "wi", keywords, memberIds: [] });
+    expect(d.searchRelated).toHaveBeenNthCalledWith(2, { jurisdiction: "us", keywords, memberIds: ["F000454"] });
   });
 
-  it("judges only bills that share a topic word or come from a named sponsor, and writes reasons from facts", async () => {
+  it("one place chosen searches only that place", async () => {
     const d = deps();
-    const r = await findRelated(page, d);
-    expect(r).toEqual({ state: "related", judged: 3, keywords: ["AI risk monitoring", "financial stress testing"], jurisdiction: "us", picks: [
+    await findRelated(page, d, ["us"]);
+    expect(d.searchRelated).toHaveBeenCalledTimes(1);
+    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: KW, memberIds: ["F000454"] });
+  });
+
+  it("a bill whose title shares no word with the story is still judged, with a reason from the search phrase", async () => {
+    const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["data centers"], lawmakers: [] })), searchRelated: vi.fn(async () => [bill(1, "Large energy customer fees", { matched: ["data centers"] })]), judgeRelatedMany: same });
+    const r = await findRelated({ title: "Data centers strain the grid", text: "Story." }, d, ["us"]);
+    expect(vi.mocked(d.judgeRelatedMany).mock.calls[0]![0].titles).toEqual(["Large energy customer fees"]);
+    expect(r).toMatchObject({ state: "related", picks: [{ title: "Large energy customer fees", reason: "Sidebar's search of the official records for \u201Cdata centers\u201D returned this bill." }] });
+  });
+
+  it("keeps the existing fact-based reasons", async () => {
+    const r = await findRelated(page, deps({ searchRelated: vi.fn(async () => FOUND) }), ["us"]);
+    expect(r).toEqual({ state: "related", judged: 4, keywords: KW, searched: ["us"], failed: [], picks: [
       { billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", match: "same policy", reason: "Title and story both mention: financial, risk.", votes: { agree: 2, asked: 2 } },
       { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", match: "same area", reason: "Sponsored by Rep. Bill Foster, who is named in this story. Title and story both mention: financial.", votes: { agree: 2, asked: 2 } },
     ] });
-    // The naming bill is from the named sponsor but shares no topic word: judged, then dropped as different.
-    // The crypto bill shares no topic word and has no named sponsor: never judged.
-    const judged = vi.mocked(d.judgeRelatedMany).mock.calls.flatMap((c) => c[0].titles);
-    expect(judged).not.toContain("Stop Crypto ATM Scams Act");
   });
 
-  it("reports Wisconsin as jurisdiction wi", async () => {
-    const r = await findRelated(page, deps({ findIssues: vi.fn(async () => issues({ jurisdiction: "Wisconsin" })), searchRelated: vi.fn(async () => []) }));
-    expect(r).toMatchObject({ state: "none", reason: "nothing-found", jurisdiction: "wi" });
+  it("a named sponsor's bill with no shared words keeps the sponsor sentence only", async () => {
+    const d = deps({ searchRelated: vi.fn(async () => [bill(1, "Federal Naming Standards Act", { sponsorId: "F000454", matched: ["AI risk monitoring"] })]), judgeRelatedMany: same });
+    const r = await findRelated(page, d, ["us"]);
+    expect(r.state === "related" && r.picks[0]!.reason).toBe("Sponsored by Rep. Bill Foster, who is named in this story.");
   });
 
-  it("judges at most four bills, all in one call", async () => {
-    const many = Array.from({ length: 15 }, (_, i) => ({ billId: `us-119-hr-${i + 1}`, title: `Financial Risk Act ${i}`, sponsorId: null }));
+  it("judges at most four bills per place when two places are chosen, in one list per place", async () => {
+    const many = (p: string) => Array.from({ length: 7 }, (_, i) => bill(i + 1, `${p} Financial Risk Act ${i}`));
+    const d = deps({ searchRelated: vi.fn(async ({ jurisdiction }) => many(jurisdiction)) });
+    const r = await findRelated(page, d, both);
+    const calls = vi.mocked(d.judgeRelatedMany).mock.calls.map((c) => c[0].titles);
+    expect(calls).toHaveLength(2);
+    expect(calls.map((t) => t.length)).toEqual([4, 4]);
+    expect(calls[0]!.every((t) => t.startsWith("wi"))).toBe(true);
+    expect(calls[1]!.every((t) => t.startsWith("us"))).toBe(true);
+    expect(r).toMatchObject({ judged: 8 });
+  });
+
+  it("judges up to eight bills in two lists of four when one place is chosen", async () => {
+    const many = Array.from({ length: 15 }, (_, i) => bill(i + 1, `Financial Risk Act ${i}`));
     const d = deps({ searchRelated: vi.fn(async () => many) });
-    await findRelated(page, d);
-    expect(d.judgeRelatedMany).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(d.judgeRelatedMany).mock.calls[0]![0].titles).toHaveLength(4);
+    const r = await findRelated(page, d, ["us"]);
+    expect(vi.mocked(d.judgeRelatedMany).mock.calls.map((c) => c[0].titles.length)).toEqual([4, 4]);
+    expect(r).toMatchObject({ judged: 8 });
   });
 
-  it("does not match members for Wisconsin stories", async () => {
-    const d = deps({ findIssues: vi.fn(async () => issues({ jurisdiction: "Wisconsin" })) });
-    await findRelated(page, d);
-    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "wi", keywords: ["AI risk monitoring", "financial stress testing"], memberIds: [] });
+  it("ranks before judging: bills found by more phrases, then shared title words, then a named sponsor", async () => {
+    const five = [
+      bill(1, "Unrelated Alpha Act"),
+      bill(2, "Unrelated Beta Act", { matched: KW }),
+      bill(3, "Financial Risk Act"),
+      bill(4, "Unrelated Gamma Act", { sponsorId: "F000454" }),
+      bill(5, "Unrelated Delta Act", { matched: ["AI risk monitoring"] }),
+    ];
+    const d = deps({ searchRelated: vi.fn(async () => five), judgeRelatedMany: judgeEach(() => ({ judgment: "different", votes: { agree: 2, asked: 2 } })) });
+    await findRelated(page, d, ["us"]);
+    // scores: beta 4, financial-risk 2, delta 2 (tie: server order), gamma 1, alpha 0; nothing is filtered out
+    expect(vi.mocked(d.judgeRelatedMany).mock.calls.flatMap((c) => c[0].titles)).toEqual([
+      "Unrelated Beta Act", "Financial Risk Act", "Unrelated Delta Act", "Unrelated Gamma Act", "Unrelated Alpha Act",
+    ]);
   });
 
-  it.each(["other state", "unclear"] as const)("stops without sending anything when the jurisdiction is %s", async (jurisdiction) => {
-    const d = deps({ findIssues: vi.fn(async () => issues({ jurisdiction })) });
-    expect(await findRelated(page, d)).toEqual({ state: "none", reason: "not-searched", judged: 0, keywords: ["AI risk monitoring", "financial stress testing"], jurisdiction: null });
+  it("with two places, only the top four of each place are judged", async () => {
+    const five = [bill(1, "A One"), bill(2, "B Two"), bill(3, "C Three"), bill(4, "D Four"), bill(5, "E Five", { matched: KW })];
+    const d = deps({ searchRelated: vi.fn(async () => five) });
+    await findRelated(page, d, ["wi", "us"]);
+    const first = vi.mocked(d.judgeRelatedMany).mock.calls[0]![0].titles;
+    expect(first[0]).toBe("E Five");
+    expect(first).not.toContain("D Four");
+  });
+
+  it("one place fails, the other answers", async () => {
+    const searchRelated = vi.fn(async ({ jurisdiction }: { jurisdiction: "us" | "wi" }) => {
+      if (jurisdiction === "wi") throw new Error("down");
+      return [bill(1, "Financial Risk Act")];
+    });
+    const r = await findRelated(page, deps({ searchRelated, judgeRelatedMany: same }), both);
+    expect(r).toMatchObject({ state: "related", searched: ["us"], failed: ["wi"] });
+    expect(await findRelated(page, deps({ searchRelated, judgeRelatedMany: judgeEach(() => ({ judgment: "different", votes: { agree: 2, asked: 2 } })) }), both)).toEqual({ state: "error", searched: ["us"], failed: ["wi"] });
+    expect(await findRelated(page, deps({ searchRelated: vi.fn(async ({ jurisdiction }) => { if (jurisdiction === "wi") throw new Error("down"); return []; }) }), both)).toEqual({ state: "error", searched: ["us"], failed: ["wi"] });
+  });
+
+  it("every place fails", async () => {
+    expect(await findRelated(page, deps({ searchRelated: vi.fn(async () => Promise.reject(new Error("unavailable"))) }), both)).toEqual({ state: "error", searched: [], failed: ["wi", "us"] });
+  });
+
+  it("a story about another state is searched where the reader chose", async () => {
+    const d = deps({ findIssues: vi.fn(async () => issues({ jurisdiction: "other state" })) });
+    await findRelated(page, d, both);
+    expect(d.searchRelated).toHaveBeenCalledTimes(2);
+  });
+
+  it("no phrases at all sends nothing", async () => {
+    const d = deps({ findIssues: vi.fn(async () => issues({ topics: [], billTerms: [] })) });
+    expect(await findRelated(page, d, both)).toEqual({ state: "none", reason: "not-searched", judged: 0, keywords: [], searched: [] });
     expect(d.searchRelated).not.toHaveBeenCalled();
   });
 
-  it("stops without sending anything when there are no topics", async () => {
-    const d = deps({ findIssues: vi.fn(async () => issues({ topics: [] })) });
-    expect(await findRelated(page, d)).toEqual({ state: "none", reason: "not-searched", judged: 0, keywords: [], jurisdiction: "us" });
-    expect(d.searchRelated).not.toHaveBeenCalled();
+  it("drops phrases that contain a named lawmaker's last name, topics and bill terms alike; only names sends nothing; bill terms alone are searched", async () => {
+    const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["Foster AI bill", "financial risk"], billTerms: ["Rep. Foster plan", "stress testing"] })) });
+    await findRelated(page, d, ["us"]);
+    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["financial risk", "stress testing"], memberIds: ["F000454"] });
+    const onlyNames = deps({ findIssues: vi.fn(async () => issues({ topics: ["Bill Foster"], billTerms: ["Foster act"] })) });
+    expect(await findRelated(page, onlyNames, ["us"])).toEqual({ state: "none", reason: "not-searched", judged: 0, keywords: [], searched: [] });
+    expect(onlyNames.searchRelated).not.toHaveBeenCalled();
+    const termsOnly = deps({ findIssues: vi.fn(async () => issues({ topics: [], billTerms: ["financial stability"] })) });
+    await findRelated(page, termsOnly, ["us"]);
+    expect(termsOnly.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["financial stability"], memberIds: ["F000454"] });
+  });
+
+  it("reports each stage", async () => {
+    const stages: Stage[] = [];
+    await findRelated(page, deps(), ["us", "wi"], (s) => stages.push(s));
+    expect(stages).toEqual([{ step: "topics" }, { step: "searching", places: ["wi", "us"] }, { step: "judging", count: 8 }]);
+    const none: Stage[] = [];
+    await findRelated(page, deps({ searchRelated: vi.fn(async () => []) }), ["us"], (s) => none.push(s));
+    expect(none.map((s) => s.step)).toEqual(["topics", "searching"]);
+  });
+
+  it("reports places in order, whatever order they were passed", async () => {
+    const r = await findRelated(page, deps({ searchRelated: vi.fn(async () => []) }), ["us", "wi"]);
+    expect(r).toMatchObject({ searched: ["wi", "us"] });
   });
 
   it("says how many bills it checked when every bill is judged different", async () => {
-    expect(await findRelated(page, deps({ judgeRelatedMany: judgeEach(() => ({ judgment: "different", votes: { agree: 2, asked: 2 } })) }))).toEqual({ state: "none", reason: "none-matched", judged: 3, keywords: ["AI risk monitoring", "financial stress testing"], jurisdiction: "us" });
+    const r = await findRelated(page, deps({ judgeRelatedMany: judgeEach(() => ({ judgment: "different", votes: { agree: 2, asked: 2 } })) }), ["us"]);
+    expect(r).toEqual({ state: "none", reason: "none-matched", judged: 4, keywords: KW, searched: ["us"] });
   });
 
-  it("says the search found nothing when no bill comes back or none is worth judging", async () => {
-    expect(await findRelated(page, deps({ searchRelated: vi.fn(async () => []) }))).toEqual({ state: "none", reason: "nothing-found", judged: 0, keywords: ["AI risk monitoring", "financial stress testing"], jurisdiction: "us" });
-    const offTopic = [{ billId: "us-119-hr-9268", title: "Stop Crypto ATM Scams Act", sponsorId: null }];
-    const d = deps({ searchRelated: vi.fn(async () => offTopic) });
-    expect(await findRelated(page, d)).toEqual({ state: "none", reason: "nothing-found", judged: 0, keywords: ["AI risk monitoring", "financial stress testing"], jurisdiction: "us" });
+  it("says the search found nothing when no bill comes back", async () => {
+    const d = deps({ searchRelated: vi.fn(async () => []) });
+    expect(await findRelated(page, d, ["us"])).toEqual({ state: "none", reason: "nothing-found", judged: 0, keywords: KW, searched: ["us"] });
     expect(d.judgeRelatedMany).not.toHaveBeenCalled();
   });
 
   it("puts stronger agreement first among bills with the same label and score", async () => {
-    const two = [
-      { billId: "us-119-hr-1", title: "Financial Risk Act", sponsorId: null },
-      { billId: "us-119-hr-2", title: "Financial Risk Review Act", sponsorId: null },
-    ];
+    const two = [bill(1, "Financial Risk Act"), bill(2, "Financial Risk Review Act")];
     const d = deps({
       searchRelated: vi.fn(async () => two),
       judgeRelatedMany: judgeEach((title) => ({ judgment: "same broad area only", votes: title === "Financial Risk Act" ? { agree: 2, asked: 3 } : { agree: 2, asked: 2 } })),
     });
-    const r = await findRelated(page, d);
+    const r = await findRelated(page, d, ["us"]);
     expect(r.state === "related" && r.picks.map((p) => p.billId)).toEqual(["us-119-hr-2", "us-119-hr-1"]);
   });
-
-  it("reports an error, not 'none', when the search fails", async () => {
-    expect(await findRelated(page, deps({ searchRelated: vi.fn(async () => Promise.reject(new Error("unavailable"))) }))).toEqual({ state: "error" });
-  });
 });
-
-describe("findRelated: names stay on the device", () => {
-  it("drops any search word that contains a named lawmaker's name", async () => {
-    const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["Foster AI bill", "financial risk", "Rep. Foster plan"] })) });
-    await findRelated(page, d);
-    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["financial risk"], memberIds: ["F000454"] });
-  });
-
-  it("sends nothing when every search word was a name", async () => {
-    const d = deps({ findIssues: vi.fn(async () => issues({ topics: ["Bill Foster"] })) });
-    expect(await findRelated(page, d)).toMatchObject({ state: "none", reason: "not-searched", keywords: [], jurisdiction: "us" });
-    expect(d.searchRelated).not.toHaveBeenCalled();
-  });
-});
-

@@ -36,7 +36,7 @@ function cloudAnswers() {
     const answer = prompt.startsWith(promptCheckCandidate)
       ? { kinds: Array(10).fill("US bill") }
       : prompt.startsWith(promptFindIssues)
-        ? { topics: ["farm support"], jurisdiction: "US", lawmakers: [] }
+        ? { topics: ["farm support"], billTerms: [], jurisdiction: "US", lawmakers: [] }
         : prompt.startsWith(promptJudgeRelated)
           ? bills("same policy")
           : bills("fits");
@@ -86,16 +86,13 @@ describe("one approval covers the real pipeline's worst case, and the real relat
     expect(generateContent).toHaveBeenCalledTimes(5); // 1 list of kinds, then 2 agreeing asks in each of the 2 rounds
   });
 
-  it("related: one findIssues and one judgeRelatedMany, none refused", async () => {
+  it("related: one findIssues and two judgeRelatedMany lists (one place, eight bills), none refused", async () => {
     const approval = ai.approveCloudStep("related", "test related");
     const { calls, reader } = counted(ai.cloudReader(approval));
-    const searchRelated = async () => [
-      { billId: "us-119-hr-10", title: "Farm Support Act", sponsorId: null },
-      { billId: "us-119-hr-11", title: "Farm Support Programs Extension", sponsorId: null },
-    ];
-    const related = await findRelated(STORY, { members: MEMBERS_US, ...reader, searchRelated });
+    const searchRelated = async () => Array.from({ length: 8 }, (_, i) => ({ billId: `us-119-hr-${i + 10}`, title: `Farm Support Act ${i}`, sponsorId: null, matched: ["farm support"] }));
+    const related = await findRelated(STORY, { members: MEMBERS_US, ...reader, searchRelated }, ["us"]);
     ai.finishCloudStep(approval);
-    expect(calls).toEqual({ findIssues: 1, judgeRelatedMany: 1 });
+    expect(calls).toEqual({ findIssues: 1, judgeRelatedMany: 2 });
     expect(related.state).toBe("related");
   });
 });
