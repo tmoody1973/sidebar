@@ -68,10 +68,12 @@ describe("parseBillStatus", () => {
     expect(parseBillStatus(xml)!.lines).toEqual(["T Cuts R&D <fees> by “half” 'now'. Next"]);
   });
 
-  it("decodes a non-CDATA summary once and keeps a code point whole at the 400 cut", () => {
+  it("decodes a non-CDATA summary as HTML-in-XML and keeps a code point whole at the 400 cut", () => {
     const summaries = (body: string) => hr6644.replace(/^ {4}<summaries>[\s\S]*^ {4}<\/summaries>/m,
       `    <summaries>\n<summary><actionDate>2025-02-01</actionDate><text>${body}</text></summary>\n    </summaries>`);
-    expect(parseBillStatus(summaries("&lt;p&gt;Fees &amp;amp; &amp;lt;b&amp;gt; &lt;br/&gt;end&lt;/p&gt;"))!.lines).toEqual(["Fees &amp; &lt;b&gt; end"]);
+    // Round 3 reversed the round-1 expectation ("&amp;lt;" stays "&lt;"): an escaped summary is HTML inside XML,
+    // so it is XML-unescaped once and its HTML entities are then decoded once: "&amp;amp;" -> "&", "&amp;lt;" -> "<".
+    expect(parseBillStatus(summaries("&lt;p&gt;Fees &amp;amp; &amp;lt;b&amp;gt; &lt;br/&gt;end&lt;/p&gt;"))!.lines).toEqual(["Fees & <b> end"]);
     const long = parseBillStatus(summaries("<![CDATA[" + "a".repeat(399) + "\u{1F600}tail]]>"))!.lines[0]!;
     expect(Array.from(long)).toHaveLength(400);
     expect(long.endsWith("\u{1F600}")).toBe(true);
@@ -104,6 +106,52 @@ describe("parseBillStatus", () => {
     });
     it("is removed at most once", () => {
       expect(withSummary(T, `<p><b>${T}</b></p><p>${T} is amended.</p>`)).toEqual([`${T} is amended.`]);
+    });
+  });
+
+  describe("summaries are HTML inside XML (CDATA or XML-escaped), then plain text", () => {
+    const withText = (title: string, textXml: string) =>
+      parseBillStatus(hr6644
+        .replace(/^ {4}<summaries>[\s\S]*^ {4}<\/summaries>/m, `    <summaries>\n<summary><actionDate>2025-02-01</actionDate><text>${textXml}</text></summary>\n    </summaries>`)
+        .replace(/<title>21st Century ROAD to Housing Act<\/title>/g, `<title>${title}</title>`))!.lines;
+    const escape = (html: string) => html.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+    it("both forms of the same sentence give the same text; &nbsp; becomes a space", () => {
+      const html = "<p>This bill&nbsp;expands&nbsp;the AT&amp;T rules &mdash; see &sect;5 &#169; &#xA9; &unknown; &lt;x&gt;.</p>";
+      const cdata = withText("T", `<![CDATA[${html}]]>`);
+      expect(cdata).toEqual(["This bill expands the AT&T rules \u2014 see \u00a75 \u00a9 \u00a9 &unknown; <x>."]);
+      expect(withText("T", escape(html))).toEqual(cdata);
+    });
+    it("the escaped H.R. 91 opening parses with the echo removed", () => {
+      const html = "&lt;p&gt;&lt;strong&gt;Freedom for Farmers Act of &lt;/strong&gt;&lt;strong&gt;2025&lt;/strong&gt;&lt;/p&gt;&lt;p&gt;This bill abolishes the program.&lt;/p&gt;";
+      expect(withText("Freedom for Farmers Act of 2025", html)).toEqual(["This bill abolishes the program."]);
+      expect(withText("Freedom for Farmers Act", html)).toEqual(["This bill abolishes the program."]);
+    });
+    it("titles and subject terms are XML text only", () => {
+      const xml = hr6644.replace(/<title>21st Century ROAD to Housing Act<\/title>/g, "<title>AT&amp;amp;T &amp;nbsp;Act</title>");
+      expect(parseBillStatus(xml)!.title).toBe("AT&amp;T &nbsp;Act");
+    });
+  });
+
+  describe("an untagged title echo is dropped when the summary's standard opening follows", () => {
+    const run = (title: string, body: string) =>
+      parseBillStatus(hr6644
+        .replace(/^ {4}<summaries>[\s\S]*^ {4}<\/summaries>/m, `    <summaries>\n<summary><actionDate>2025-02-01</actionDate><text><![CDATA[${body}]]></text></summary>\n    </summaries>`)
+        .replace(/<title>21st Century ROAD to Housing Act<\/title>/g, `<title>${title}</title>`))!.lines;
+
+    it("the real shapes", () => {
+      expect(run("Freedom for Farmers Act", "<p><strong>Freedom for Farmers Act of </strong><strong>2025</strong> This bill abolishes the program.</p>")).toEqual(["This bill abolishes the program."]);
+      expect(run("BNA Fairness Act", "<p><strong>BNA Fairness Ac</strong>t This bill requires fairness.</p>")).toEqual(["This bill requires fairness."]);
+      expect(run("Venue Named Under Exception Act", "<p><strong>Venue Named Under Exception Act or the VENUE Act</strong> This bill changes venue.</p>")).toEqual(["This bill changes venue."]);
+      expect(run("Public Order and Safety Act of 2025", "<p>Public Order and Safety Act of 2025 or the POST Act of 2025 The bill directs the Attorney General to report.</p>")).toEqual(["The bill directs the Attorney General to report."]);
+    });
+    it("stays when there is no standard opening within 80 characters, or a full stop in between", () => {
+      expect(run("Housing Act", "<p>Housing Act of 1949 programs are amended.</p>")).toEqual(["Housing Act of 1949 programs are amended."]);
+      expect(run("Housing Act", "<p>Housing Act of 1949 programs are amended. This bill adds rules.</p>")).toEqual(["Housing Act of 1949 programs are amended. This bill adds rules."]);
+      expect(run("Housing Act", `<p>Housing Act ${"word ".repeat(20)}This bill adds rules.</p>`)[0]).toMatch(/^Housing Act word/);
+    });
+    it("a bold label that is not one of the bill's titles stays", () => {
+      expect(run("Housing Act", "<p><strong>Other Name Act</strong> This bill adds rules.</p>")).toEqual(["Other Name Act This bill adds rules."]);
     });
   });
 
@@ -202,6 +250,15 @@ describe("parseSubjectIndexPage", () => {
     const out = parseSubjectIndexPage(html, 2025);
     expect(out.lines).toEqual([]);
     expect(out.headings).toEqual([]);
+  });
+
+  it("only regular-session links of this session are bills (special-session MY6 AB 1 is not regular AB 1)", () => {
+    const my6 = "Special education and school age parents program funding; second per pupil state aid; JSCTE appendix report";
+    const anchor = (rel: string, label: string) => `<a rel="session/${rel}" href="/document/session/${rel}" title="x">${label}</a>`;
+    const one = (anchors: string) => parseSubjectIndexPage(`<div class="qsAbstract" data-path="${PATH}/h/_1"   data-cites='[]'>${my6} - ${anchors}</div>`, 2025).lines;
+    expect(one(anchor("2025/MY6/AB1", "My6 AB1"))).toEqual([{ path: `${PATH}/h/_1`, headingPath: `${PATH}/h`, line: my6, billIds: [] }]);
+    expect(one(anchor("2025/REG/SB5", "SB5") + " " + anchor("2025/MY6/SB5", "My6 SB5"))[0]!.billIds).toEqual(["wi-2025-sb-5"]);
+    expect(one(anchor("2023/REG/AB7", "AB7"))[0]!.billIds).toEqual([]);
   });
 
   it("keeps a line whose bills are all resolutions or rules, with no bill ids", () => {

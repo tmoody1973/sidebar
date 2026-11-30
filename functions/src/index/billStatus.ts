@@ -3,7 +3,7 @@
 // repeat <title>, <latestAction> and <policyArea>, can never be mistaken for the bill's own values. No XML library.
 
 import { formatBillId } from "@sidebar/core";
-import { collapse, cut, decodeEntities, type IndexedBill } from "./types";
+import { collapse, cut, decodeHtml, decodeXml, type IndexedBill } from "./types";
 
 const TYPES: Record<string, "hr" | "s" | "hjres" | "sjres"> = { HR: "hr", S: "s", HJRES: "hjres", SJRES: "sjres" };
 const MAX_LINE = 400;
@@ -39,7 +39,7 @@ function children(xml: string): Map<string, string> {
 const inner = (xml: string, tag: string): string | undefined =>
   new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(xml)?.[1];
 const items = (xml: string): string[] => [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => m[1] ?? "");
-const text = (s: string | undefined): string => decodeEntities(s ?? "").trim();
+const text = (s: string | undefined): string => decodeXml(s ?? "").trim();
 
 interface Titled { type: string; title: string }
 
@@ -53,11 +53,11 @@ function titleOf(kids: Map<string, string>, titles: Titled[]): string | undefine
 const BLOCK_MARK = "\u0001"; // where a block tag or <br> was
 const INLINE_MARK = "\u0002"; // where any other tag was
 
-/** Removes the bill's own title from the start of the summary, once, when the title ends there: at the end of
- *  the text, at a full stop, or at a tag. Only an exact copy of an official title is removed. */
-function dropOwnTitle(text: string, titles: Set<string>): string {
+/** Rule 1: removes the bill's own title from the start, once, when the title ends there: at the end of the
+ *  text, at a full stop, or at a tag. Only an exact copy of an official title is removed. Null if no match. */
+function dropTaggedTitle(text: string, titles: Set<string>): string | null {
   const body = text.replace(/^[\s\u0001\u0002]+/, "");
-  for (const title of [...titles].sort((x, y) => y.length - x.length)) {
+  for (const title of longestFirst(titles)) {
     const bare = title.replace(/\.$/, "");
     if (!bare || !body.startsWith(bare)) continue;
     const rest = body.slice(bare.length);
@@ -66,11 +66,31 @@ function dropOwnTitle(text: string, titles: Set<string>): string {
       return rest.replace(/^\s*\.?[\s\u0001\u0002]*/, "");
     }
   }
-  return body;
+  return null;
 }
 
-/** The newest summary's text: tags removed, entities decoded once, the bill's own title dropped from the
- *  start, 400 characters. */
+const OPENING = /\b(?:This|The) (?:bill|act|joint resolution|concurrent resolution|resolution)\b/;
+const MAX_ECHO_GAP = 80;
+
+/** Rule 2, on plain text: the title (a label that may run on, e.g. "… Act of 2025 or the POST Act") followed within
+ *  80 characters, with no full stop between, by the summary's standard opening: drop everything before the opening. */
+function dropUntaggedTitle(plain: string, titles: Set<string>): string | null {
+  for (const title of longestFirst(titles)) {
+    const bare = title.replace(/\.$/, "");
+    if (!bare || !plain.startsWith(bare)) continue;
+    const rest = plain.slice(bare.length);
+    const opening = OPENING.exec(rest);
+    if (!opening || opening.index > MAX_ECHO_GAP) continue;
+    if (rest.slice(0, opening.index).replace(/^\./, "").includes(".")) continue;
+    return rest.slice(opening.index);
+  }
+  return null;
+}
+
+const longestFirst = (titles: Set<string>): string[] => [...titles].sort((x, y) => y.length - x.length);
+
+/** The newest summary's text. It is HTML inside XML: CDATA is taken raw, otherwise XML-unescaped once; then tags are
+ *  removed and HTML entities decoded once. The bill's own title is dropped from the start; 400 characters. */
 function summaryLine(summariesXml: string, ownTitles: Set<string>): string[] {
   const all = [...summariesXml.matchAll(/<summary>([\s\S]*?)<\/summary>/g)].map((m) => ({
     date: inner(m[1] ?? "", "actionDate") ?? "",
@@ -78,13 +98,14 @@ function summaryLine(summariesXml: string, ownTitles: Set<string>): string[] {
   }));
   const newest = all.reduce<(typeof all)[number] | null>((best, s) => (best && best.date > s.date ? best : s), null);
   if (!newest) return [];
-  const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(newest.text);
-  // CDATA holds HTML as is; otherwise the text is XML-escaped HTML, decoded exactly once to get the markup.
-  const markup = cdata?.[1] ?? decodeEntities(newest.text);
-  const marked = markup.replace(/<\/?(?:br|p|li|div|ul|ol|tr|h\d)\b[^>]*>/gi, BLOCK_MARK).replace(/<[^>]*>/g, INLINE_MARK);
-  const flat = (cdata ? decodeEntities(marked) : marked).replace(/\s+/g, " ");
-  const plain = collapse(dropOwnTitle(flat, ownTitles).replaceAll(BLOCK_MARK, " ").replaceAll(INLINE_MARK, ""));
-  const line = cut(plain, MAX_LINE).trim();
+  const html = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(newest.text)?.[1] ?? decodeXml(newest.text);
+  const marked = html.replace(/<\/?(?:br|p|li|div|ul|ol|tr|h\d)\b[^>]*>/gi, BLOCK_MARK).replace(/<[^>]*>/g, INLINE_MARK);
+  const flat = decodeHtml(marked).replace(/\s+/g, " ");
+  const unmark = (t: string) => collapse(t.replaceAll(BLOCK_MARK, " ").replaceAll(INLINE_MARK, ""));
+  const tagged = dropTaggedTitle(flat, ownTitles);
+  const plain = unmark(tagged ?? flat);
+  const text = tagged !== null ? plain : dropUntaggedTitle(plain, ownTitles) ?? plain;
+  const line = cut(text, MAX_LINE).trim();
   return line ? [line] : [];
 }
 

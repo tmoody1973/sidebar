@@ -53,10 +53,11 @@ export function parseSubjectIndexPage(html: string, session: number): SubjectInd
     const lead = first < 0 ? null : /^([\s\S]*) - \s*$/.exec(body.slice(0, first));
     const line = plainText(lead?.[1] ?? "");
     if (!line) continue;
-    const billIds = [...body.slice(first).matchAll(/<a\s+rel="session\/\d+\/\w+\/([A-Z]+)(\d+)"/g)].flatMap((a) => {
-      const type = TYPES[a[1] ?? ""];
-      return type ? [formatBillId({ jurisdiction: "wi", congressOrSession: session, type, number: Number(a[2]) })] : [];
-    });
+    // Only this session's regular-session links are bills: special sessions (MY6…) restart numbering at 1.
+    const billIds = [...new Set([...body.slice(first).matchAll(/<a\s+rel="session\/(\d+)\/REG\/([A-Z]+)(\d+)"/g)].flatMap((a) => {
+      const type = TYPES[a[2] ?? ""];
+      return type && Number(a[1]) === session ? [formatBillId({ jurisdiction: "wi", congressOrSession: session, type, number: Number(a[3]) })] : [];
+    }))];
     lines.push({ path, headingPath, line, billIds });
   }
   const href = /<div class=['"]navigation['"]>\s*<a href=['"]([^'"]*down=1)['"]/.exec(html)?.[1];

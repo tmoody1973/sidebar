@@ -12,18 +12,25 @@ export interface IndexedBill {
   updated: string;
 }
 
-const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", nbsp: " ", times: "×" };
+const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const HTML_ENTITIES: Record<string, string> = {
+  ...XML_ENTITIES, nbsp: " ", times: "×", mdash: "—", ndash: "–", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", hellip: "…", sect: "§",
+};
 
-/** Decodes the entities the two sources use: named ones above plus numeric (&#8220; and &#x27;). */
-export function decodeEntities(s: string): string {
+function decodeWith(table: Record<string, string>, s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body: string) => {
-    const lower = body.toLowerCase();
-    const named = NAMED[lower];
+    const named = table[body.toLowerCase()];
     if (named !== undefined) return named;
+    const lower = body.toLowerCase();
     const code = lower.startsWith("#x") ? parseInt(lower.slice(2), 16) : lower.startsWith("#") ? Number(lower.slice(1)) : NaN;
     return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
   });
 }
+
+/** XML layer: the five XML entities and numeric references; anything else is left as written. */
+export const decodeXml = (s: string): string => decodeWith(XML_ENTITIES, s);
+/** HTML layer: XML entities plus &nbsp; (a normal space) and common typographic names; unknown names stay as written. */
+export const decodeHtml = (s: string): string => decodeWith(HTML_ENTITIES, s);
 
 /** Removes tags (block tags and <br> become a space); entities are left alone. */
 export function stripTags(markup: string): string {
@@ -34,7 +41,7 @@ export const collapse = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /** Tags removed, then entities decoded, whitespace collapsed. */
 export function plainText(markup: string): string {
-  return collapse(decodeEntities(stripTags(markup)));
+  return collapse(decodeHtml(stripTags(markup)));
 }
 
 /** The first `max` characters, counted by code point so a surrogate pair is never split. */
