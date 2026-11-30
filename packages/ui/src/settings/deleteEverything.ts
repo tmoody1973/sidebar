@@ -8,7 +8,8 @@ const isStale = (error: unknown) => (error as { code?: string } | null)?.code ==
 
 // Delete everything, in an order that never leaves the reader worse off than the sentence they are shown:
 //   1. offline: stop, nothing touched.
-//   2. this account's Firestore data: every saved bill (each writes its own ledger row), then one ledger row for the deletion request,
+//   2. this account's Firestore data: every saved bill (each writes its own ledger row), then every topic watch with its listed bills
+//      (both lists are read before anything is deleted, so a list that cannot be read touches nothing), then one ledger row for the deletion request,
 //      then the user document. Any rejection: stop as "failed", nothing on this computer touched.
 //   3. this copy's settings and ledger are cleared (the deletion request's own row, written just before step 2's last
 //      request as rule 5 asks, goes with the rest: the reader asked for the ledger to go).
@@ -17,6 +18,9 @@ export async function deleteEverything(d: {
   online: boolean;
   loadEntries(): Promise<DocketEntry[]>;
   removeBill(billId: string): Promise<void>;
+  /** Topic watches: their IDs, and the deletion of one with all its listed bills. Absent where watches are not kept. */
+  loadWatchIds?: () => Promise<string[]>;
+  deleteWatch?: (id: string) => Promise<void>;
   deleteUserDoc(): Promise<void>;
   deleteAccount(): Promise<void>;
   /** Google accounts only: asks Google to confirm the reader (a popup). Absent for anonymous accounts, which cannot sign in again. */
@@ -27,8 +31,14 @@ export async function deleteEverything(d: {
   if (!d.online) return { kind: "offline" };
   let removed = 0;
   try {
-    for (const entry of await d.loadEntries()) {
+    const entries = await d.loadEntries();
+    const watchIds = (await d.loadWatchIds?.()) ?? [];
+    for (const entry of entries) {
       await d.removeBill(entry.billId);
+      removed += 1;
+    }
+    for (const id of watchIds) {
+      await d.deleteWatch?.(id);
       removed += 1;
     }
     await d.ledger.append({ task: "Delete your account", where: "account", door: "none", sent: "Account deletion request" });
