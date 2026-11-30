@@ -304,3 +304,79 @@ describe("searchRelatedHandler: phrase cache", () => {
     expect(await call(d, WI)).toHaveLength(3);
   });
 });
+
+describe("searchRelatedHandler: lists stored by the previous function", () => {
+  // The function now in production stored member bills without `matched`; reading them must not throw.
+  const OLD_SHAPE = [
+    { billId: "us-119-hr-9902", title: "Federal Naming Standards Act", sponsorId: "F000454" },
+    { billId: "us-119-hr-10230", title: "Strengthening Oversight for the Financial Sector Act of 2026", sponsorId: "F000454" },
+  ] as unknown as typeof CACHED;
+
+  it("a stored member list without `matched` still searches; the member's bill keeps its sponsor", async () => {
+    const d = deps({ memberCache: { get: vi.fn(async () => ({ bills: OLD_SHAPE, fetchedAt: NOW.getTime() - HOUR })), set: vi.fn(async () => {}) } });
+    const r = await call(d, US);
+    expect(r.find((b) => b.billId === "us-119-hr-9902")).toEqual({ ...OLD_SHAPE[0], matched: [] });
+    expect(r.find((b) => b.billId === "us-119-hr-10230")).toMatchObject({ sponsorId: "F000454", matched: ["financial"] });
+  });
+
+  it("a stored phrase result without `matched` is stamped with today's phrase", async () => {
+    const entry = { bills: [{ billId: "wi-2025-ab-1", title: "Cached", sponsorId: null }] as unknown as typeof CACHED, fetchedAt: NOW.getTime() - HOUR };
+    const d = deps({ searchCache: { get: vi.fn(async () => entry), set: vi.fn(async () => {}) } });
+    expect(await call(d, { jurisdiction: "wi", keywords: ["Community Solar"], memberIds: [] })).toEqual([{ billId: "wi-2025-ab-1", title: "Cached", sponsorId: null, matched: ["Community Solar"] }]);
+  });
+});
+
+describe("searchRelatedHandler: an incomplete search that found nothing is not an answer", () => {
+  const clockDeps = (fetchJson: RelatedDeps["fetchJson"]) => {
+    let t = NOW.getTime();
+    return { advance: (ms: number) => (t += ms), d: deps({ now: () => new Date(t), fetchJson }) };
+  };
+  const q = (url: string) => new URL(url).searchParams.get("q");
+
+  it("wi: the first phrase finds nothing and the second is refused: unavailable", async () => {
+    const d = deps({ fetchJson: vi.fn(async (url: string) => { if (q(url) === "data centers") throw new Error("429"); return { status: 200, body: { results: [] } }; }) });
+    await expect(call(d, WI)).rejects.toMatchObject({ code: "unavailable", message: "The official records could not be reached." });
+  });
+
+  it("wi: the budget stops the search after a first phrase that found nothing: unavailable", async () => {
+    let advance!: (ms: number) => number;
+    const fetchJson = vi.fn(async () => { advance(21_000); return { status: 200, body: { results: [] } }; });
+    const c = clockDeps(fetchJson);
+    advance = c.advance;
+    await expect(call(c.d, WI)).rejects.toMatchObject({ code: "unavailable" });
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+  });
+
+  it("wi: the first phrase finds a bill and the second is refused: the bill is returned", async () => {
+    const d = deps({ fetchJson: vi.fn(async (url: string) => { if (q(url) === "data centers") throw new Error("429"); return { status: 200, body: { results: wiBody[q(url)!] } }; }) });
+    expect((await call(d, WI)).map((b) => b.billId)).toEqual(["wi-2025-ab-493", "wi-2025-sb-559"]);
+  });
+
+  it("us: every GovInfo phrase fails while the member list answers: unavailable", async () => {
+    const d = deps({ fetchJson: vi.fn(async (url: string) => { if (url.includes("/sponsored-legislation")) return { status: 200, body: sponsored }; throw new Error("down"); }) });
+    await expect(call(d, { jurisdiction: "us", keywords: ["financial", "tax breaks"], memberIds: ["F000454"] })).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  it("us: every phrase answers with no bills: a normal answer (the member's bills, or none)", async () => {
+    const empty = (u: string) => (u.includes("/sponsored-legislation") ? { status: 200, body: sponsored } : { status: 200, body: { results: [] } });
+    expect(await call(deps({ fetchJson: vi.fn(async (u: string) => empty(u)) }), US)).toEqual(CACHED);
+    expect(await call(deps({ fetchJson: vi.fn(async (u: string) => empty(u)) }), { ...US, memberIds: [] })).toEqual([]);
+  });
+});
+
+describe("searchRelatedHandler: member lists and phrases share the twenty places", () => {
+  it("interleaves every member list and every phrase in one round-robin, members first in each round", async () => {
+    const ids = ["A000001", "B000002", "C000003"];
+    const memberList = (id: string) => ({ sponsoredLegislation: Array.from({ length: 10 }, (_, i) => ({ congress: 119, type: "HR", number: `${ids.indexOf(id) + 1}0${i}`, title: `${id} bill ${i}`, latestAction: { actionDate: `2026-09-${String(30 - i).padStart(2, "0")}` } })) });
+    const phraseList = (p: string) => ({ results: Array.from({ length: 10 }, (_, i) => ({ packageId: `BILLS-119s${p === "data centers" ? 1 : 2}0${i}is`, title: `${p} bill ${i}` })) });
+    const d = deps({ fetchJson: vi.fn(async (url: string, init?: { body?: string }) => {
+      const id = ids.find((x) => url.includes(`/member/${x}/`));
+      if (id) return { status: 200, body: memberList(id) };
+      return { status: 200, body: phraseList(/\("(.+)"\)$/.exec(JSON.parse(String(init?.body)).query)![1]!) };
+    }) });
+    const r = await call(d, { jurisdiction: "us", keywords: ["data centers", "tax breaks"], memberIds: ids });
+    expect(r).toHaveLength(20);
+    expect(r.slice(0, 5).map((b) => b.title)).toEqual(["A000001 bill 0", "B000002 bill 0", "C000003 bill 0", "data centers bill 0", "tax breaks bill 0"]);
+    for (const source of [...ids, "data centers", "tax breaks"]) expect(r.some((b) => b.title.startsWith(source))).toBe(true);
+  });
+});

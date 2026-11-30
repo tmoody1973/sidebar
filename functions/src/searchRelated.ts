@@ -1,5 +1,5 @@
-// searchRelated: real bills for a story with no bill number. Code finds the bills from official sources;
-// the on-device model only ranks them (rule 4). Input is keywords and member IDs, never article text.
+// searchRelated: real bills for a story with no bill number. Code finds the bills from official sources; a model
+// (on-device, or the cloud model under the reader's approval) only judges them (rule 4). Input is keywords and member IDs, never article text.
 
 import { HttpsError } from "firebase-functions/https";
 import { billIdFromGovinfo, congressForDate, wiSessionForDate } from "@sidebar/core";
@@ -35,8 +35,8 @@ const MEMBER_ID = /^[A-Z]\d{6}$/;
 // A stored member list or phrase result (24 h) skips the request; a stuck first attempt is dropped after 4 s and the retry gets the full 10 s.
 const CACHE_MS = 24 * 3_600_000;
 // Wisconsin phrases run one at a time, so they get a time budget: no new phrase starts once 20 s have passed.
-// A phrase may start just under the budget and take about 15 s (4 s first attempt, a 429 wait, a 10 s retry),
-// so the Wisconsin search ends within about 35 s, inside the callable's 60 s limit.
+// A phrase may start just under the budget and take about 19 s (4 s first attempt, a 5 s 429 wait, a 10 s retry),
+// so the Wisconsin search ends within about 39 s, inside the callable's 60 s limit.
 const SEQUENCE_BUDGET_MS = 20_000;
 const FIRST_ATTEMPT = { firstAttemptMs: 4000 };
 
@@ -55,7 +55,8 @@ function parse(data: unknown): { jurisdiction: "us" | "wi"; keywords: string[]; 
 async function cached(cache: BillCache, d: RelatedDeps, key: string, fetch: () => Promise<RelatedBill[]>): Promise<RelatedBill[]> {
   // A cache that fails must never block the search: fall back to the official source.
   const hit = await cache.get(key).catch(() => null);
-  if (hit && d.now().getTime() - hit.fetchedAt < CACHE_MS) return hit.bills;
+  // A list stored by an earlier deployment may lack `matched`: read it as "no phrase known".
+  if (hit && d.now().getTime() - hit.fetchedAt < CACHE_MS) return hit.bills.map((b) => ({ ...b, matched: Array.isArray(b.matched) ? b.matched : [] }));
   const bills = await fetch();
   await cache.set(key, { bills, fetchedAt: d.now().getTime() }).catch((error: unknown) => warn("Cache write failed", { key, error: String(error) }));
   return bills;
@@ -145,9 +146,15 @@ export async function searchRelatedHandler(data: unknown, uid: string | undefine
   // Wisconsin phrases go one after another: Open States answered 429 to five quick requests (see upstream.ts), and a refused phrase drops out.
   const phrases = jurisdiction === "us" ? Promise.allSettled(keywords.map(phraseSearch)) : inSequence(keywords, phraseSearch, d.now);
   const [memberSettled, phraseSettled] = await Promise.all([Promise.allSettled(members), phrases]);
-  if ([...memberSettled, ...phraseSettled].every((s) => s.status === "rejected")) throw new HttpsError("unavailable", "The official records could not be reached.");
+  const unavailable = () => new HttpsError("unavailable", "The official records could not be reached.");
+  if ([...memberSettled, ...phraseSettled].every((s) => s.status === "rejected")) throw unavailable();
 
   const fulfilled = (list: PromiseSettledResult<RelatedBill[]>[]) => list.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
-  // Interleave only the phrases that answered; each keeps its own request-order rank through `matched`.
-  return merge([...fulfilled(memberSettled).flat(), ...interleave(fulfilled(phraseSettled))], keywords).slice(0, MAX_RESULTS);
+  // A phrase refused or never started (the budget), with no phrase finding a bill, is not "nothing matches":
+  // the panel must say the search is not complete, even when member lists answered.
+  const incomplete = phraseSettled.length < keywords.length || phraseSettled.some((s) => s.status === "rejected");
+  if (incomplete && !fulfilled(phraseSettled).some((l) => l.length > 0)) throw unavailable();
+  // One round-robin over member lists then phrases, so members cannot crowd phrase results out of the twenty.
+  // Only lists that answered take part; each phrase keeps its own request-order rank through `matched`.
+  return merge(interleave([...fulfilled(memberSettled), ...fulfilled(phraseSettled)]), keywords).slice(0, MAX_RESULTS);
 }
