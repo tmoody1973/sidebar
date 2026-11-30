@@ -43,7 +43,7 @@ describe("OnboardingPage: the design's frame", () => {
   it("has the three cards, the third with the corrected wording about what is sent", () => {
     page();
     expect(screen.getByText("It reads on your device")).toBeTruthy();
-    expect(screen.getByText("An AI model inside Chrome reads the article. The article never leaves your computer.")).toBeTruthy();
+    expect(screen.getByText("An AI model inside Chrome reads the article. It stays on your computer unless you approve sending it.")).toBeTruthy();
     expect(screen.getByText("It looks up public records")).toBeTruthy();
     expect(screen.getByText("Only a bill number or a few topic words are sent, to official legislative sources.")).toBeTruthy();
     expect(screen.getByText("It asks before using the cloud")).toBeTruthy();

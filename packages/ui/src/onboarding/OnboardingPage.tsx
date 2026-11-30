@@ -127,7 +127,7 @@ export function OnboardingPage({ settings, scope, model, docketHref, installUrl,
       <div className="grid w-full max-w-[1040px] grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">
         <div className="flex flex-col gap-1.5 rounded-xl bg-[#E3F4EE] p-5 text-[#0B6B50]">
           <div className="text-[15px] font-semibold">It reads on your device</div>
-          <div className="text-sm leading-normal">An AI model inside Chrome reads the article. The article never leaves your computer.</div>
+          <div className="text-sm leading-normal">An AI model inside Chrome reads the article. It stays on your computer unless you approve sending it.</div>
         </div>
         <div className="flex flex-col gap-1.5 rounded-xl border border-[#E4E7EC] bg-white p-5">
           <div className="text-[15px] font-semibold">It looks up public records</div>
