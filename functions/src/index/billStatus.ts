@@ -3,7 +3,7 @@
 // repeat <title>, <latestAction> and <policyArea>, can never be mistaken for the bill's own values. No XML library.
 
 import { formatBillId } from "@sidebar/core";
-import { collapse, cut, decodeEntities, plainText, stripTags, type IndexedBill } from "./types";
+import { collapse, cut, decodeEntities, type IndexedBill } from "./types";
 
 const TYPES: Record<string, "hr" | "s" | "hjres" | "sjres"> = { HR: "hr", S: "s", HJRES: "hjres", SJRES: "sjres" };
 const MAX_LINE = 400;
@@ -50,8 +50,27 @@ function titleOf(kids: Map<string, string>, titles: Titled[]): string | undefine
   return display?.title || text(kids.get("title")) || official?.title || undefined;
 }
 
-/** The newest summary's text: tags removed, entities decoded once, 400 characters. A leading bold label is dropped
- *  only when it is the bill's own title (display or short). */
+const BLOCK_MARK = "\u0001"; // where a block tag or <br> was
+const INLINE_MARK = "\u0002"; // where any other tag was
+
+/** Removes the bill's own title from the start of the summary, once, when the title ends there: at the end of
+ *  the text, at a full stop, or at a tag. Only an exact copy of an official title is removed. */
+function dropOwnTitle(text: string, titles: Set<string>): string {
+  const body = text.replace(/^[\s\u0001\u0002]+/, "");
+  for (const title of [...titles].sort((x, y) => y.length - x.length)) {
+    const bare = title.replace(/\.$/, "");
+    if (!bare || !body.startsWith(bare)) continue;
+    const rest = body.slice(bare.length);
+    const next = /\S/.exec(rest)?.[0];
+    if (next === undefined || next === "." || next === BLOCK_MARK || next === INLINE_MARK) {
+      return rest.replace(/^\s*\.?[\s\u0001\u0002]*/, "");
+    }
+  }
+  return body;
+}
+
+/** The newest summary's text: tags removed, entities decoded once, the bill's own title dropped from the
+ *  start, 400 characters. */
 function summaryLine(summariesXml: string, ownTitles: Set<string>): string[] {
   const all = [...summariesXml.matchAll(/<summary>([\s\S]*?)<\/summary>/g)].map((m) => ({
     date: inner(m[1] ?? "", "actionDate") ?? "",
@@ -62,9 +81,9 @@ function summaryLine(summariesXml: string, ownTitles: Set<string>): string[] {
   const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(newest.text);
   // CDATA holds HTML as is; otherwise the text is XML-escaped HTML, decoded exactly once to get the markup.
   const markup = cdata?.[1] ?? decodeEntities(newest.text);
-  const label = /^\s*(?:<p>\s*)?<strong>([\s\S]*?)<\/strong>\s*(?:<\/p>)?/i.exec(markup);
-  const body = label && ownTitles.has(plainText(label[1] ?? "")) ? markup.slice(label[0].length) : markup;
-  const plain = collapse(cdata ? decodeEntities(stripTags(body)) : stripTags(body));
+  const marked = markup.replace(/<\/?(?:br|p|li|div|ul|ol|tr|h\d)\b[^>]*>/gi, BLOCK_MARK).replace(/<[^>]*>/g, INLINE_MARK);
+  const flat = (cdata ? decodeEntities(marked) : marked).replace(/\s+/g, " ");
+  const plain = collapse(dropOwnTitle(flat, ownTitles).replaceAll(BLOCK_MARK, " ").replaceAll(INLINE_MARK, ""));
   const line = cut(plain, MAX_LINE).trim();
   return line ? [line] : [];
 }

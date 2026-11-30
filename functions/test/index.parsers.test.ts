@@ -77,6 +77,36 @@ describe("parseBillStatus", () => {
     expect(long.endsWith("\u{1F600}")).toBe(true);
   });
 
+  describe("a summary that opens with the bill's own title drops the echo", () => {
+    const withSummary = (title: string, body: string) => {
+      const xml = hr6644
+        .replace(/^ {4}<summaries>[\s\S]*^ {4}<\/summaries>/m, `    <summaries>\n<summary><actionDate>2025-02-01</actionDate><text><![CDATA[${body}]]></text></summary>\n    </summaries>`)
+        .replace(/<title>21st Century ROAD to Housing Act<\/title>/g, `<title>${title}</title>`);
+      return parseBillStatus(xml)!.lines;
+    };
+    const T = "Water Systems PFAS Liability Protection Act";
+    const rest = "<p>This bill exempts specified water management entities from liability.</p>";
+
+    it("whatever tag wraps it (real H.R. 1267 opening: <b>)", () => {
+      expect(withSummary(T, `<p><b>${T}</b></p> ${rest}`)).toEqual(["This bill exempts specified water management entities from liability."]);
+      expect(withSummary(T, `<p><strong>${T}</strong></p>${rest}`)[0]).toMatch(/^This bill exempts/);
+      expect(withSummary(T, `<p>${T}</p>${rest}`)[0]).toMatch(/^This bill exempts/);
+      expect(withSummary(T, `${T}. ${rest}`)[0]).toMatch(/^This bill exempts/);
+    });
+    it("a summary that is only the title leaves no line", () => {
+      expect(withSummary(T, `<p><b>${T}</b></p>`)).toEqual([]);
+    });
+    it("text that merely starts like the title is unchanged", () => {
+      expect(withSummary("Housing Act", "<p>Housing Act of 1949 programs are expanded.</p>")).toEqual(["Housing Act of 1949 programs are expanded."]);
+    });
+    it("a bold label that is not one of the bill's titles stays", () => {
+      expect(withSummary(T, `<p><b>Some Other Heading</b></p>${rest}`)[0]).toMatch(/^Some Other Heading This bill exempts/);
+    });
+    it("is removed at most once", () => {
+      expect(withSummary(T, `<p><b>${T}</b></p><p>${T} is amended.</p>`)).toEqual([`${T} is amended.`]);
+    });
+  });
+
   it("caps subjects at 30: the policy area first, then terms in file order", () => {
     const terms = Array.from({ length: 40 }, (_, i) => `<item><name>Term ${i}</name></item>`).join("");
     const xml = hr6644.replace(/<legislativeSubjects>[\s\S]*?<\/legislativeSubjects>/, `<legislativeSubjects>${terms}</legislativeSubjects>`);
