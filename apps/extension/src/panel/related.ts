@@ -6,6 +6,7 @@
 import type { Issues, RelatedJudgment } from "@sidebar/ai";
 import { matchMember, sharedKeywords, type Member, type Votes } from "@sidebar/core";
 import type { Page } from "./pipeline";
+import { blockedWords, words } from "./names";
 
 type Candidate = { billId: string; title: string; sponsorId: string | null; matched: string[] };
 
@@ -46,18 +47,6 @@ function reasonFor(c: Candidate, shared: string[], members: readonly Member[]): 
   if (shared.length > 0) parts.push(`Title and story both mention: ${shared.slice(0, 3).join(", ")}.`);
   else if (!m && c.matched[0]) parts.push(`Sidebar's search of the official records for \u201C${c.matched[0]}\u201D returned this bill.`);
   return parts.join(" ");
-}
-
-const words = (s: string): string[] => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-const HONORIFICS = new Set(["rep", "sen", "representative", "senator", "mr", "mrs", "ms", "dr", "hon"]);
-const SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
-// Decided on whitespace tokens, then tokenized: every token after the first is blocked, so "Ocasio-Cortez" blocks both parts.
-// A leading title and a trailing suffix are dropped while another token remains; a one-token name blocks all its words.
-function blockedWords(name: string): string[] {
-  const t = name.trim().split(/\s+/).filter((x) => words(x).length > 0);
-  while (t.length > 1 && words(t[0]!).every((w) => HONORIFICS.has(w))) t.shift();
-  while (t.length > 1 && words(t.at(-1)!).every((w) => SUFFIXES.has(w))) t.pop();
-  return (t.length === 1 ? t : t.slice(1)).flatMap(words).filter((x) => x.length >= 2);
 }
 
 const chunks = <T>(xs: readonly T[], n: number): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));

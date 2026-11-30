@@ -268,6 +268,39 @@ describe("findRelated: names stay on the device", () => {
     const { calls } = await sent("Rep.", { topics: ["rep roles", "tax credits"] });
     expect(calls).toEqual([["tax credits"]]);
   });
+
+  it.each([
+    ["Rep. Foster (D-Ill.)", "Foster AI plan"],
+    ["Rep. Foster of Illinois", "Foster AI plan"],
+    ["Sen. Baldwin, D-Wis.", "Baldwin dairy plan"],
+    ["Sen. Baldwin D-Wis.", "Baldwin dairy plan"],
+    ["Baldwin (D-Wis.)", "Baldwin dairy plan"],
+    ["FOSTER, Bill", "Foster AI plan"],
+  ])("a name with a party, state or surname-first form is still blocked: %j", async (lawmaker, phrase) => {
+    const { calls } = await sent(lawmaker, { topics: [phrase, "farm credit"] });
+    expect(calls).toEqual([["farm credit"]]);
+  });
+
+  it("a non-ASCII hyphen does not join a surname into one passing word", async () => {
+    const { calls } = await sent("Alexandria Ocasio-Cortez", { topics: ["Ocasio\u2011Cortez resolution", "rent costs"] });
+    expect(calls).toEqual([["rent costs"]]);
+  });
+
+  it("an unaccented spelling of an accented surname is blocked", async () => {
+    const { calls } = await sent("Nydia Velázquez", { topics: ["Velazquez housing", "rent costs"] });
+    expect(calls).toEqual([["rent costs"]]);
+  });
+
+  it("a fourth named lawmaker is blocked too; at most three member IDs are sent", async () => {
+    const four: Member[] = ["Foster", "Casten", "Waters", "Liccardo"].map((last, i) => ({ id: `A00000${i}`, first: "Pat", last, nickname: null, full: `Pat ${last}`, chamber: "House", state: "IL" }));
+    const d = deps({
+      members: four,
+      findIssues: vi.fn(async () => issues({ lawmakers: four.map((m) => ({ name: `Rep. Pat ${m.last}` })), topics: ["Liccardo AI plan", "farm credit"], billTerms: [] })),
+      searchRelated: vi.fn(async () => []),
+    });
+    await findRelated(page, d, ["us"]);
+    expect(d.searchRelated).toHaveBeenCalledWith({ jurisdiction: "us", keywords: ["farm credit"], memberIds: ["A000000", "A000001", "A000002"] });
+  });
 });
 
 describe("findRelated: judging slots and no place", () => {

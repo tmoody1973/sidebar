@@ -98,6 +98,19 @@ describe("reader engine, fitsPerAsk 'one' (today's on-device behaviour)", () => 
     for (let i = 0; i < 3; i++) expect(await reader.findIssues({ headline: "h", text: "t" })).toMatchObject({ topics: ["ai"], billTerms: [] });
   });
 
+  it("a Unicode dash or hyphen in a topic becomes a plain hyphen, so a hyphenated name stays split", async () => {
+    queue({ topics: ["Ocasio\u2011Cortez resolution", "rent \u2014 costs", "tax\u2212credit"], billTerms: ["energy\u2010storage"], jurisdiction: "US", lawmakers: [] });
+    const r = await reader.findIssues({ headline: "h", text: "t" });
+    expect(r.topics).toEqual(["Ocasio-Cortez resolution", "rent - costs", "tax-credit"]);
+    expect(r.billTerms).toEqual(["energy-storage"]);
+  });
+
+  it("keeps up to ten named lawmakers", async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `Pat Name${i}`);
+    queue({ topics: ["ai"], jurisdiction: "US", lawmakers: names });
+    expect((await reader.findIssues({ headline: "h", text: "t" })).lawmakers).toEqual(names.slice(0, 10).map((name) => ({ name })));
+  });
+
   it("more than three of either are cut to three", async () => {
     queue({ topics: ["aa", "bb", "cc", "dd"], billTerms: ["ee", "ff", "gg", "hh"], jurisdiction: "US", lawmakers: [] });
     const r = await reader.findIssues({ headline: "h", text: "t" });

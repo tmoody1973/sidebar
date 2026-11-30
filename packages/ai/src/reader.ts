@@ -139,16 +139,19 @@ const TOPIC = /^[\p{L}\p{N}][\p{L}\p{N} '’-]{1,39}$/u;
 function cleanTopics(raw: unknown, max = 3): string[] {
   const out = new Set<string>();
   for (const t of Array.isArray(raw) ? raw : []) {
-    const clean = String(t).replace(/[^\p{L}\p{N} '’-]/gu, "").replace(/\s+/g, " ").trim();
+    // Every Unicode dash or hyphen becomes "-" first: deleting one would join "Ocasio‑Cortez" into one word that no name check sees.
+    const clean = String(t).replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[^\p{L}\p{N} '’-]/gu, "").replace(/\s+/g, " ").trim();
     if (TOPIC.test(clean)) out.add(clean);
   }
   return [...out].slice(0, max);
 }
 
+// Up to ten: every name kept is blocked from the search words (the panel sends at most three member IDs).
+const MAX_LAWMAKERS = 10;
 function cleanLawmakers(raw: unknown): Lawmaker[] {
   return (Array.isArray(raw) ? raw : [])
     .filter((name): name is string => typeof name === "string" && name.trim().length > 0)
-    .slice(0, 3)
+    .slice(0, MAX_LAWMAKERS)
     .map((name) => ({ name: name.trim() }));
 }
 
@@ -209,10 +212,11 @@ export function makeReader(ask: Ask, opts: { fitsPerAsk: "one" | "all" }): Reade
     return { topics: cleanTopics(parsed?.topics), billTerms: cleanTopics(parsed?.billTerms), jurisdiction, lawmakers: cleanLawmakers(parsed?.lawmakers) };
   }
 
-  // Decision-style: fixed answers, no free text; code writes the reasons (rule 4). All bills go in one question,
-  // because Chrome answers on-device prompts one at a time (measured 2026-11-29: 4 asks in a row 5.28 s, 4 at once
-  // 5.28 s) and each ask costs ~0.9 s before any text. Same vote per bill as before: two agreeing answers settle a
-  // bill; a third ask covers only the unsettled ones; no majority counts as "different" (a miss, never a wrong card).
+  // Decision-style: fixed answers, no free text; code writes the reasons (rule 4). One question per list of up to four
+  // bills (the panel sends one list after another), because Chrome answers on-device prompts one at a time (measured
+  // 2026-11-29: 4 asks in a row 5.28 s, 4 at once 5.28 s) and each ask costs ~0.9 s before any text. Same vote per bill
+  // as before: two agreeing answers settle a bill; a third ask covers only the unsettled ones; no majority counts as
+  // "different" (a miss, never a wrong card).
   async function judgeRelatedMany(input: { headline: string; text: string; titles: string[] }): Promise<Judged[]> {
     if (input.titles.length === 0) return [];
     const { config } = getState();
