@@ -169,6 +169,9 @@ describe("private door", () => {
 });
 
 describe("public door", () => {
+  // The hybrid summary asks cloudAllowed before it may use the cloud (M8). These tests are about a reader who allows it.
+  beforeEach(() => ai.initAi({ app: {} as never, ledger, cloudAllowed: async () => true }));
+
   it("summarizes an official summary on the device", async () => {
     respond("Caps insulin costs for people with private insurance.");
     expect(await ai.summarizeOfficial({ text: "Official summary text.", length: "card" })).toEqual({
@@ -338,3 +341,54 @@ describe("stories with no bill number (private door)", () => {
   });
 });
 
+
+// M8: "On-device only" stops a cloud summary even when its consent card was already open (or "always" was saved).
+describe("public door: the hybrid summary checks the AI mode before it may use the cloud", () => {
+  type Opts = { mode: string; inCloudParams?: unknown };
+  const modes = () => getGenerativeModel.mock.calls.map((call) => ((call as unknown[])[1] as Opts).mode);
+  let allowed = false;
+  beforeEach(() => {
+    allowed = false;
+    ai.initAi({ app: {} as never, ledger, cloudAllowed: async () => allowed });
+    getGenerativeModel.mockClear();
+  });
+
+  it("too long for the device and the cloud not allowed: TooLongError, no model, nothing sent, nothing written", async () => {
+    await expect(ai.summarizeOfficialHybrid({ text: "x".repeat(30_000), length: "page", label: "H.R. 1" })).rejects.toBeInstanceOf(ai.TooLongError);
+    expect(getGenerativeModel).not.toHaveBeenCalled();
+    expect(generateContent).not.toHaveBeenCalled();
+    expect(await ledger.list()).toEqual([]);
+  });
+
+  it("fits on the device and the cloud not allowed: summarized on the device only, never with a cloud-capable model", async () => {
+    respond("Caps insulin costs.", "on_device");
+    expect(await ai.summarizeOfficialHybrid({ text: "Short official summary.", length: "card", label: "H.R. 5" })).toEqual({ text: "Caps insulin costs.", where: "on-device" });
+    expect(modes()).toEqual(["only_on_device"]);
+    expect((await ledger.list()).map((r) => r.where)).toEqual(["on-device"]);
+  });
+
+  it("fits but no on-device model, and the cloud not allowed: the device path's own error, nothing sent, nothing written", async () => {
+    setLanguageModel(undefined);
+    await expect(ai.summarizeOfficialHybrid({ text: "Short official summary.", length: "card", label: "H.R. 5" })).rejects.toBeInstanceOf(ai.OnDeviceUnavailableError);
+    expect(modes().every((m) => m === "only_on_device")).toBe(true);
+    expect(generateContent).not.toHaveBeenCalled();
+    expect(await ledger.list()).toEqual([]);
+  });
+
+  it("asks at the moment of the call: allowed, then switched off, then the next summary stays off the cloud", async () => {
+    allowed = true;
+    respond("Cuts taxes.", "in_cloud");
+    expect((await ai.summarizeOfficialHybrid({ text: "x".repeat(30_000), length: "page", label: "H.R. 1" })).where).toBe("cloud");
+    allowed = false;
+    await expect(ai.summarizeOfficialHybrid({ text: "x".repeat(30_000), length: "page", label: "H.R. 1" })).rejects.toBeInstanceOf(ai.TooLongError);
+    expect(generateContent).toHaveBeenCalledTimes(1);
+    expect(await ledger.list()).toHaveLength(1);
+  });
+
+  it("no cloudAllowed given at all counts as not allowed", async () => {
+    const { setState, getState } = await import("../src/state");
+    setState({ ...getState(), cloudAllowed: undefined });
+    await expect(ai.summarizeOfficialHybrid({ text: "x".repeat(30_000), length: "page", label: "H.R. 1" })).rejects.toBeInstanceOf(ai.TooLongError);
+    expect(generateContent).not.toHaveBeenCalled();
+  });
+});

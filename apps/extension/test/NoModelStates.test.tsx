@@ -163,10 +163,13 @@ describe("NoModelStates: exact bodies with no cloud button", () => {
   const UNAVAILABLE = "Sidebar reads articles on your device, so it cannot read them on this computer.";
   const NO_INTERFACE = "The on-device model is only available in Google Chrome on a desktop or laptop.";
   const ONLY = " Sidebar is set to On-device only, so it will not use the cloud.";
+  // I2: a remembered "never" says why the cloud is gone and where to change it.
+  const NEVER = " Cloud consent is set to Never, so Sidebar will not use the cloud. You can change this in Settings.";
   it.each([
     ["cloudReady false", { cloudReady: false }, ""],
-    ["consentNever", { consentNever: true }, ""],
+    ["consentNever", { consentNever: true }, NEVER],
     ["device-only", { mode: "device-only" as const }, ONLY],
+    ["device-only and consentNever: the device-only sentence", { mode: "device-only" as const, consentNever: true }, ONLY],
   ])("%s", (_n, over, tail) => {
     render(<NoModelStates {...props} {...over} status="unavailable" />);
     expect(screen.getByText(UNAVAILABLE + tail)).toBeTruthy();

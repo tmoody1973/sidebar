@@ -1107,6 +1107,88 @@ describe("no on-device model: cloud reading behind per-step consent", () => {
     });
   });
 
+  describe("I2: a remembered 'never' says why the cloud is gone, and Settings gives the way back", () => {
+    const NEVER = "Cloud consent is set to Never, so Sidebar will not use the cloud. You can change this in Settings.";
+    const openSettings = () => fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
+    const pressed = (group: string) =>
+      [...screen.getByRole("group", { name: group }).querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+
+    it("the no-model card says consent is Never; choosing 'Ask every time' in Settings brings the cloud back at once", async () => {
+      store = { cloudConsent: "never" };
+      render(<App />);
+      expect(await screen.findByText(new RegExp(`${NEVER.replace(/[.]/g, "\\.")}$`))).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
+      openSettings();
+      await vi.waitFor(() => expect(pressed("Cloud consent")).toEqual(["Never"]));
+      fireEvent.click(screen.getByRole("button", { name: "Ask every time" }));
+      expect(await screen.findByRole("button", { name: "Continue with cloud" })).toBeTruthy();
+      expect(store.cloudConsent).toBe("ask");
+      expect(pressed("Cloud consent")).toEqual(["Ask every time"]);
+      expect(screen.queryByText(new RegExp(NEVER.slice(0, 30)))).toBeNull();
+    });
+
+    it("choosing 'Never' in Settings hides the cloud and says why", async () => {
+      render(<App />);
+      expect(await screen.findByRole("button", { name: "Continue with cloud" })).toBeTruthy();
+      openSettings();
+      fireEvent.click(screen.getByRole("button", { name: "Never" }));
+      expect(await screen.findByText(new RegExp(NEVER.slice(0, 40)))).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
+      expect(store.cloudConsent).toBe("never");
+    });
+
+    it("'Always allow' chosen in Settings still never approves an article read", async () => {
+      render(<App />);
+      await screen.findByRole("button", { name: "Continue with cloud" });
+      openSettings();
+      fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
+      await vi.waitFor(() => expect(store.cloudConsent).toBe("always"));
+      fireEvent.click(screen.getByRole("button", { name: "Continue with cloud" }));
+      expect(await screen.findByRole("region", { name: READ_CONSENT })).toBeTruthy();
+      expect(ai.approveCloudStep).not.toHaveBeenCalled();
+      expect(ai.cloudReader).not.toHaveBeenCalled();
+    });
+
+    it("a failed consent save keeps the stored choice pressed and says so", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      render(<App />);
+      await screen.findByRole("button", { name: "Continue with cloud" });
+      openSettings();
+      await vi.waitFor(() => expect(pressed("Cloud consent")).toEqual(["Ask every time"]));
+      chrome.storage.local.set = (async () => {
+        throw new Error("quota");
+      }) as never;
+      fireEvent.click(screen.getByRole("button", { name: "Never" }));
+      expect(await screen.findByText("Could not save this setting. Try again.")).toBeTruthy();
+      expect(pressed("Cloud consent")).toEqual(["Ask every time"]);
+      expect(screen.getByRole("button", { name: "Continue with cloud" })).toBeTruthy();
+    });
+  });
+
+  describe("M12: the settings card when the AI mode cannot be read", () => {
+    it("shows neither mode as selected, says it could not read the setting, and offers no cloud", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const realGet = chrome.storage.local.get;
+      chrome.storage.local.get = (async (key: string) => {
+        if (key === "aiMode") throw new Error("storage unavailable");
+        return realGet(key);
+      }) as never;
+      render(<App />);
+      fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" }));
+      expect(await screen.findByText("Could not read this setting.")).toBeTruthy();
+      for (const name of ["On-device only", "On-device first"]) expect(screen.getByRole("button", { name }).getAttribute("aria-pressed")).toBe("false");
+      expect(screen.queryByRole("button", { name: "Continue with cloud" })).toBeNull();
+    });
+
+    it("Done returns focus to the footer's Settings button", async () => {
+      render(<App />);
+      const settings = within(screen.getByRole("contentinfo")).getByRole("button", { name: "Settings" });
+      fireEvent.click(settings);
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(document.activeElement).toBe(settings);
+    });
+  });
+
   describe("Fix 2: the cards read the same ledger rows as the footer", () => {
     const deadline = () => Object.assign(new Error("deadline exceeded"), { code: "functions/deadline-exceeded" });
     const modelArrives = async () => {

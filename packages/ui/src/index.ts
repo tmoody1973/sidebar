@@ -6,6 +6,6 @@ export { useOptimisticSave } from "./docket/useOptimisticSave";
 export { BillPage, type BillPageProps } from "./bill/BillPage";
 export { SummaryBlock, type CloudOption } from "./bill/SummaryBlock";
 export { chromeStorageConsent, decideSummary, localStorageConsent, type CloudConsent, type CloudReason, type ConsentStore } from "./consent";
-export { AiModeControl } from "./AiModeControl";
+export { AiModeControl, CloudConsentControl } from "./AiModeControl";
 export { chromeStorageAiMode, localStorageAiMode, type AiMode, type AiModeStore } from "./aiMode";
 export { LedgerPage } from "./ledger/LedgerPage";

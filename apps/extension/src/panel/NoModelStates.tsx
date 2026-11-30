@@ -10,6 +10,7 @@ export type NoModelStatus = "downloadable" | "downloading" | "preparing" | "unav
 const CLOUD_FOOT = "Using the cloud would send this article's text. Nothing is sent unless you choose it.";
 const UNSUPPORTED_FOOT = "On-device needs Chrome 139 or later on a desktop or laptop.";
 const ON_DEVICE_ONLY = "Sidebar is set to On-device only, so it will not use the cloud.";
+const CONSENT_NEVER = "Cloud consent is set to Never, so Sidebar will not use the cloud. You can change this in Settings.";
 
 // The no-model screens of mockups/States.dc.html: one card, then the foot line outside it.
 // `cloudReady` stays false until the cloud reading flow is wired; with it false (or On-device only, or "never" consent) no cloud button shows.
@@ -30,7 +31,8 @@ export function NoModelStates({ status, progress, mode, consentNever, waiting, c
   const cloud = cloudReady && mode !== "device-only" && !consentNever;
   const useCloud: StateAction | undefined = cloud ? { label: "Use cloud for this article", onPress: onUseCloud } : undefined;
   const learn: StateAction = { label: "Learn what is needed", href: REQUIREMENTS_URL };
-  const lockedNote = mode === "device-only" ? ` ${ON_DEVICE_ONLY}` : "";
+  // Why there is no cloud button, when the reader's own setting is the reason (device-only wins when both apply).
+  const lockedNote = mode === "device-only" ? ` ${ON_DEVICE_ONLY}` : consentNever ? ` ${CONSENT_NEVER}` : "";
   const waitingNote = waiting ? " Sidebar will read this article when the download finishes." : "";
   const quiet = nothingSent ? NOTHING_SENT : null;
   const foot = cloud ? CLOUD_FOOT : quiet;

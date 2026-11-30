@@ -56,7 +56,9 @@ export function App() {
   // What this panel has sent for each article since it opened, and the one way to do work for an article (articleWork.ts).
   const { rowsOf, sentNothing: panelSentNothing, runForArticle, summarySettled } = useArticleWork();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { mode, consentNever, saveFailed, setMode } = useCloudSettings();
+  const { mode, modeNote, setMode, consent: storedConsent, consentNote, setConsent: setStoredConsent } = useCloudSettings();
+  const consentNever = storedConsent === "never";
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const consentKey = useRef(0);
   // The page the panel currently shows. A related search for any other page is refused: a click that lands
   // just as a new Read starts must not send the previous story's search words.
@@ -186,8 +188,9 @@ export function App() {
 
   const modelReady = status === "available";
   const noModel = NO_MODEL.has(status);
-  // Decision 1: offered only with no model, AI mode On-device first (read from the store) and saved consent not "never".
-  const cloudOffered = noModel && mode === "device-first" && !consentNever;
+  // Decision 1: offered only with no model, AI mode On-device first and saved consent not "never", both read from the store
+  // (a setting not read yet, or unreadable, offers nothing).
+  const cloudOffered = noModel && mode === "device-first" && storedConsent !== null && !consentNever;
   const openConsent = (step: Consent["step"], page: Consent["page"]) => {
     if (cloudOffered) setConsent({ step, key: ++consentKey.current, page });
   };
@@ -311,11 +314,19 @@ export function App() {
           </>
         )}
 
-        {settingsOpen && <SettingsCard mode={mode ?? "device-first"} saveFailed={saveFailed} onChange={setMode} onDone={() => setSettingsOpen(false)} />}
+        {settingsOpen && (
+          <SettingsCard
+            mode={mode} modeNote={modeNote} consent={storedConsent} consentNote={consentNote} onMode={setMode} onConsent={setStoredConsent}
+            onDone={() => {
+              setSettingsOpen(false);
+              settingsButton.current?.focus();
+            }}
+          />
+        )}
 
         <PanelFooter
           rows={shownRows} searching={view.kind === "done" && view.related === "searching"}
-          settingsOpen={settingsOpen} onSettings={() => setSettingsOpen((open) => !open)}
+          settingsOpen={settingsOpen} onSettings={() => setSettingsOpen((open) => !open)} settingsButton={settingsButton}
         />
       </main>
     </div>
@@ -334,7 +345,13 @@ const FOOTER_LINK = "inline-flex min-h-11 items-center text-xs text-[#1F4FD8] un
 
 // What left the device from this page (code builds the sentence from the ledger), then the ledger link.
 // While a related search runs its ledger row is still being written, so the sentence waits.
-export function PanelFooter({ rows = null, searching = false, settingsOpen = false, onSettings }: { rows?: readonly LedgerRow[] | null; searching?: boolean; settingsOpen?: boolean; onSettings?: () => void }) {
+export function PanelFooter({ rows = null, searching = false, settingsOpen = false, onSettings, settingsButton }: {
+  rows?: readonly LedgerRow[] | null;
+  searching?: boolean;
+  settingsOpen?: boolean;
+  onSettings?: () => void;
+  settingsButton?: React.Ref<HTMLButtonElement>;
+}) {
   // Inline in the sentence (plain link); a 44 px control on the links line.
   const ledger = (className: string) => (
     <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("ledger.html") })} className={className}>
@@ -357,7 +374,7 @@ export function PanelFooter({ rows = null, searching = false, settingsOpen = fal
           Open on the web
         </button>
         {onSettings && (
-          <button type="button" aria-expanded={settingsOpen} onClick={onSettings} className={FOOTER_LINK}>
+          <button type="button" ref={settingsButton} aria-expanded={settingsOpen} onClick={onSettings} className={FOOTER_LINK}>
             Settings
           </button>
         )}
