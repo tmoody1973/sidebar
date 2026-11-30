@@ -145,8 +145,9 @@ describe("App footer", () => {
     act(() => {
       window.dispatchEvent(new Event("online"));
     });
-    expect(await screen.findByText(LOADING)).toBeTruthy();
+    // Not asserted: the loading line in between. With instant fakes it can come and go before the test looks.
     expect(await screen.findByRole("heading", { name: "H.R. 1" })).toBeTruthy();
+    expect(fb.lookupBill).toHaveBeenCalledTimes(1); // the read ran again once the network was back
     expect(readActivePage).toHaveBeenCalledTimes(1); // the same page, not whatever tab is open now
     expect(footer().textContent).toContain(BILL_ONLY);
   });
