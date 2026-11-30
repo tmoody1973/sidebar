@@ -16,6 +16,15 @@ describe("SummaryBlock", () => {
     expect(summarize).toHaveBeenCalledWith({ text: "Official summary.", length: "page" });
   });
 
+  it("on success the footer reads 'Written from the official summary.' with the link on the last two words", async () => {
+    const summarize = vi.fn(async () => ({ text: "Caps insulin costs.", where: "on-device" as const }));
+    render(<SummaryBlock text="Official summary." officialUrl={URL} summarize={summarize} />);
+    await screen.findByText("Caps insulin costs.");
+    expect(screen.getByText(/Written from the/).textContent).toBe("Written from the official summary.");
+    expect(screen.getByRole("link", { name: "official summary" }).getAttribute("href")).toBe(URL);
+    expect(screen.queryByRole("link", { name: "Read the official summary" })).toBeNull();
+  });
+
   it("explains a summary too long for the device, with the official link and no badge", async () => {
     const summarize = vi.fn(async () => Promise.reject(new TooLongError(167_166, 24_000)));
     render(<SummaryBlock text="x" officialUrl={URL} summarize={summarize} />);

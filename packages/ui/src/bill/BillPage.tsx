@@ -12,7 +12,8 @@ type View = { kind: "loading" } | { kind: "not-found" } | { kind: "error" } | { 
 
 const NOT_FOUND_CODE = "functions/not-found";
 const TAB_CLASS =
-  "min-h-11 border-b-[3px] border-transparent px-4 text-sm font-medium text-[#344054] data-[selected=true]:border-[#1F4FD8] data-[selected=true]:font-semibold data-[selected=true]:text-[#163BA6]";
+  "h-auto min-h-11 w-auto justify-start rounded-none border-b-[3px] border-transparent px-4 text-sm font-medium text-[#344054] data-[selected=true]:border-[#1F4FD8] data-[selected=true]:font-semibold data-[selected=true]:text-[#163BA6]";
+const PANEL_CLASS = "mt-0 p-0";
 const TABS = [
   ["overview", "Overview"],
   ["opinion", "Second opinion"],
@@ -86,7 +87,7 @@ function Ready({ record, summarize, cloud, shareHref }: { record: BillRecord; su
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 basis-[420px] flex-col gap-1.5">
           <p className="text-[13px] text-[#475467]">{whereLabel(record)}</p>
-          <h1 className="text-[32px] font-semibold leading-tight">{record.displayNumber} · {record.shortTitle ?? record.title}</h1>
+          <h1 className="font-display text-[32px] font-semibold leading-tight">{record.displayNumber} · {record.shortTitle ?? record.title}</h1>
           {record.shortTitle && <p className="text-sm text-[#475467]">Official title: {record.title}</p>}
           <p className="text-sm text-[#344054]">{sponsorLine(record)}</p>
         </div>
@@ -97,21 +98,21 @@ function Ready({ record, summarize, cloud, shareHref }: { record: BillRecord; su
           </a>
         </div>
       </header>
-      <Tabs defaultSelectedKey="overview" className="gap-5">
+      <Tabs defaultSelectedKey="overview" variant="secondary" className="gap-5">
         <Tabs.ListContainer className="border-b border-[#D9DDE3]">
-          <Tabs.List aria-label="Bill sections" className="flex-wrap gap-1">
+          <Tabs.List aria-label="Bill sections" className="w-full min-w-0 flex-wrap gap-1">
             {TABS.map(([id, label]) => (
               <Tabs.Tab key={id} id={id} className={TAB_CLASS}>{label}</Tabs.Tab>
             ))}
           </Tabs.List>
         </Tabs.ListContainer>
         {/* Kept mounted so leaving and returning never re-runs the summary or writes another ledger row. */}
-        <Tabs.Panel id="overview" shouldForceMount className="data-[inert]:hidden">
+        <Tabs.Panel id="overview" shouldForceMount className={`${PANEL_CLASS} data-[inert]:hidden`}>
           <OverviewTab record={record} stage={stage} summarize={summarize} cloud={cloud} />
         </Tabs.Panel>
-        <Tabs.Panel id="opinion"><PlannedTab tab="opinion" record={record} /></Tabs.Panel>
-        <Tabs.Panel id="lobbying"><PlannedTab tab="lobbying" record={record} /></Tabs.Panel>
-        <Tabs.Panel id="history"><HistoryTab record={record} /></Tabs.Panel>
+        <Tabs.Panel id="opinion" className={PANEL_CLASS}><PlannedTab tab="opinion" record={record} /></Tabs.Panel>
+        <Tabs.Panel id="lobbying" className={PANEL_CLASS}><PlannedTab tab="lobbying" record={record} /></Tabs.Panel>
+        <Tabs.Panel id="history" className={PANEL_CLASS}><HistoryTab record={record} /></Tabs.Panel>
       </Tabs>
       <p className="text-xs text-[#475467]">Facts on this page come from {record.source === "congress.gov" ? "Congress.gov" : "Open States, which gathers the Wisconsin Legislature's records"}. Check the official text.</p>
     </>
