@@ -115,9 +115,17 @@ describe("no bills found", () => {
     expect(screen.getByText('Sidebar found the topic "tariffs" but no bill in Congress matches it yet.')).toBeTruthy();
   });
 
-  it("keeps the old body when nothing was searched", () => {
-    show({ related: none({ reason: "not-searched", judged: 0, searched: [] }) });
-    expect(screen.getByText("Sidebar could not tell which legislature this story is about, so it searched nothing.")).toBeTruthy();
+  it.each([
+    ["not-searched", { reason: "not-searched", judged: 0, searched: [] }],
+    ["no first keyword", { reason: "nothing-found", judged: 0, keywords: [] }],
+    ["no place searched", { reason: "nothing-found", judged: 0, searched: [] }],
+  ] as const)("nothing was searched (%s): says no topic was found, claims nothing about what was sent", (_n, over) => {
+    show({ related: none(over as never) });
+    expect(screen.getByRole("heading", { name: "No topic found to search for" })).toBeTruthy();
+    expect(screen.getByText("Sidebar could not pick out a policy topic to search for in this story, so it searched no official records.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "No pending legislation found for this story" })).toBeNull();
+    expect(screen.queryByText(/legislature|Nothing|not sent/)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });
 

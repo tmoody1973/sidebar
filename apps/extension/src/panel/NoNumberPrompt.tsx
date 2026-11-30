@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button, Checkbox, CheckboxGroup, Label } from "@heroui/react";
 import { LEDGER_SHOWS } from "./articleRows";
 import { PLACES, type Place } from "./related";
@@ -12,9 +12,18 @@ const PLACE_LABEL: Record<Place, string> = { wi: "Wisconsin Legislature", us: "C
 // earlier search or read sent something for it (or that is not known), the prompt points to the ledger instead.
 // `cloudSearch`: with no on-device model the search
 // would send part of the article to the cloud (after its own consent card), so "never the article" would be false.
-// Where to search (decision 022): both places ticked each time the prompt appears; onSearch gets the ticked ones in wi, us order.
-export function NoNumberPrompt({ onSearch, lookedUp, nothingSent, cloudSearch = false }: { onSearch: (places: Place[]) => void; lookedUp: boolean; nothingSent: boolean; cloudSearch?: boolean }) {
-  const [places, setPlaces] = useState<Place[]>([...PLACES]); // ponytail: not remembered between reads, by design (Task 4)
+// Where to search (decision 022): initialPlaces (both unless the reader chose otherwise for this article, e.g. before
+// "Stay on-device"); onSearch gets the ticked ones in wi, us order.
+export function NoNumberPrompt({ onSearch, lookedUp, nothingSent, cloudSearch = false, initialPlaces = PLACES }: {
+  onSearch: (places: Place[]) => void;
+  lookedUp: boolean;
+  nothingSent: boolean;
+  cloudSearch?: boolean;
+  initialPlaces?: readonly Place[];
+}) {
+  const [places, setPlaces] = useState<Place[]>(() => PLACES.filter((p) => initialPlaces.includes(p)));
+  const hintId = useId();
+  const none = places.length === 0;
   return (
     <section className="flex flex-col gap-2.5 rounded-xl border border-[#E4E7EC] bg-white p-4">
       <h2 className="text-base font-semibold leading-snug">No bill number found in this story</h2>
@@ -41,8 +50,9 @@ export function NoNumberPrompt({ onSearch, lookedUp, nothingSent, cloudSearch = 
           </Checkbox>
         ))}
       </CheckboxGroup>
-      {places.length === 0 && <p className="text-sm leading-relaxed text-[#344054]">Choose at least one place to search.</p>}
-      <Button className="min-h-11 self-start" isDisabled={places.length === 0} onPress={() => onSearch(places)}>Look for related bills</Button>
+      {/* Always in the page, so the hint is announced when the last box is unticked; empty (and out of the layout) otherwise. */}
+      <p id={hintId} role="status" className={none ? "text-sm leading-relaxed text-[#344054]" : "sr-only"}>{none ? "Choose at least one place to search." : ""}</p>
+      <Button className="min-h-11 self-start" isDisabled={none} aria-describedby={none ? hintId : undefined} onPress={() => onSearch(places)}>Look for related bills</Button>
     </section>
   );
 }

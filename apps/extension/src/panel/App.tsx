@@ -372,7 +372,14 @@ export function App() {
                 searchVia={view.related === null || view.related.state === "searching" ? (cloudOffered ? "cloud" : "device") : view.relatedVia}
                 // Decision 4b: re-reading a cloud read asks again; with the model or without the cloud, it is a device read.
                 onRetry={() => (view.via === "cloud" && cloudOffered ? void openReadConsent(view.page) : void read(view.page))}
-                onLookForRelated={(places) => (cloudOffered ? openConsent("related", view.page, places ?? view.places) : void lookForRelated(places))}
+                places={view.places}
+                onLookForRelated={(places) => {
+                  if (!cloudOffered) return void lookForRelated(places);
+                  // Kept on the view now, so the prompt comes back with them after "Stay on-device".
+                  const chosen = places ?? view.places;
+                  setView((v) => (v.kind === "done" && v.page === view.page ? { ...v, places: chosen } : v));
+                  openConsent("related", view.page, chosen);
+                }}
                 onSummarySettled={() => void summarySettled(view.article)}
               />
             )}

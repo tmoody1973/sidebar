@@ -90,6 +90,29 @@ describe("NoNumberPrompt", () => {
       expect(onSearch).toHaveBeenCalledWith(["us"]);
     });
 
+    it("with neither ticked the hint is announced and describes the disabled button; with one ticked it does not", () => {
+      render(<NoNumberPrompt onSearch={vi.fn()} lookedUp={false} nothingSent />);
+      expect(look().getAttribute("aria-describedby")).toBeNull();
+      fireEvent.click(box("Wisconsin Legislature"));
+      fireEvent.click(box("Congress"));
+      const id = look().getAttribute("aria-describedby");
+      expect(id).toBeTruthy();
+      const hint = document.getElementById(id!)!;
+      expect(hint.textContent).toBe("Choose at least one place to search.");
+      expect(hint.getAttribute("role")).toBe("status");
+      fireEvent.click(box("Congress"));
+      expect(look().getAttribute("aria-describedby")).toBeNull();
+    });
+
+    it("comes back with the places the reader had chosen (initialPlaces)", () => {
+      const onSearch = vi.fn();
+      render(<NoNumberPrompt onSearch={onSearch} lookedUp={false} nothingSent initialPlaces={["wi"]} />);
+      expect(box("Wisconsin Legislature").checked).toBe(true);
+      expect(box("Congress").checked).toBe(false);
+      fireEvent.click(look());
+      expect(onSearch).toHaveBeenCalledWith(["wi"]);
+    });
+
     it("both checkboxes and the button are at least 44 px tall", () => {
       render(<NoNumberPrompt onSearch={vi.fn()} lookedUp={false} nothingSent />);
       for (const name of ["Wisconsin Legislature", "Congress"]) expect(box(name).closest("label")!.className).toMatch(/\bmin-h-11\b/);
