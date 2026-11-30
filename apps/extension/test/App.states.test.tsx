@@ -303,4 +303,13 @@ describe("Watch this topic in the results", () => {
       cleanup();
     }
   });
+  it("draws Watch this topic under the related bills and hands it the words searched", async () => {
+    const onWatch = vi.fn(async () => {});
+    show({ onWatch, related: {
+      state: "related", judged: 2, keywords: ["rent increase notice"], searched: ["wi", "us"], failed: [],
+      picks: [{ billId: "wi-2025-ab-100", title: "Rent increase notice for tenants", match: "same policy", reason: "Title and story both mention: rent.", votes: { agree: 2, asked: 2 } }],
+    } });
+    fireEvent.click(screen.getByRole("button", { name: "Watch this topic" }));
+    expect(onWatch).toHaveBeenCalledWith({ phrases: ["rent increase notice"], places: ["wi", "us"] });
+  });
 });
