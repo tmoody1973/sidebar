@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Alert } from "@heroui/react";
+import { BrandMark } from "../BrandMark";
 
 export type NavKey = "docket" | "watches" | "ledger" | "settings";
 export interface NavItem {
@@ -37,7 +38,7 @@ export function AppShell({ current, items, note, account, message, children }: A
   return (
     <div className="flex min-h-screen flex-wrap bg-[#F6F7F9] text-[#101828]">
       <nav aria-label="Main" className="box-border flex flex-[1_1_220px] flex-col gap-1.5 border-r border-[#E4E7EC] bg-white px-4 py-6">
-        <div className="px-3 pb-4 font-display text-xl font-semibold">Sidebar</div>
+        <div className="flex items-center gap-2 px-3 pb-4 font-display text-xl font-semibold"><BrandMark />Sidebar</div>
         {items.map((item) => (
           <a key={item.key} href={item.href} aria-current={item.key === current ? "page" : undefined} className={LINK}>
             {item.label}

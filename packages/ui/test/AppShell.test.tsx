@@ -7,6 +7,15 @@ afterEach(cleanup);
 
 const items = navItems({ docket: "/", watches: "/watches", ledger: "/ledger", settings: "/settings" });
 
+describe("AppShell brand lockup", () => {
+  it("shows the mark (aria-hidden) and the real text Sidebar", () => {
+    render(<AppShell current="docket" items={items}>body</AppShell>);
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(nav.textContent).toContain("Sidebar");
+    expect(nav.querySelector("svg[data-brand-mark]")?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
 describe("AppShell", () => {
   it("lists four links in design order with the given hrefs", () => {
     render(<AppShell current="ledger" items={items}>body</AppShell>);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@heroui/react";
 import { finishCloudStep, getModelStatus, OnDeviceUnavailableError, prepareModel, warmUp, type CloudApproval, type ModelStatus } from "@sidebar/ai";
 import { findBillCandidates, MEMBERS_US, sentSummary, timed, type LedgerRow } from "@sidebar/core";
-import { listDocket, ModelStatusChip } from "@sidebar/ui";
+import { BrandMark, listDocket, ModelStatusChip } from "@sidebar/ui";
 import { db, ensureSignedIn, ledger, openOnTheWeb, startFirebase } from "../firebase";
 import { ArticleCloudConsent } from "./ArticleCloudConsent";
 import { FootLine, isNoModel, noModelScreen, type CloudOffer } from "./NoModelStates";
@@ -324,7 +324,7 @@ export function App() {
   return (
     <div className="flex min-h-screen flex-col bg-[#F6F7F9] text-[#101828]">
       <header className="flex items-center justify-between gap-2 border-b border-[#E4E7EC] bg-white px-5 py-4">
-        <h1 className="font-display text-[18px] font-semibold">Sidebar</h1>
+        <h1 className="flex items-center gap-2 font-display text-[18px] font-semibold"><BrandMark />Sidebar</h1>
         <ModelStatusChip status={status} />
       </header>
 
