@@ -98,6 +98,8 @@ export async function findRelated(
   const lists = settled.flatMap((r, i) => {
     if (r.status !== "fulfilled") return [];
     const ranked = r.value
+      // The function is deployed apart from the panel: one that predates `matched` sends none, which means "not known".
+      .map((c): Candidate => ({ ...c, matched: Array.isArray(c.matched) ? c.matched : [] }))
       .map((c) => {
         const shared = sharedKeywords(storyWords, c.title);
         return { c, shared, score: 2 * c.matched.length + shared.length + (c.sponsorId ? 1 : 0) };

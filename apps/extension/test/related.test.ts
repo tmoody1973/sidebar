@@ -197,6 +197,19 @@ describe("findRelated", () => {
   });
 });
 
+describe("findRelated: an older server", () => {
+  // The panel and the function are deployed separately: a function that predates `matched` must not break the search.
+  it("judges bills that come back without the list of phrases that found them", async () => {
+    const old = [{ billId: "us-119-s-5358", title: "Financial Artificial Intelligence Risk Reduction Act", sponsorId: null }];
+    const d = deps({ searchRelated: vi.fn(async () => old) as unknown as RelatedDeps["searchRelated"], judgeRelatedMany: same });
+    const result = await findRelated(page, d, ["us"]);
+    expect(result.state).toBe("related");
+    if (result.state !== "related") return;
+    expect(result.picks.map((p) => p.billId)).toEqual(["us-119-s-5358"]);
+    expect(result.picks[0]!.reason).not.toContain("returned this bill"); // no phrase is known, so none is claimed
+  });
+});
+
 describe("findRelated: names stay on the device", () => {
   const sent = async (lawmaker: string, over: Partial<Issues>) => {
     const d = deps({ findIssues: vi.fn(async () => issues({ lawmakers: [{ name: lawmaker }], topics: [], billTerms: [], ...over })), searchRelated: vi.fn(async () => []) });
