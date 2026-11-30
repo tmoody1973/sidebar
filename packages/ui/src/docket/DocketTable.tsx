@@ -4,7 +4,7 @@ import { chamberLabel, rowNumber, shortDate, UNREACHABLE_TITLE, type DocketRow }
 
 // The design's row: number, title, where, stage, date; plus a narrow sixth cell for Remove (decision D6a).
 const ROW =
-  "grid grid-cols-[110px_minmax(200px,2fr)_minmax(120px,1fr)_minmax(160px,1.2fr)_110px_auto] items-center gap-4 min-w-[900px] border-b border-[#F0F2F5] px-5 py-3.5 text-[#101828] outline-none cursor-pointer motion-safe:transition-colors hover:bg-[#F6F7F9] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#1F4FD8] last:border-b-0";
+  "grid grid-cols-[110px_minmax(200px,2fr)_minmax(120px,1fr)_minmax(160px,1.2fr)_110px_auto] items-center gap-4 max-[1023px]:min-w-[900px] min-[1024px]:grid-cols-[84px_minmax(0,1fr)_96px_128px_80px_88px] min-[1024px]:gap-3 min-[1024px]:px-4 border-b border-[#F0F2F5] px-5 py-3.5 text-[#101828] outline-none cursor-pointer motion-safe:transition-colors hover:bg-[#F6F7F9] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#1F4FD8] last:border-b-0";
 // HeroUI cells carry their own padding, rule and white fill; the design draws the rule and spacing on the row.
 const CELL = "block !h-auto !border-0 !bg-transparent !p-0";
 
@@ -24,7 +24,7 @@ export function DocketTable({ topic, rows, now, billHref, onRemove }: DocketTabl
       </h2>
       <Table className="overflow-hidden rounded-xl border border-[#E4E7EC] !bg-white !p-0 shadow-none">
         <Table.ScrollContainer>
-          <Table.Content aria-label={topic} className="block w-full min-w-[900px] bg-transparent">
+          <Table.Content aria-label={topic} className="block w-full max-[1023px]:min-w-[900px] bg-transparent">
             <Table.Header className="sr-only">
               <Table.Column isRowHeader>Bill</Table.Column>
               <Table.Column>Title</Table.Column>
