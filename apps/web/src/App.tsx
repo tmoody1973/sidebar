@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@heroui/react";
-import { AppShell, applyLedgerRetention, BillPage, DeviceNote, DocketPage, LandingPage, LedgerPage, NotFoundPage, OnboardingPage, PlannedPage, SettingsPage, type ModelSetupDeps, type NavKey } from "@sidebar/ui";
+import { AppShell, applyLedgerRetention, BillPage, DeviceNote, DocketPage, LandingPage, LedgerPage, NotFoundPage, OnboardingPage, SettingsPage, WatchesPage, type ModelSetupDeps, type NavKey } from "@sidebar/ui";
+import { MEMBERS_US } from "@sidebar/core";
 import { matchRoute, WEB_NAV, type AppRoute } from "./routes";
 import type { Services, WebUser } from "./services";
 
@@ -112,7 +113,18 @@ function Signed({ services, route, model }: { services: Services; route: AppRout
           }}
         />
       ) : route.name === "watches" ? (
-        <PlannedPage page={route.name} docketHref="/docket" />
+        <WatchesPage
+          loadWatches={services.loadWatches}
+          createWatch={services.createWatch}
+          setPaused={services.setPaused}
+          dismiss={services.dismiss}
+          deleteWatch={services.deleteWatch}
+          lookupBill={services.lookupBill}
+          savedIds={services.savedIds}
+          addBill={services.addBill}
+          billHref={billHref}
+          members={MEMBERS_US}
+        />
       ) : route.name === "not-found" ? (
         <NotFoundPage docketHref="/docket" />
       ) : (

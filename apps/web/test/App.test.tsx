@@ -22,6 +22,12 @@ function fake(over: Partial<Services> = {}): Services {
     addBill: async () => undefined,
     removeBill: async () => undefined,
     markSeen: async () => undefined,
+    loadWatches: async () => [],
+    createWatch: async () => ({ watchId: "w", matches: 0, existing: false }),
+    setPaused: async () => undefined,
+    dismiss: async () => undefined,
+    deleteWatch: async () => undefined,
+    savedIds: async () => new Set<string>(),
     modelStatus: async () => "available",
     summarize: (async () => Promise.reject(new Error("unused"))) as unknown as Services["summarize"],
     cloud: {} as Services["cloud"],
@@ -60,11 +66,15 @@ describe("App", () => {
     expect(screen.getByText(/This list covers this website only/)).toBeTruthy();
     expect(current()).toEqual(["Privacy ledger"]);
   });
-  it("shows the two placeholder pages and not-found", async () => {
-    const first = render(<App services={fake()} pathname="/watches" />);
+  it("shows the Topic watches page, not a placeholder, with Topic watches current", async () => {
+    render(<App services={fake()} pathname="/watches" />);
     expect(await screen.findByRole("heading", { name: "Topic watches", level: 1 })).toBeTruthy();
+    expect(await screen.findByText("You have no topic watches yet")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "New watch" })).toBeTruthy();
+    expect(screen.queryByText(/not built yet/)).toBeNull();
     expect(current()).toEqual(["Topic watches"]);
-    first.unmount();
+  });
+  it("shows not-found", async () => {
     render(<App services={fake()} pathname="/nope" />);
     expect(await screen.findByRole("heading", { name: "Page not found" })).toBeTruthy();
     expect(current()).toEqual([]);

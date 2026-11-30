@@ -4,22 +4,29 @@ import { cloudReason, getModelStatus, prepareModel, summarizeOfficial, summarize
 import type { BillRecord, Ledger } from "@sidebar/core";
 import {
   copyEntry,
+  deleteWatch,
+  dismissMatch,
   listDocket,
+  listWatches,
   localStorageAiMode,
   localStorageConsent,
   localStorageSettings,
   markSeen,
   removeBill,
   saveBill,
+  setPaused,
   type CloudOption,
+  type CreateWatchInput,
+  type CreateWatchResult,
   type DeleteResult,
   type DocketEntry,
   type SettingsStore,
+  type Watch,
 } from "@sidebar/ui";
 import { deleteMyData, exportMyData } from "./account";
 import { SIGNED_OUT, SIGNED_OUT_NO_SESSION, SIGN_OUT_FAILED } from "./signOutMessages";
 import { consumePass, hasGoogle, linkGoogleMessage, moveIntoGoogleAccount } from "./auth";
-import { auth, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
+import { auth, createWatch, db, ensureSignedIn, ledger, lookupBill, signInWithPass } from "./firebase";
 
 export { SIGNED_OUT, SIGNED_OUT_NO_SESSION, SIGN_OUT_FAILED };
 
@@ -40,6 +47,13 @@ export interface Services {
   addBill(record: BillRecord): Promise<void>;
   removeBill(billId: string): Promise<void>;
   markSeen(record: BillRecord): Promise<void>;
+  loadWatches(): Promise<Watch[]>;
+  createWatch(input: CreateWatchInput): Promise<CreateWatchResult>;
+  setPaused(id: string, paused: boolean): Promise<void>;
+  dismiss(watchId: string, billId: string): Promise<void>;
+  deleteWatch(id: string): Promise<void>;
+  /** Bill IDs already in the docket. */
+  savedIds(): Promise<Set<string>>;
   modelStatus(): Promise<ModelStatus>;
   summarize: typeof summarizeOfficial;
   cloud: CloudOption;
@@ -62,8 +76,9 @@ const cloud: CloudOption = {
 // Google is already attached to another Sidebar account: sign in to it and bring this browser's bills along.
 async function signInToExistingGoogle(error: unknown): Promise<{ message: string; docketChanged: boolean }> {
   const credential = GoogleAuthProvider.credentialFromError(error as Parameters<typeof GoogleAuthProvider.credentialFromError>[0]);
+  const tempUid = await ensureSignedIn();
   const result = await moveIntoGoogleAccount({
-    listTemp: async () => listDocket(db, await ensureSignedIn(), ledger),
+    listTemp: async () => listDocket(db, tempUid, ledger),
     signIn: async () => {
       if (!credential) throw new Error("No Google credential in the error");
       await ledger.append({ task: "Sign in with Google", where: "account", door: "none", sent: "Google sign-in request (existing account)" });
@@ -71,6 +86,8 @@ async function signInToExistingGoogle(error: unknown): Promise<{ message: string
     },
     listGoogle: (uid) => listDocket(db, uid, ledger),
     copy: (uid, entry) => copyEntry(db, uid, entry, ledger),
+    listTempWatches: async () => (await listWatches(db, tempUid, ledger)).map(({ keywords, where, from }) => ({ keywords, where, from })),
+    recreateWatch: (watch) => createWatch(watch),
   });
   return { message: result.message, docketChanged: result.ok };
 }
@@ -124,6 +141,12 @@ export const services: Services = {
       // Not in the docket.
     }
   },
+  loadWatches: async () => listWatches(db, await ensureSignedIn(), ledger),
+  createWatch,
+  setPaused: async (id, paused) => setPaused(db, await ensureSignedIn(), id, paused, ledger),
+  dismiss: async (watchId, billId) => dismissMatch(db, await ensureSignedIn(), watchId, billId, ledger),
+  deleteWatch: async (id) => deleteWatch(db, await ensureSignedIn(), id, ledger),
+  savedIds: async () => new Set((await listDocket(db, await ensureSignedIn(), ledger)).map((e) => e.billId)),
   modelStatus: getModelStatus,
   summarize: summarizeOfficial,
   cloud,

@@ -2,7 +2,7 @@
 
 import { initAi } from "@sidebar/ai";
 import { createLedger, localStorageStore, type BillRecord, displayNumber, lookupSent, ordinal, parseBillId } from "@sidebar/core";
-import { localStorageAiMode } from "@sidebar/ui";
+import { createWatchSent, localStorageAiMode, type CreateWatchInput, type CreateWatchResult } from "@sidebar/ui";
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { getAuth, signInAnonymously, signInWithCustomToken } from "firebase/auth";
@@ -58,4 +58,13 @@ export async function lookupBill(billId: string): Promise<BillRecord> {
   const source = parts.jurisdiction === "us" ? "Congress.gov" : "Open States";
   await ledger.append({ task: "Fetch official record", where: "lookup", door: "none", sent: lookupSent(label, source) });
   return (await lookupBillCallable({ billId })).data;
+}
+
+const createWatchCallable = httpsCallable<CreateWatchInput, CreateWatchResult>(functions, "createWatch");
+
+// Saving a watch is the reader's opt-in: the words they chose are kept in the account and checked every night.
+export async function createWatch(input: CreateWatchInput): Promise<CreateWatchResult> {
+  await ensureSignedIn();
+  await ledger.append({ task: "Create topic watch", where: "account", door: "none", sent: createWatchSent(input.keywords, input.where, input.from) });
+  return (await createWatchCallable(input)).data;
 }

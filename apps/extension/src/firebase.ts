@@ -9,7 +9,7 @@ import { getAuth, signInAnonymously } from "firebase/auth/web-extension";
 import { getFirestore } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { fetchAndActivate, getRemoteConfig, getValue } from "firebase/remote-config";
-import { chromeStorageAiMode } from "@sidebar/ui";
+import { chromeStorageAiMode, createWatchSent, type CreateWatchInput, type CreateWatchResult } from "@sidebar/ui";
 import { fetchAppCheckToken, refreshIdToken } from "./appCheckToken";
 
 const firebaseConfig = {
@@ -161,4 +161,14 @@ export async function searchRelated({ chosenBy, ...input }: SearchRequest & { ch
     }
   }
   return answer;
+}
+
+const createWatchCallable = httpsCallable<CreateWatchInput, CreateWatchResult>(functions, "createWatch");
+
+// Saving a watch is the reader's opt-in: the words they chose are kept in the account and checked every night.
+// The ledger row comes first (rule 5). Only the chosen words and the place go; never the story they came from.
+export async function createWatch(input: CreateWatchInput): Promise<CreateWatchResult> {
+  await ensureSignedIn();
+  await ledger.append({ task: "Create topic watch", where: "account", door: "none", sent: createWatchSent(input.keywords, input.where, input.from) });
+  return (await createWatchCallable(input)).data;
 }

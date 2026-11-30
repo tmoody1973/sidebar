@@ -84,16 +84,16 @@ export function WatchCard({ watch, now, lookupBill, saved, billHref, onPause, on
           <div key={m.billId} data-match className="flex flex-wrap items-center gap-3 border-t border-[#F0F2F5] pt-3">
             <Chip className={`flex-none rounded-[10px] px-[9px] py-1 text-xs font-semibold ${tag.className}`}>{tag.word}</Chip>
             <div className="min-w-0 flex-[1_1_280px]">
-              <Link href={billHref(m.billId)} className="text-sm font-semibold text-[#101828] no-underline">
+              <Link href={billHref(m.billId)} className="inline-block py-3 text-sm font-semibold text-[#101828] no-underline">
                 {`${number} · ${record?.title ?? m.title}`}
               </Link>
-              <div className="mt-0.5 text-[13px] text-[#475467]">{record ? matchNote(record, now) : UNREACHABLE_TITLE}</div>
+              <div className="-mt-2.5 mb-1 text-[13px] text-[#475467]">{record ? matchNote(record, now) : UNREACHABLE_TITLE}</div>
             </div>
             <Button
               variant="secondary"
               isDisabled={inDocket || !record}
               onPress={() => record && onAdd(record)}
-              className={`${BUTTON} border border-[#1F4FD8] bg-white font-semibold text-[#1F4FD8]`}
+              className={`${BUTTON} border bg-white font-semibold ${inDocket || !record ? "border-[#D0D5DD] text-[#344054] !opacity-100" : "border-[#1F4FD8] text-[#1F4FD8]"}`}
             >
               {inDocket ? "In your docket" : "Add to docket"}
             </Button>

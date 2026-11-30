@@ -142,4 +142,51 @@ describe("moveIntoGoogleAccount", () => {
     const one = make({ listTemp: vi.fn(async () => [e("us-119-hr-1")]), copy: fail });
     expect(await moveIntoGoogleAccount(one.deps)).toEqual({ ok: true, message: `${PREFIX}The 1 saved bill from this browser could not be copied.` });
   });
+
+  describe("topic watches (decision W7)", () => {
+    const w = (keywords: string[], from: "typed" | "article" = "typed") => ({ keywords, where: "both" as const, from });
+    const withWatches = (over: Partial<Parameters<typeof moveIntoGoogleAccount>[0]> = {}) => {
+      const calls: string[] = [];
+      const base = make({
+        listTempWatches: vi.fn(async () => { calls.push("listTempWatches"); return [w(["rent"]), w(["insulin"], "article")]; }),
+        recreateWatch: vi.fn(async (watch: ReturnType<typeof w>) => { calls.push(`recreate:${watch.keywords[0]}`); }),
+        signIn: vi.fn(async () => { calls.push("signIn"); return "g1"; }),
+        ...over,
+      });
+      return { ...base, calls };
+    };
+
+    it("reads this browser's watches before signing in, then recreates each with its words, place and origin", async () => {
+      const { deps, calls } = withWatches();
+      const result = await moveIntoGoogleAccount(deps);
+      expect(calls.indexOf("listTempWatches")).toBeLessThan(calls.indexOf("signIn"));
+      expect(deps.recreateWatch).toHaveBeenCalledWith(w(["rent"]));
+      expect(deps.recreateWatch).toHaveBeenCalledWith(w(["insulin"], "article"));
+      expect(result).toEqual({ ok: true, message: `${PREFIX}3 saved bills from this browser came with you.` });
+    });
+
+    it("keeps the docket message and adds one sentence when a watch could not be moved", async () => {
+      const { deps } = withWatches({ recreateWatch: vi.fn(async (watch: ReturnType<typeof w>) => { if (watch.keywords[0] === "insulin") throw new Error("denied"); }) });
+      expect(await moveIntoGoogleAccount(deps)).toEqual({
+        ok: true,
+        message: `${PREFIX}3 saved bills from this browser came with you. Your topic watches could not be moved. Create them again on this account.`,
+      });
+      expect(deps.recreateWatch).toHaveBeenCalledTimes(2);
+    });
+
+    it("says the same when this browser's watches could not be read", async () => {
+      const { deps } = withWatches({ listTempWatches: vi.fn(async () => { throw new Error("offline"); }) });
+      const result = await moveIntoGoogleAccount(deps);
+      expect(result.message).toMatch(/Your topic watches could not be moved\. Create them again on this account\.$/);
+      expect(deps.recreateWatch).not.toHaveBeenCalled();
+    });
+
+    it("does nothing about watches when there are none, or when sign-in fails", async () => {
+      const none = withWatches({ listTempWatches: vi.fn(async () => []) });
+      expect((await moveIntoGoogleAccount(none.deps)).message).not.toMatch(/topic watches/);
+      const failed = withWatches({ signIn: vi.fn(async () => { throw new Error("auth/network"); }) });
+      expect((await moveIntoGoogleAccount(failed.deps)).ok).toBe(false);
+      expect(failed.deps.recreateWatch).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -2,7 +2,7 @@
 // Not part of the production bundle. `?fake=loading|empty|error` (read once) makes the lists never settle, come back empty, or fail.
 import { createLedger, memoryStore, type BillAction, type BillRecord, type LedgerRow } from "@sidebar/core";
 import type { ModelStatus } from "@sidebar/ai";
-import { deleteEverything, exportData, localStorageAiMode, localStorageConsent, localStorageSettings, type DocketEntry, type SettingsStore } from "@sidebar/ui";
+import { deleteEverything, exportData, localStorageAiMode, localStorageConsent, localStorageSettings, type DocketEntry, type SettingsStore, type Watch } from "@sidebar/ui";
 import type { Services } from "../src/services";
 import { SIGNED_OUT, SIGN_OUT_FAILED } from "../src/signOutMessages";
 
@@ -158,6 +158,28 @@ const brokenSettings = (): SettingsStore => ({
 
 const fakeLedger = makeLedger();
 const fakeSettings: SettingsStore = new URLSearchParams(globalThis.location?.search ?? "").get("settings") === "broken" ? brokenSettings() : localStorageSettings();
+// The Topic watches design's two watches and four matches. "Last checked" is always today at 2:00 AM, so the page reads "today, 2:00 AM".
+// H.R. 1234 and AB 50 have an official action after the day they were found (Moved); S. 456 and SB 212 do not (New).
+const checkedToday = () => new Date(new Date().setHours(2, 0, 0, 0));
+let fakeWatches: Watch[] = [
+  {
+    id: "w-ins", keywords: ["insulin prices"], where: "us", from: "typed", paused: false, createdAt: new Date(2026, 10, 12, 9), lastRunAt: checkedToday(), skipped: [],
+    matches: [
+      { billId: "us-119-hr-1234", title: "Insulin Price Cap Act", foundAt: new Date(2026, 10, 12, 2) },
+      { billId: "us-119-s-456", title: "Prescription Price Transparency Act", foundAt: new Date(2026, 10, 12, 2) },
+    ],
+  },
+  {
+    id: "w-rent", keywords: ["rent increases", "tenant notice"], where: "both", from: "article", paused: false, createdAt: new Date(2026, 10, 24, 9), lastRunAt: checkedToday(), skipped: [],
+    matches: [
+      { billId: "wi-2025-sb-212", title: "Local rent regulation authority", foundAt: new Date(2026, 10, 25, 2) },
+      { billId: "wi-2025-ab-50", title: "Notice period for rent increases", foundAt: new Date(2026, 10, 20, 2) },
+    ],
+  },
+];
+// A new watch lists two school bills at once, as the real function lists what matches now.
+const NEW_WATCH_MATCHES = ["us-119-hr-2210", "wi-2025-ab-118"];
+const newestFirst = (all: Watch[]) => [...all].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
 export const services: Services = {
   ledger: fakeLedger,
@@ -204,6 +226,25 @@ export const services: Services = {
       ledger: fakeLedger,
       settings: fakeSettings,
     }),
+  loadWatches: async () => {
+    if (FAKE === "loading") return never<Watch[]>();
+    if (FAKE === "empty") return [];
+    if (FAKE === "error") throw new Error("fake watches failure");
+    return newestFirst(fakeWatches);
+  },
+  createWatch: async ({ keywords, where, from }) => {
+    const same = fakeWatches.find((w) => w.where === where && w.keywords.join("|").toLowerCase() === keywords.join("|").toLowerCase());
+    if (same) return { watchId: same.id, matches: 0, existing: true };
+    const now = new Date();
+    const matches = NEW_WATCH_MATCHES.map((billId) => ({ billId, title: RECORDS.get(billId)!.title, foundAt: now }));
+    fakeWatches = [...fakeWatches, { id: `w-${fakeWatches.length + 1}`, keywords, where, from, paused: false, createdAt: now, lastRunAt: now, skipped: [], matches }];
+    return { watchId: `w-${fakeWatches.length}`, matches: matches.length, existing: false };
+  },
+  setPaused: async (id, paused) => void (fakeWatches = fakeWatches.map((w) => (w.id === id ? { ...w, paused } : w))),
+  dismiss: async (watchId, billId) =>
+    void (fakeWatches = fakeWatches.map((w) => (w.id === watchId ? { ...w, matches: w.matches.filter((m) => m.billId !== billId) } : w))),
+  deleteWatch: async (id) => void (fakeWatches = fakeWatches.filter((w) => w.id !== id)),
+  savedIds: async () => new Set(SAVED.filter((id) => id !== "us-119-hr-1234")),
   summarize: (async () => ({ text: "A sample summary.", where: "on-device" })) as unknown as Services["summarize"],
   cloud: {
     reason: async () => null,

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Button, Input, Label, ListBox, Select, TextField } from "@heroui/react";
 import { parseWatchKeywords, WHERE_LABEL, type Member, type WatchWhere } from "@sidebar/core";
 
-export interface CreateWatchInput { keywords: string[]; where: WatchWhere; from: "typed" }
+export interface CreateWatchInput { keywords: string[]; where: WatchWhere; from: "typed" | "article" }
 export interface CreateWatchResult { watchId: string; matches: number; existing: boolean }
 
 export interface NewWatchFormProps {
