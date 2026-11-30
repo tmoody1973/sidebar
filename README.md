@@ -17,6 +17,7 @@ The article stays on your computer unless you approve a cloud read for it. Gemin
 | Bill cards for a story that cites a bill number (federal and Wisconsin) | Extension side panel |
 | Save to docket, with a "Changed since you last looked" strip | Panel button, docket page |
 | Bill page: header, five-stage timeline, sponsors, plain-language summary | Extension page and website |
+| Marks in the article: the bill numbers and named lawmakers behind the cards, underlined where the story writes them (drawn by the browser; nothing is added to the page) | News page, after Read |
 | Privacy ledger: every model call and request, with what left the device | Extension page and website |
 | On-device model download and status; Google Chrome detection | Panel header |
 | Anonymous account, one-hour sign-in pass to the website, Google sign-in on the website | Extension and website |
@@ -76,6 +77,7 @@ Sidebar drops any search phrase that has a word of the surname of a lawmaker its
 
 - **Two doors, and a third that opens only with your approval.** Article text enters Sidebar's on-device AI only through `packages/ai/src/private.ts`, which creates `ONLY_ON_DEVICE` model instances and nothing else. A test reads that file and fails if it ever mentions a cloud mode, and another checks every model it creates while running.
 - **Cloud reading, asked every time.** When there is no on-device model (still downloading, not downloaded yet, the computer cannot run it, or the browser is not Google Chrome), the panel offers to read the article with the cloud model. A consent card names the article and says exactly what would be sent; nothing is stored and it is asked again for every step (reading the article, and separately looking for related bills). The only code that can send article text to the cloud is `packages/ai/src/consented.ts`, and it refuses unless it is handed an approval that the card's "Send article text" button created. An approval covers one step and a fixed number of calls, and is refused when AI mode is "On-device only". Each approved step that sends anything adds exactly one to the ledger's "Article text sent" total, however many model calls it takes, and the ledger entry states what was sent. If code finds no bill number in the article, there is nothing to send and no prompt is shown.
+- **Highlights are drawn by the browser, on your screen.** After you press Read, Sidebar underlines the bill numbers and named lawmakers it used for its cards, in the article itself, using the browser's CSS Custom Highlight API (an effect that tints text without adding or changing any element on the page). Nothing is sent and no ledger row is written, because nothing leaves the computer. No button or other control is added to the page, and the page's structure is byte-for-byte the same before and after (an end-to-end test checks this). A news site's own scripts can tell that Sidebar marked text on its page, and can read which phrases were marked (the bill numbers and lawmakers Sidebar resolved). They cannot see the panel, the cards, your ledger or anything beyond their own page, and no article text leaves your computer. Each marked phrase is checked against the text the model read, and a phrase the page does not contain is simply skipped. The key to the colours is in the panel, not on the page.
 - **An off switch.** Settings in the panel has an "AI mode" control. "On-device only" turns off every cloud feature in the extension: cloud reading and cloud summaries. The website is a separate site with its own storage; it has no such control yet and never reads articles.
 - **A guard before every on-device call.** In `@firebase/ai` 3.1.0, `callCloudOrDevice()` sends a request to the cloud when Chrome's `LanguageModel` object is missing, even in `ONLY_ON_DEVICE` mode. So `packages/ai/src/guard.ts` checks that `LanguageModel` exists and reports `available` before every call, and refuses otherwise. Nothing is sent.
 - **Code finds bill numbers, the model judges context.** A regular expression scans the whole article for bill-number patterns; Gemini Nano reads only the sentences around each match. This keeps long articles fast and keeps the model from inventing numbers.
@@ -117,6 +119,7 @@ pnpm install
 pnpm test           # unit tests
 pnpm typecheck
 pnpm test:rules     # Firestore rules on the emulator (needs Java 21)
+pnpm test:e2e:extension  # the built extension in headless Chromium: in-article highlights
 pnpm -F web dev     # website on localhost
 ```
 
@@ -139,6 +142,7 @@ For the website on localhost, App Check runs in debug mode. Put a debug token in
 | Tailwind CSS | 4.3.5 (`@tailwindcss/vite` 4.3.5) |
 | Vite | 8.4.0 (`@vitejs/plugin-react` 6.3.0) |
 | Vitest | 5.1.2 |
+| Playwright (`@playwright/test`) | 1.65.1 (the extension end-to-end tests) |
 | TypeScript | 7.0.2 |
 | esbuild | 0.28.2 |
 | @firebase/rules-unit-testing | 6.0.0 |

@@ -23,5 +23,7 @@ export async function readActivePage(): Promise<Page & { url: string }> {
   if (!page) throw new Error("The page returned nothing to read");
   // The address of the document the text came from (extractPage), so a tab that navigated between the query above and
   // the injection is never recorded under the page it left. The tab's own URL is the fallback.
-  return { ...page, url: page.url || url };
+  // documentId names this exact document: highlights are painted into it and never into a page the tab moves on to.
+  const target = injection?.documentId ? { tabId: tab.id, documentId: injection.documentId } : undefined;
+  return { ...page, url: page.url || url, ...(target ? { target } : {}) };
 }

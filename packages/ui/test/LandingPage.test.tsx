@@ -116,6 +116,11 @@ describe("LandingPage", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(COVERAGE.notBuilt.length);
   });
 
+  it("lists highlights inside the article as built, not as not built yet", () => {
+    expect(COVERAGE.built).toContain("Highlights inside the article");
+    expect(COVERAGE.notBuilt).not.toContain("Highlights inside the article");
+  });
+
   it("gives every link a destination and every badge a word", () => {
     const { container } = page();
     for (const a of container.querySelectorAll("a")) expect(a.getAttribute("href")).toBeTruthy();

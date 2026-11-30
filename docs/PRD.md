@@ -690,7 +690,7 @@ All cloud calls go through the Firebase AI Logic SDK. Model names live in Remote
 
 **UI: open source HeroUI v3 (Pro optional)**
 
-The whole product is built on the open source HeroUI v3 library (Apache 2.0, React Aria, Tailwind CSS v4). The web app and the side panel share one theme so both read as one product. All UI stays in the side panel for this version; nothing is injected into news pages.
+The whole product is built on the open source HeroUI v3 library (Apache 2.0, React Aria, Tailwind CSS v4). The web app and the side panel share one theme so both read as one product. All UI stays in the side panel for this version; nothing is injected into news pages (superseded by decision 016: highlights only, no controls).
 
 | Screen | HeroUI building blocks |
 | --- | --- |

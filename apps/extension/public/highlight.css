@@ -1,0 +1,27 @@
+::highlight(sidebar-bill), ::highlight(sidebar-person) {
+  background-color: #E3ECFF;
+  color: #101828;
+  text-decoration: underline 2px #1F4FD8;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+::highlight(sidebar-idea-device) {
+  background-color: #E3F4EE;
+  color: #101828;
+  text-decoration: underline 2px #0B6B50;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+::highlight(sidebar-idea-cloud) {
+  background-color: #FDF0E1;
+  color: #101828;
+  text-decoration: underline 2px #7A3A05;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+@media (forced-colors: active) {
+  ::highlight(sidebar-bill), ::highlight(sidebar-person), ::highlight(sidebar-idea-device), ::highlight(sidebar-idea-cloud) {
+    background-color: Mark;
+    color: MarkText;
+  }
+}

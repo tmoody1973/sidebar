@@ -34,6 +34,8 @@ export interface RelatedPick {
   match: "same policy" | "same area";
   reason: string;
   votes: Votes;
+  /** The sponsor as "Rep. Bill Foster", only when code found that lawmaker's surname in the story. For highlights. */
+  sponsorName?: string;
 }
 export type RelatedResult =
   // stopped: judging ended before every found bill was checked (a later list failed); `searched` then names only the
@@ -186,7 +188,7 @@ export async function findRelated(
       const wordTies = new Set(counted.map((w) => (phraseOf.has(w) ? `phrase ${phraseOf.get(w)}` : `word ${w}`))).size;
       const ties = wordTies + (headingTie ? 1 : 0);
       if (judgment !== "same policy" && !named && ties < MIN_SHARED_FOR_AREA) continue;
-      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, quoted, named, place, headingTie ? heading : undefined), votes, score });
+      picks.push({ billId: c.billId, title: c.title, match: judgment === "same policy" ? "same policy" : "same area", reason: reasonFor(c, quoted, named, place, headingTie ? heading : undefined), votes, ...(named ? { sponsorName: `${named.chamber === "Senate" ? "Sen." : "Rep."} ${named.nickname ?? named.first} ${named.last}` } : {}), score });
     }
   }
   // Same policy first; then stronger agreement (2 of 2 before 2 of 3); then the code score.
