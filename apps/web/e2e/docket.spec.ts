@@ -17,7 +17,7 @@ async function openAdd(page: Page, text: string) {
 }
 
 async function waitForDocket(page: Page) {
-  await page.goto("/");
+  await page.goto("/docket");
   await expect(page.getByRole("heading", { level: 1, name: "Your docket" })).toBeVisible();
   await expect(page.getByText("7 bills saved.")).toBeVisible();
 }
@@ -156,7 +156,7 @@ test("keyboard order after the navigation: Download CSV, Add, strip links, searc
 
 for (const state of ["loading", "empty", "error"] as const) {
   test(`?fake=${state} shows its state`, async ({ page }) => {
-    await page.goto(`/?fake=${state}`);
+    await page.goto(`/docket?fake=${state}`);
     const copy = {
       loading: "Checking each saved bill against the official record…",
       empty: "Your docket is empty",

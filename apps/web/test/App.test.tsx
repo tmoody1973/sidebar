@@ -33,8 +33,16 @@ const current = () => {
 };
 
 describe("App", () => {
+  it("shows the landing page at the root at once, with no navigation and no sign-in", () => {
+    let signIns = 0;
+    render(<App services={fake({ ready: async () => (signIns++, { message: null }) })} pathname="/" />);
+    expect(screen.getByRole("heading", { level: 1, name: "The law behind the news, read privately." })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: "Open the app" })[0]!.getAttribute("href")).toBe("/docket");
+    expect(signIns).toBe(0);
+  });
   it("shows the docket with the device note and Docket current", async () => {
-    render(<App services={fake()} pathname="/" />);
+    render(<App services={fake()} pathname="/docket" />);
     expect(await screen.findByRole("heading", { name: "Your docket" })).toBeTruthy();
     expect(await screen.findByText(/On-device model ready\. Article text sent from this website this week: none\./)).toBeTruthy();
     expect(current()).toEqual(["Docket"]);
@@ -81,7 +89,7 @@ describe("App", () => {
     expect((await screen.findByRole("status")).textContent).toContain("Signed in from the extension.");
   });
   it("says so when sign-in fails", async () => {
-    render(<App services={fake({ ready: async () => Promise.reject(new Error("offline")) })} pathname="/" />);
+    render(<App services={fake({ ready: async () => Promise.reject(new Error("offline")) })} pathname="/docket" />);
     expect((await screen.findByRole("status")).textContent).toContain("Could not sign in. Check your connection and reload.");
   });
 });
