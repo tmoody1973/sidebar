@@ -30,3 +30,4 @@ playwright-report/
 
 # Packaged extension for download (pnpm package:extension)
 release/
+apps/web/public/download/
